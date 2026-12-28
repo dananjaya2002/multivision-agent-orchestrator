@@ -2,7 +2,7 @@
   <img src="dashboard/favicon.svg" width="64" alt="MultiVision icon">
   <h1>MultiVision</h1>
   <p>Coordinate local coding-agent teams and follow their work in one dashboard.</p>
-  <a href="https://multivision.sdkonline.dev/">Website</a> · <a href="https://www.npmjs.com/package/multivision-agent-orchestrator">npm</a> · <a href="https://multivision.sdkonline.dev/docs">Documentation</a> · <a href="CONTRIBUTING.md">Contributing</a>
+  <a href="https://multivision.sdkonline.dev/">Website</a> · <a href="#install">Install</a> · <a href="#quick-start">Quick start</a> · <a href="https://multivision.sdkonline.dev/docs">Documentation</a> · <a href="https://www.npmjs.com/package/multivision-agent-orchestrator">npm</a> · <a href="CONTRIBUTING.md">Contributing</a>
 </div>
 
 <p align="center">
