@@ -1,0 +1,102 @@
+'use strict';
+const {test,after}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hso-monitor-'));after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+const cwd=path.join(tmp,'repo');fs.mkdirSync(cwd);
+Object.assign(process.env,{HSO_CONFIG:path.join(tmp,'config.json'),HSO_DATA_DIR:path.join(tmp,'data'),HSO_TEST_MODE:'1',HSO_MOCK_HERDR:path.join(__dirname,'mock-herdr.cjs'),HSO_MOCK_HERDR_STATE:path.join(tmp,'mock.json')});
+require('./helpers/private-data-dir.cjs').securePrivateDataDir(process.env.HSO_DATA_DIR);
+fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify({ceoFirst:true,maxActiveSpecialists:2,idleWorkerMinutes:30,agents:['ceo','engineer','qa','cto'].map(role=>({role,model:'fixture',effort:'low',instructions:role+'.md'})),projects:[{key:'demo',path:cwd}]}));
+fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify({agents:[],panes:[],workspaces:[],calls:[]}));
+const c=require('../src/common.cjs'),M=require('../src/monitoring/monitoring.cjs'),P=require('../src/monitoring/process-metrics.cjs'),manager=require('../src/manager.cjs'),H=require('../src/tasks/task-history.cjs'),A=require('../src/client-auth.cjs'),S=require('../src/tasks/task-scope.cjs'),store=require('../src/tasks/report-store.cjs');
+const at=n=>new Date(Date.UTC(2026,10,27,10,0,0)+n*1000).toISOString();
+const id='a'.repeat(24),id2='b'.repeat(24),rid='c'.repeat(24);
+const record={role:'cto',name:'fixture-cto',paneId:'pane-cto',workspaceId:'workspace-cto',harness:'codex',initialized:true,phase:'ready',agentStartedAt:at(1),initializationToken:'PRIVATE_MARKER',model:'fixture'};
+const live={agent:'codex',name:record.name,pane_id:record.paneId,workspace_id:record.workspaceId,agent_status:'done',interactive_ready:true,terminal_id:'term1'};
+const proc={pane_id:record.paneId,shell_pid:42,foreground_process_group_id:43,foreground_processes:[{pid:43,name:'codex.exe'}]};
+function task(overrides={}){
+ return {id:'abc1234567',projectKey:'demo',createdAt:at(0),startedAt:at(5),deadlineAt:at(100),state:'running',mode:'read_only',allowFileEdits:false,taskScope:S.normalize({implementation:false,testing:false,required_roles:['cto']},false,['ceo','engineer','qa','cto']),evidenceSchema:1,milestoneSchema:1,specialists:['cto'],delegations:{cto:'blocked'},assignmentAttempts:[{id,role:'cto',kind:'initial',startedAt:at(6),recordedAt:at(8),status:'failed'},{id:id2,role:'cto',kind:'retry',startedAt:at(10),status:'dispatched'}],resourceReleases:[{id:rid,role:'engineer',status:'verified',runtimeMs:9000,requestedAt:at(4),exitRequestedAt:at(5),exitVerifiedAt:at(6)}],...overrides};
+}
+test('recorded timing, retries and gates are distinct from runtime and billing; no evidence mutation',()=>{
+ const t=task(),before=structuredClone(t);
+ const v=M.snapshot(t,{now:at(20)});
+ assert.deepEqual(t,before);assert.equal(v.timing.elapsed_ms,20000);assert.equal(v.timing.queue_ms,5000);assert.equal(v.timing.run_ms,15000);
+ assert.equal(v.timing.deadline_remaining_ms,80000);assert.equal(v.attempts.retries,1);assert.equal(v.attempts.recent[0].turnaround_ms,2000);
+ assert.equal(v.resources.observed_released_worker_lifetime_ms,9000);assert.equal(v.resources.verified_release_count,1);
+ assert(v.blockers.some(x=>x.code==='owner_approval_required'&&x.role==='cto'));
+ assert(v.progress.excluded>0);assert(v.progress.total_required>v.progress.passed_required);
+ assert.equal(v.usage.available,false);assert.equal(v.usage.cost,null);
+ assert(v.timeline.events.some(e=>e.type==='retry_started'&&e.assignment_id===id2));
+ assert(v.timeline.events.some(e=>e.type==='exit_verified'&&e.release_id===rid));
+ assert(!JSON.stringify(v).includes('PRIVATE_MARKER'));
+ assert.equal(M.snapshot(task({resourceReleases:[]}),{now:at(20)}).resources.observed_released_worker_lifetime_ms,null);
+ const done=M.timing(task({state:'needs_review',settledAt:at(12)}),at(30));
+ assert.equal(done.elapsed_ms,12000);assert.equal(done.run_ms,7000);assert.equal(done.deadline_remaining_ms,null);
+ assert.equal(M.timing(task({startedAt:at(40)}),at(20)).run_ms,null);
+ assert.equal(M.timing(task({startedAt:null,state:'queued'}),at(20)).run_ms,null);
+ assert.equal(M.timing(task({state:'failed',settledAt:null}),at(20)).elapsed_ms,null);
+ assert(!M.snapshot(task({settledAt:at(12)}),{now:at(20)}).timeline.events.some(e=>e.type==='task_settled'));
+ const many=task({assignmentAttempts:Array.from({length:64},(_,i)=>({id:i.toString(16).padStart(24,'0'),role:'cto',kind:'retry',status:'failed',startedAt:at(i),recordedAt:at(i+1)}))});
+ const bounded=M.snapshot(many,{now:at(90)});assert(bounded.timeline.omitted>0);assert.equal(bounded.timeline.events.length,64);
+});
+test('roster requires unique full identity and exact native session; absent registration is not a verified exit',()=>{
+ assert.equal(M.rosterObservation(record,[live]).status,'done');
+ assert.equal(M.rosterObservation(record,[]).status,'not_registered');
+ assert.equal(M.rosterObservation({...record,phase:'exited'},[]).status,'exit_verified');
+ assert.equal(M.rosterObservation(record,null).status,'unavailable');
+ for(const rows of [[live,live],[{...live,agent:'opencode'}],[{...live,workspace_id:'wrong'}],[{...live,name:'wrong'}],[{...live,pane_id:'wrong'}]])assert.equal(M.rosterObservation(record,rows).status,'identity_mismatch');
+ const open={...record,harness:'opencode',opencodeSessionId:'ses_fixture_123'};
+ assert.equal(M.rosterObservation(open,[{...live,agent:'opencode',agent_session:{kind:'id',value:'ses_other_123'}}]).status,'identity_mismatch');
+ assert.equal(M.rosterObservation(open,[{...live,agent:'opencode',agent_session:{kind:'id',value:open.opencodeSessionId}}]).status,'done');
+ assert.equal(M.publicAgent('cto',record,M.rosterObservation(record,[]),at(20)).process_lifetime_ms,null);
+ assert.equal(M.publicAgent('cto',record,M.rosterObservation(record,[live]),at(20)).process_lifetime_ms,19000);
+});
+test('memory parser and fixed OS command read only the exact foreground process',async()=>{
+ const target=P.foreground(record,proc);assert.deepEqual(target,{pid:43,name:'codex',shellPid:42});
+ for(const invalid of [{...proc,pane_id:'other'},{...proc,foreground_process_group_id:42},{...proc,foreground_processes:[{pid:43,name:'node.exe'}]},{...proc,foreground_processes:[...proc.foreground_processes,{pid:44,name:'git'}]}])assert.equal(P.foreground(record,invalid),null);
+ assert.equal(P.foreground({...record,exitRequestedAt:at(10)},proc),null);
+ const calls=[];const run=async(command,args,options)=>{calls.push({command,args,options});return args[0]==='-p'?'43 2048 codex':JSON.stringify({pid:43,name:'codex',working_set_bytes:2097152});};
+ assert.equal(await P.readMemory(target,{platform:'linux',run}),2097152);
+ assert.deepEqual(calls[0].args,['-p','43','-o','pid=,rss=,comm=']);
+ assert.equal(await P.readMemory(target,{platform:'win32',run}),2097152);
+ assert(calls[1].args.includes('-NonInteractive'));assert.match(calls[1].args.at(-1),/Get-Process -Id 43/);
+ assert.equal(P.parseWindows('{"pid":44,"name":"codex","working_set_bytes":2097152}',target),null);
+ assert.equal(P.parseLinux('43 2048 python',target),null);
+ assert.equal(P.parseLinux('43 2048 codex\n44 200 bash',target),null);
+ assert.equal(await P.readMemory({...target,pid:'43;whoami'},{platform:'win32',run}),null);assert.equal(calls.length,2);
+});
+test('memory sampling refuses missing or changed identity before and after OS query',async()=>{
+ let reads=0,probes=0;
+ const info=async()=>{reads++;return proc;},run=async()=>{probes++;return '43 2048 codex';};
+ const options={platform:'linux',info,observe:async()=>live,run};
+ const sample=await P.sample(record,live,options);assert.equal(sample.available,true);assert.equal(sample.working_set_bytes,2097152);assert.equal(reads,2);assert.equal(probes,1);
+ const absent=await P.sample(record,null,options);assert.equal(absent.available,false);assert.equal(absent.working_set_bytes,null);assert.equal(probes,1);
+ const wrong=await P.sample(record,{...live,agent:'other'},options);assert.equal(wrong.available,false);assert.equal(probes,1);
+ const changed=await P.sample(record,live,{...options,observe:async()=>({...live,pane_id:'other'})});assert.equal(changed.reason,'identity_changed_during_sample');assert.equal(changed.working_set_bytes,null);
+ const moved=await P.sample(record,live,{...options,info:async()=>({...proc,foreground_processes:[{pid:43,name:'bash'}]})});assert.equal(moved.reason,'foreground_process_unverified');
+ const lost=await P.sample(record,live,{...options,run:async()=>{throw Error('PRIVATE_TOKEN=hidden');}});assert.equal(lost.available,false);assert(!JSON.stringify(lost).includes('PRIVATE_TOKEN'));
+});
+test('authenticated monitoring reads existing state, avoids probes for historical tasks and discards changed identity',async()=>{
+ const sid='fixture_monitor_owner_1234',owner2='fixture_monitor_other_5678';await manager.registerSession({session_id:sid});await manager.registerSession({session_id:owner2});
+ const accepted=await manager.requestTask({session_id:sid,project_key:'demo',goal:'Inspect the authorized fixture architecture',allow_file_edits:false,task_scope:{implementation:false,testing:false,required_roles:['cto']}});
+ const tid=accepted.task_id,oldHerdr=c.herdr;
+ let calls=0,mutate=false,revoke=null;
+ c.herdr=async(args)=>{calls++;assert.deepEqual(args,['agent','list']);if(mutate)await c.withState(st=>{st.sessions[sid].workers.cto.paneId='new-pane';});if(revoke)await A.revoke(revoke.session_id);return {result:{agents:[live]}};};
+ try{
+  const queued=await H.monitor(sid,tid,{include_live:true,include_process_metrics:true});
+  assert.equal(queued.monitoring.live.status,'historical_or_not_started');assert.equal(calls,0);
+  await c.withState(st=>{const s=st.sessions[sid],t=s.tasks[0];t.state='running';t.startedAt=c.ISO();t.specialists=['cto'];s.workers.cto=structuredClone(record);});
+  const before=c.readState(),v=await H.monitor(owner2,tid);
+  assert.equal(v.monitoring.active,true);assert.equal(calls,0);assert.deepEqual(c.readState(),before);
+  const observed=await H.monitor(owner2,tid,{include_live:true});assert.equal(observed.monitoring.live.status,'observed');assert.equal(observed.monitoring.live.agents.find(a=>a.role==='cto').live_status,'done');assert.deepEqual(observed.monitoring.global_specialist_capacity,{reserved:1,limit:2});assert.equal(calls,1);
+  assert.deepEqual(c.readState(),before);
+  mutate=true;const stale=await H.monitor(sid,tid,{include_live:true});assert.equal(stale.monitoring.live.status,'state_changed');assert.deepEqual(stale.monitoring.live.agents,[]);mutate=false;
+  const profile=await A.enroll('demo','read'),binding=A.readCredential(profile.credential_file);
+  revoke=profile;await assert.rejects(H.monitor(profile.session_id,tid,{include_live:true},binding),/revoked/);revoke=null;
+  c.herdr=async()=>{throw Error('private error content');};
+  const unavailable=await H.monitor(sid,tid,{include_live:true});assert.equal(unavailable.monitoring.live.status,'unavailable');assert(!JSON.stringify(unavailable.monitoring).includes('private error content'));
+  await c.withState(st=>{const t=st.sessions[sid].tasks[0];t.state='cancelled';t.settledAt=c.ISO();});
+  const ended=await H.monitor(sid,tid,{include_live:true});assert.equal(ended.monitoring.live.status,'historical_or_not_started');
+  const stored=JSON.parse(fs.readFileSync(path.join(store.directory(c.readState().sessions[sid].tasks[0]),'metadata.json'),'utf8'));
+  assert(stored.monitoring);assert.equal(stored.monitoring.usage.available,false);
+ }finally{c.herdr=oldHerdr;}
+});

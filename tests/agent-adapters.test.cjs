@@ -1,0 +1,130 @@
+'use strict';
+const {test,after}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hso-harness-adapter-'));
+after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+const cwd=path.join(tmp,'project');fs.mkdirSync(cwd);
+process.env.HSO_CONFIG=path.join(tmp,'organization.json');
+process.env.HSO_DATA_DIR=path.join(tmp,'data');
+process.env.CODEX_HOME=path.join(tmp,'codex');
+const cfg={maxActiveSpecialists:2,idleWorkerMinutes:30,useModelOverrides:true,
+ agents:[{role:'ceo',model:'gpt-6.1-sol',effort:'medium',instructions:'ceo.md'},
+ {role:'qa',model:'gpt-6.1-sol',effort:'low',instructions:'qa.md',appsEnabled:false,mcpServers:{playwright:false}}],projects:[{key:'test',path:cwd}]};
+const write=()=>fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(cfg));write();
+const C=require('../src/common.cjs'),R=require('../src/agent-adapters.cjs'),S=require('../src/sessions/saved-role-session.cjs');
+
+test('runtime compatibility paths resolve from an unrelated working directory',()=>{
+ const result=require('node:child_process').spawnSync(process.execPath,['-e',
+  "const path=require('node:path');const root=process.argv[1];const old=require(path.join(root,'src/agent-adapters.cjs'));const current=require(path.join(root,'src/runtimes/agent-adapters.cjs'));if(old!==current||old.resolve('codex')!==require(path.join(root,'src/adapters/codex.cjs'))||old.resolve('opencode')!==require(path.join(root,'src/adapters/opencode.cjs')))process.exit(1);",
+  path.resolve(__dirname,'..')],{cwd:tmp,encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+});
+const adapter=R.resolve(),id='12345678-1234-1234-1234-123456789abc';
+const rec={role:'qa',harness:'codex',name:'owned-qa',paneId:'owned-pane',workspaceId:'owned-workspace',cwd,sandboxMode:'workspace-write'};
+const live={name:rec.name,agent:'codex',pane_id:rec.paneId,workspace_id:rec.workspaceId,agent_status:'done',interactive_ready:true};
+test('static registry defaults only historical missing identifiers; unsupported or injected adapters are refused',()=>{
+ assert.equal(R.resolve(),adapter);assert.equal(R.resolve('codex'),adapter);
+ assert.equal(R.forRole('qa'),adapter);assert.equal(R.forRecord({}),adapter);
+ assert(R.sameHarness({},rec));assert(Object.isFrozen(adapter));
+ for(const value of ['claude','../../external','constructor','',null,{},['codex']]){
+  assert.throws(()=>R.resolve(value),/Unsupported agent harness/);
+ }
+ cfg.agents[1].harness='opencode';write();
+ try{assert.throws(()=>C.config(),/OpenCode QA is unsupported/);assert.throws(()=>R.forRole('qa'),/OpenCode QA is unsupported/);}
+ finally{delete cfg.agents[1].harness;write();}
+ assert.equal(fs.existsSync(process.env.HSO_DATA_DIR),false);
+});
+test('new owned records require the expected live kind; historical records retain compatibility',()=>{
+ assert.equal(R.assertLive(rec,live),adapter);
+ assert.equal(R.assertLive({},{}),adapter);
+ for(const agent of ['other','',undefined])assert.throws(()=>R.assertLive(rec,{...live,agent}),/harness differs/);
+ assert.throws(()=>R.assertLive({}, {...live,agent:'other'}),/harness differs/);
+ assert.throws(()=>R.forRecord({harness:'other'}),/Unsupported agent harness/);
+});
+test('capabilities are explicit and unavailable usage is not presented as zero consumption',()=>{
+ const caps=R.list();assert.equal(caps.length,1);assert.equal(caps[0].harness,'codex');
+ assert.equal(caps[0].runtime,'herdr');assert.equal(caps[0].context_resume,'verified_native_session_only');
+ assert.equal(caps[0].approval_handling,'owner_interactive_only');assert.equal(caps[0].usage,'unavailable');
+ assert.deepEqual(adapter.getUsage(rec),{available:false,input_tokens:null,output_tokens:null,cost:null,reason:'No verified usage adapter; never infer token counts or cost from runtime'});
+ assert.deepEqual(adapter.executableNames('win32'),['codex.exe','codex.cmd']);
+ assert.deepEqual(adapter.executableNames('linux'),['codex']);
+});
+test('explicit default harness preserves native context key and existing role launch arguments',()=>{
+ const original=adapter.contextKey('qa',cwd,'test','workspace-write');
+ const args=C.modelArgs('qa');assert.deepEqual(args,adapter.modelArgs('qa'));
+ assert(args.includes('--disable'));assert(args.includes('mcp_servers.playwright.enabled=false'));
+ cfg.agents[1].harness='codex';write();
+ try{assert.equal(adapter.contextKey('qa',cwd,'test','workspace-write'),original);assert.deepEqual(C.modelArgs('qa'),args);}
+ finally{delete cfg.agents[1].harness;write();}
+ assert.equal(adapter.sandboxForRole('ceo'),null);assert.equal(adapter.sandboxForRole('qa'),'workspace-write');
+});
+test('adapter translates owned lifecycle calls and refuses unverified resume without issuing commands',async()=>{
+ const calls=[],oldHerdr=C.herdr,oldRead=C.readHerdrAgent;
+ C.herdr=async(args,options)=>{calls.push({args,options});return {result:{agent:live}};};
+ C.readHerdrAgent=async(...args)=>{calls.push({read:args});return 'fixture output';};
+ try{
+  const options={inventory:async(cwd,{launchFlags})=>[{name:'playwright',enabled:!launchFlags.includes('mcp_servers.playwright.enabled=false')}]};
+  await adapter.start(rec,30000,options);
+  const updateFlag='check_for_update_on_startup=false';
+  assert.deepEqual(calls[0].args,['agent','start',rec.name,'--kind','codex','--pane',rec.paneId,'--timeout','30000',...S.launchArgs('qa',null,'workspace-write',[...C.modelArgs('qa'),'-c',updateFlag])]);
+  assert.equal(calls[0].options.timeoutMs,50000);
+  assert.throws(()=>adapter.start({...rec,resumeSessionId:id},30000),/exact-context resume/);
+  assert.throws(()=>adapter.resume({...rec,resumeSessionId:id},30000),/missing or ambiguous/);
+  assert.equal(calls.length,1);
+  const folder=path.join(process.env.CODEX_HOME,'sessions','2026','11','27');fs.mkdirSync(folder,{recursive:true});
+  fs.writeFileSync(path.join(folder,'fixture-'+id+'.jsonl'),JSON.stringify({type:'session_meta',payload:{id,cwd}})+'\n');
+  await adapter.resume({...rec,resumeSessionId:id},30000,options);
+  assert.deepEqual(calls[1].args.slice(-2),['resume',id]);assert(!calls[1].args.includes('--last'));
+  assert.equal(calls[1].args.filter(arg=>arg===updateFlag).length,1);
+  assert.equal(adapter.interactiveBlocker('Do you trust the contents of this directory?'),'approval_or_trust');
+  await adapter.delegate(rec,'bounded task',{waitMs:240000,timeoutMs:260000});
+  assert.deepEqual(calls[2].args,['agent','prompt',rec.name,'bounded task','--wait','--timeout','240000']);
+  assert.equal(await adapter.getStatus(rec),live);
+  assert.equal(await adapter.getReport(rec,'visible',30,{timeoutMs:5000}),'fixture output');
+  assert.deepEqual(calls[4].read,[rec.name,'visible',30,{timeoutMs:5000}]);
+  await adapter.stop(rec);await adapter.stop(rec,{verifiedFailedStartup:true});
+  assert.deepEqual(calls.slice(-2).map(x=>x.args),[['agent','prompt',rec.name,'/exit'],['agent','prompt',rec.paneId,'/exit']]);
+  C.herdr=async()=>({result:{agent:{...live,agent:'different'}}});
+  await assert.rejects(adapter.getStatus(rec),/harness differs/);
+ }finally{C.herdr=oldHerdr;C.readHerdrAgent=oldRead;}
+});
+test('adapter role acknowledgment retains native marker verification and checks the live kind',async()=>{
+ const token='ROLE_READY_123456abcdef',record={...rec,initializationToken:token};
+ const options={read:async()=> '  \u2022 '+token,get:async()=>({result:{agent:live}}),transcript:()=>null,timeoutMs:0};
+ const result=await adapter.waitForAcknowledgment(record,token,options);assert.equal(result.name,rec.name);
+ await assert.rejects(adapter.waitForAcknowledgment(record,token,{...options,get:async()=>({result:{agent:{...live,agent:'different'}}})}),/harness differs/);
+});
+test('ready Codex output cannot recover a missing, stale or wrong-checkout native transcript',t=>{
+ const folder=fs.mkdtempSync(path.join(tmp,'codex-home-'));
+ const previous=process.env.CODEX_HOME;process.env.CODEX_HOME=folder;
+ t.after(()=>{if(previous===undefined)delete process.env.CODEX_HOME;else process.env.CODEX_HOME=previous;fs.rmSync(folder,{recursive:true,force:true});});
+ const sessions=path.join(folder,'sessions');fs.mkdirSync(sessions);
+ const sessionId='1234abcd-5678-4abc-a123-000000000001';
+ const transcript=path.join(sessions,'fixture-'+sessionId+'.jsonl');
+ const ready={...live,agent_session:{kind:'id',value:sessionId}};
+ assert.deepEqual(adapter.discoverContext(rec,ready),{});
+ fs.writeFileSync(transcript,JSON.stringify({type:'session_meta',payload:{id:sessionId,cwd:path.join(tmp,'other')}})+'\n');
+ assert.deepEqual(adapter.discoverContext(rec,ready),{});
+ fs.writeFileSync(transcript,JSON.stringify({type:'session_meta',payload:{id:sessionId,cwd}})+'\n');
+ assert.deepEqual(adapter.discoverContext(rec,ready),{codexSessionId:sessionId});
+ assert.throws(()=>adapter.assertSession({...rec,codexSessionId:sessionId},{...ready,agent_session:{kind:'id',value:'stale'}}),/identity differs/);
+ assert.throws(()=>adapter.rememberContext({...rec,resumeSessionId:sessionId},{agent_session:{kind:'id',value:'stale'}}),/identity was not verified/);
+});
+test('launch errors propagate and invalid timeouts never start a worker',async()=>{
+ const old=C.herdr;let calls=0;
+ C.herdr=async()=>{calls++;throw new Error('synthetic startup failure');};
+ try{
+  const options={inventory:async()=>[{name:'playwright',enabled:false}]};
+  await assert.rejects(adapter.start(rec,3000,options),/Invalid agent startup timeout/);
+  assert.equal(calls,0);
+  await assert.rejects(adapter.start(rec,30000,options),/synthetic startup failure/);
+  assert.equal(calls,1);
+ }finally{C.herdr=old;}
+});
+test('acknowledgment rejects changed pane, workspace and owner shutdown',async()=>{
+ const token='ROLE_READY_123456abcdef',record={...rec,initializationToken:token};
+ const options={read:async()=>token,get:async()=>({result:{agent:live}}),transcript:()=>null,timeoutMs:0};
+ for(const changes of [{pane_id:'other-pane'},{workspace_id:'other-workspace'}])
+  await assert.rejects(adapter.waitForAcknowledgment(record,token,{...options,get:async()=>({result:{agent:{...live,...changes}}})}),/identity mismatch/);
+ await assert.rejects(adapter.waitForAcknowledgment(record,token,{...options,active:()=>false}),/shutdown/);
+});

@@ -1,0 +1,157 @@
+'use strict';
+const {test,after}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),readline=require('node:readline');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hso-client-'));
+after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+const project=path.join(tmp,'repo'),other=path.join(tmp,'other');fs.mkdirSync(project);fs.mkdirSync(other);
+const git=(...args)=>cp.execFileSync('git',['-C',project,...args],{encoding:'utf8'}).trim();
+git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');fs.writeFileSync(path.join(project,'app.js'),'module.exports=1;\n');fs.writeFileSync(path.join(project,'.gitignore'),'/.multivision-artifacts/\n');git('add','.gitignore');git('add','app.js');git('commit','-m','fixture');
+const isolated=path.join(tmp,'isolated');git('worktree','add','-b','task',isolated);
+const approval={path:isolated,baseline:git('rev-parse','HEAD')};
+Object.assign(process.env,{HSO_CONFIG:path.join(tmp,'config.json'),HSO_DATA_DIR:path.join(tmp,'data'),HSO_TEST_MODE:'1',HERDR_ENV:'',HSO_MOCK_HERDR:path.join(__dirname,'mock-herdr.cjs'),HSO_MOCK_HERDR_STATE:path.join(tmp,'mock.json')});
+require('./helpers/private-data-dir.cjs').securePrivateDataDir(process.env.HSO_DATA_DIR);
+delete process.env.HSO_CLIENT_CREDENTIAL_FILE;
+fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify({maxActiveSpecialists:2,idleWorkerMinutes:30,ceoFirst:true,useModelOverrides:false,agents:['ceo','engineer','qa','cto'].map(role=>({role,model:'fixture',effort:'low'})),projects:[{key:'demo',path:project},{key:'other',path:other}]}));
+fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify({agents:[],workspaces:[],panes:[],calls:[]}));
+const C=require('../src/common.cjs'),A=require('../src/client-auth.cjs'),M=require('../src/manager.cjs'),H=require('../src/tasks/task-history.cjs'),R=require('../src/runner.cjs');
+const entry=path.join(__dirname,'../src/mcp-server.cjs');
+const state=()=>C.readState(),session=p=>state().sessions[p.session_id];
+const goal='Review the authorized fixture project without changing files';
+const args={project_key:'demo',goal,allow_file_edits:false,task_scope:{implementation:false,testing:false}};
+function processOnce(file,method,params={},extra={}){
+ const env={...process.env,...extra};if(file!==undefined)env.HSO_CLIENT_CREDENTIAL_FILE=file;
+ const result=cp.spawnSync(process.execPath,[entry],{env,input:JSON.stringify({jsonrpc:'2.0',id:1,method,params})+'\n',encoding:'utf8',timeout:15000});
+ if(result.error)throw result.error;
+ return {code:result.status,stderr:result.stderr,output:result.stdout,response:result.stdout.trim()?JSON.parse(result.stdout.trim()):null};
+}
+function call(profile,name,arguments_={}){
+ const r=processOnce(profile?.credential_file,'tools/call',{name,arguments:arguments_});
+ assert.equal(r.code,0,r.stderr);assert(r.response?.result);return r.response.result;
+}
+function ok(result){assert.equal(result.isError,undefined,result.content?.[0]?.text);return JSON.parse(result.content[0].text);}
+function denied(result,pattern){assert.equal(result.isError,true);if(pattern)assert.match(result.content[0].text,pattern);}
+let read,submit,edit,otherTask,oldTask,queued;
+test('enrollment is lazy, private, expiring and not interchangeable with hook identities',async()=>{
+ read=await A.enroll('demo','read');submit=await A.enroll('demo','submit');edit=await A.enroll('demo','edit');
+ assert.equal(read.active,true);assert.equal(session(read).status,'dormant');assert.equal(session(read).tasks.length,0);
+ assert.equal(Date.parse(read.expires_at)-Date.parse(read.created_at),7*86400000);
+ const raw=JSON.parse(fs.readFileSync(read.credential_file,'utf8'));
+ assert.match(raw.token,/^[a-f0-9]{64}$/);assert(!JSON.stringify(state()).includes(raw.token));assert(!JSON.stringify(A.list()).includes(raw.token));
+ assert(!JSON.stringify(A.list()).includes(session(read).clientProfile.tokenHash));
+ if(process.platform!=='win32')assert.equal(fs.statSync(read.credential_file).mode&0o077,0);
+ assert.equal(A.authenticate(A.readCredential(read.credential_file)).id,read.session_id);
+ assert.throws(()=>C.capabilityToken(read.session_id),/cannot be issued/);
+ await assert.rejects(M.registerSession({session_id:read.session_id}),/reserved/);
+ await assert.rejects(M.markSessionEnd(read.session_id,'hook'),/cannot end/);
+ await assert.rejects(A.enroll('missing','read'),/allowlisted/);
+ await assert.rejects(A.enroll('demo','admin'),/access/);
+ assert.equal(JSON.parse(fs.readFileSync(process.env.HSO_MOCK_HERDR_STATE)).agents.length,0);
+});
+test('bound MCP discovery hides credentials and owner-only tools; owner schema includes team selection',()=>{
+ const r=processOnce(read.credential_file,'tools/list');assert.equal(r.code,0,r.stderr);
+ const tools=r.response.result.tools;assert.equal(tools.length,6);
+ assert(!tools.some(x=>['multivision','herdr_orchestrate'].includes(x.name)));
+ for(const t of tools){assert(!Object.hasOwn(t.inputSchema.properties,'session_id'));assert(!Object.hasOwn(t.inputSchema.properties,'session_token'));}
+ const writer=processOnce(submit.credential_file,'tools/list').response.result.tools;
+ assert.equal(writer.length,11);assert(!writer.some(x=>x.name==='herdr_task_resume'));
+ const spec=writer.find(x=>x.name==='multivision').inputSchema;
+ assert(spec.required.includes('task_scope'));assert(spec.required.includes('allow_file_edits'));
+ const owner=processOnce(undefined,'tools/list').response.result.tools;
+ assert.equal(owner.length,18);
+ const teamList=owner.find(t=>t.name==='multivision_list_teams');
+ assert.ok(teamList);
+ assert.deepEqual(teamList.inputSchema.required,['session_id','session_token']);
+ assert.equal(teamList.annotations.readOnlyHint,true);
+ assert.ok(![...tools,...writer].some(t=>t.name==='multivision_list_teams'));
+ const workHere=owner.find(t=>t.name==='multivision_work_here');
+ assert.ok(workHere);assert.deepEqual(workHere.inputSchema.required,['session_id','session_token','goal']);
+ assert.ok(![...tools,...writer].some(t=>t.name==='multivision_work_here'));
+ const folderEdit=owner.find(t=>t.name==='multivision_edit_here');
+ assert.ok(folderEdit);
+ assert.deepEqual(folderEdit.inputSchema.required,['session_id','session_token','goal']);
+ assert.ok(folderEdit.inputSchema.properties.existing_files);
+ const editor=processOnce(edit.credential_file,'tools/list').response.result.tools;
+ assert.ok(![...tools,...writer,...editor].some(t=>t.name==='multivision_edit_here'));
+ assert.ok(!editor.some(t=>t.name==='multivision_work_here'));
+ assert.ok(!editor.some(t=>t.name==='multivision_list_teams'));
+ for(const profile of [read,submit,edit]){
+  denied(call(profile,'multivision_list_teams'),/Unknown tool/);
+  denied(call(profile,'multivision_edit_here'),/Unknown tool/);
+  denied(call(profile,'multivision_work_here'),/Unknown tool/);
+ }
+ assert.ok(owner.some(t=>t.name==='multivision_create_here'));
+ assert.ok(!tools.some(t=>t.name==='multivision_create_here'));
+ assert.ok(!writer.some(t=>t.name==='multivision_create_here'));
+ assert.ok(owner.some(t=>t.name==='multivision_forget_folder'));
+ assert.ok(![...tools,...writer].some(t=>t.name==='multivision_forget_folder'));
+ assert.ok(owner.some(t=>t.name==='multivision_review_current_checkout'));
+ assert.ok(!tools.some(t=>t.name==='multivision_review_current_checkout'));
+ assert.ok(!writer.some(t=>t.name==='multivision_review_current_checkout'));
+ denied(call(read,'herdr_orchestrate',args),/Unknown tool/);
+ denied(call(read,'multivision',args),/Unknown tool/);
+ denied(call(submit,'herdr_orchestration_status',{session_id:edit.session_id}),/bound client schema/);
+ denied(call(submit,'herdr_orchestrate',{project_key:'demo',goal}),/bound client schema/);
+ denied(call(submit,'herdr_orchestrate',{...args,mode:'implementation'}),/bound client schema/);
+ denied(call(submit,'herdr_orchestrate',{...args,project_key:'other'}),/enrolled project/);
+ denied(call(submit,'herdr_orchestrate',{...args,allow_file_edits:true,task_scope:{implementation:true,testing:true}}),/does not permit file edits/);
+ denied(call(submit,'herdr_orchestrate',{...args,task_scope:{implementation:true,testing:false}}),/allow_file_edits/);
+ assert.equal(session(submit).tasks.length,0);
+});
+test('project history is isolated and only same-client tasks may be cancelled',async()=>{
+ await M.registerSession({session_id:'fixture_legacy_demo_123'});
+ oldTask=await M.requestTask({session_id:'fixture_legacy_demo_123',project_key:'demo',goal});
+ await M.registerSession({session_id:'fixture_legacy_other_123'});
+ otherTask=await M.requestTask({session_id:'fixture_legacy_other_123',project_key:'other',goal});
+ queued=ok(call(submit,'herdr_orchestrate',args));assert.equal(queued.state,'queued');assert.equal(queued.session_id,submit.session_id);
+ assert.equal(session(submit).tasks[0].allowFileEdits,false);
+ assert.equal(session(submit).tasks[0].evidenceSchema,1);
+ const list=ok(call(read,'herdr_tasks_list'));assert(list.tasks.some(t=>t.task_id===oldTask.task_id));assert(list.tasks.some(t=>t.task_id===queued.task_id));assert(!list.tasks.some(t=>t.task_id===otherTask.task_id));
+ denied(call(read,'herdr_task_report',{task_id:otherTask.task_id}),/outside this client profile/);
+ denied(call(read,'herdr_task_status',{task_id:otherTask.task_id,include_live:true,include_process_metrics:true}),/outside this client profile/);
+ const saved=ok(call(read,'herdr_task_status',{task_id:queued.task_id,include_live:true,include_process_metrics:true}));
+ assert.equal(saved.monitoring.live.status,'historical_or_not_started');assert.equal(saved.monitoring.usage.available,false);
+ denied(call(read,'herdr_task_status',{task_id:queued.task_id,include_process_metrics:true}),/requires include_live/);
+ await assert.rejects(H.monitor(read.session_id,queued.task_id,{include_live:true}),/bound credential/);
+ denied(call(read,'herdr_tasks_list',{project_key:'other'}),/enrolled project/);
+ denied(call(submit,'herdr_task_cancel',{task_id:oldTask.task_id}),/outside this client profile/);
+ denied(call(read,'herdr_task_cancel',{task_id:queued.task_id}),/Unknown tool/);
+ assert.throws(()=>H.report(read.session_id,otherTask.task_id),/outside this client profile/);
+ await assert.rejects(H.cancel(submit.session_id,queued.task_id),/bound credential/);
+ await assert.rejects(M.requestTask({...args,session_id:edit.session_id}),/bound credential/);
+ denied(call(submit,'herdr_orchestration_end'),/Active background task/);
+ assert.equal(ok(call(submit,'herdr_orchestration_wait',{task_id:queued.task_id,timeout_ms:0})).wait_again,true);
+ assert.equal(ok(call(submit,'herdr_task_cancel',{task_id:queued.task_id})).state,'cancel_requested');
+ assert.equal(session(submit).tasks[0].state,'cancelled');
+ assert.equal(ok(call(submit,'herdr_orchestration_end')).closing,true);
+ await R.sweep();assert.equal(session(submit).status,'closed');
+ assert(ok(call(submit,'herdr_tasks_list')).tasks.some(t=>t.task_id===queued.task_id));
+});
+test('edit profile requires explicit scoped write authorization and revocation preserves accepted work',async()=>{
+ const accepted=ok(call(edit,'herdr_orchestrate',{...args,allow_file_edits:true,task_workspace:approval,task_scope:{implementation:true,testing:true}}));
+ assert.equal(accepted.allow_file_edits,true);assert.equal(session(edit).tasks[0].gitCheckpoint.head,git('rev-parse','HEAD'));
+ const binding=A.readCredential(edit.credential_file);
+ const revoked=await A.revoke(edit.session_id);assert.equal(revoked.active,false);assert.equal(revoked.background_preserved,true);
+ assert.equal(session(edit).tasks[0].state,'queued');assert(!session(edit).tasks[0].cancelRequestedAt);assert.equal(session(edit).endRequestedAt,null);
+ assert.throws(()=>A.authenticate(binding),/revoked/);
+ const deniedStart=processOnce(edit.credential_file,'tools/list');assert.equal(deniedStart.code,1);assert.equal(deniedStart.output,'');
+ await assert.rejects(M.requestTask({...args,session_id:edit.session_id},binding),/revoked/);
+ assert.equal(ok(call(read,'herdr_task_status',{task_id:accepted.task_id})).state,'queued');
+ await C.withState(st=>{st.sessions[edit.session_id].tasks[0].state='cancelled';});
+ await R.sweep();assert.equal(session(edit).status,'closed');
+ assert.equal(git('status','--porcelain'),'');
+});
+test('invalid, copied and expired credentials fail closed, including managed child launch',async()=>{
+ const raw=JSON.parse(fs.readFileSync(read.credential_file,'utf8'));
+ const copied=path.join(tmp,path.basename(read.credential_file));fs.copyFileSync(read.credential_file,copied);
+ assert.throws(()=>A.readCredential(copied),/private local MCP client credential/);
+ const tampered={...raw,token:'0'.repeat(64)};fs.writeFileSync(read.credential_file,JSON.stringify(tampered));
+ const result=processOnce(read.credential_file,'tools/list');assert.equal(result.code,1);assert(!result.stderr.includes(raw.token));assert.equal(result.output,'');
+ fs.writeFileSync(read.credential_file,JSON.stringify(raw));
+ assert.equal(processOnce(read.credential_file,'tools/list',{}, {HERDR_ENV:'1'}).code,1);
+ const binding=A.readCredential(read.credential_file);
+ await C.withState(st=>{st.sessions[read.session_id].clientProfile.expiresAt='2000-01-01T00:00:00.000Z';});
+ assert.throws(()=>A.authenticate(binding),/expired/);
+ await R.sweep();assert.equal(session(read).status,'closed');
+ const cli=cp.spawnSync(process.execPath,[path.join(__dirname,'../src/cli.cjs'),'client-enroll','demo','edit'],{env:process.env,input:'ENROLL demo edit\n',encoding:'utf8'});
+ assert.equal(cli.status,1);assert.match(cli.stderr,/interactive owner terminal/);
+});

@@ -1,0 +1,634 @@
+/* Keep overview and settings controls close to the records they affect. */
+[data-page] h1 { font-size:clamp(1.6rem, 2.4vw, 2rem); letter-spacing:-.025em; }
+[data-page] h1 + p { margin-top:4px; }
+[data-page] :is(summary,button,a):focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+[data-page] summary { cursor:pointer; }
+.home-task-meta strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.home-task-list button { padding-block:9px; }
+#task-overview-note, .roster-scope, #tasks-empty, #configuration .connection-strip { font-size:.9rem; }
+#configuration .connection-strip { margin-top:6px; background:transparent; border:0; padding:0; color:var(--muted); }
+#configuration .settings-switch { margin-block:14px 0; }
+#configuration [data-settings-panel] { margin-top:14px; padding:clamp(14px,1.6vw,21px); }
+#configuration [data-settings-panel] h2 { font-size:1.1rem; }
+#configuration [data-settings-panel] p.muted:not(:empty) { margin-block:4px 10px; max-width:78ch; font-size:.94rem; }
+#configuration [data-settings-panel="teams"] .tabs { gap:8px; padding:0; border:0; }
+#configuration [data-settings-panel="teams"] .tabs button { border:1px solid var(--line); }
+#configuration .settings-list:not(:empty) { margin-bottom:0; }
+#configuration .settings-list li { padding-block:10px 2px; }
+#configuration .settings-list li > span { min-width:0; }
+#configuration button svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; flex-shrink:0; vertical-align:middle; }
+#agents details > summary, #configuration details > summary { padding-block:9px; }
+#ai-connections .ai-group h2 { font-size:1.08rem; }
+#capability-batch-dialog { width:min(27rem,calc(100% - 2rem)); }
+@media (max-width:600px) {
+  #configuration [data-settings-panel="teams"] .tabs { display:grid; }
+  #configuration [data-settings-panel="teams"] .tabs button { min-width:0; white-space:normal; }
+  #configuration .settings-list li > span { flex-basis:100%; }
+  #configuration .settings-list li button { flex:1 1 auto; }
+  #configuration .settings-switch button, #ai-connections .tabs button { min-height:44px; }
+  #capability-batch-form button { width:100%; }
+}
+/* Color scheme and high contrast are independent preferences. */
+:root {
+  --sidebar:#0d2033;
+  --nav-current:#303e74;
+  --accent:#374cb1;
+  --accent-hover:#293d99;
+  --accent-soft:#e8edff;
+  --canvas:#f2f6f8;
+  --line:#d8e2e7;
+  --shadow:0 2px 4px #0b273006;
+  --signal:#66efda;
+  --action:#394fb9;
+  --gap:18px;
+  font-family:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;
+}
+:root[data-scheme="dark"] {
+    color-scheme:dark;
+    --ink:#e9f2f6;
+    --muted:#afc2ce;
+    --surface:#172937;
+    --canvas:#0e1b26;
+    --sidebar:#091620;
+    --line:#354957;
+    --control:#728994;
+    --accent:#b9c6ff;
+    --accent-soft:#28375c;
+    --alert-ink:#ffdb92;
+    --alert-surface:#403320;
+    --alert-line:#947342;
+    --success-ink:#82ebc3;
+    --success-surface:#163e36;
+}
+.sidebar { background:var(--sidebar); }
+.sidebar .brand span { background:transparent; color:var(--signal); width:38px; height:38px; }
+.sidebar .brand svg { width:100%; height:100%; }
+.sidebar nav a { min-height:44px; border-radius:9px; font-weight:550; }
+.sidebar nav a[aria-current=page] { background:var(--nav-current); color:white; box-shadow:inset 3px 0 var(--signal); }
+.sidebar nav a[aria-current=page] svg { color:var(--signal); }
+.sidebar :focus-visible { outline-color:var(--signal); }
+main { max-width:1440px; width:100%; margin-inline:auto; }
+main .card, main .task-overview, main .runtime-list:not(:empty) {
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:14px;
+  box-shadow:var(--shadow);
+}
+main :is(button,a).primary, dialog .primary { background:var(--action); border-color:var(--action); color:white; }
+main :is(button,a).primary:hover, dialog .primary:hover { background:var(--accent-hover); }
+main :is(button,input,textarea,select,.action-link) { border-radius:8px; }
+main button:not(.primary):not(:disabled):hover { border-color:var(--accent); }
+main .tabs button[aria-pressed=true], main .task-state[data-tone=active] { color:var(--accent); }
+main .task-state { font-weight:600; border-radius:6px; padding:3px 7px; }
+main .page-heading, #configuration > .bar:first-child { padding-bottom:12px; }
+main h1 { font-weight:700; }
+#dashboard .task-overview { margin-top:16px; padding:18px; }
+#dashboard .task-overview-grid { border:0; gap:8px; }
+#dashboard .task-counter {
+  border:0;
+  background:var(--canvas);
+  border-radius:9px;
+  padding:14px;
+}
+@supports (grid-template-rows:subgrid) {
+  #dashboard .task-counter { grid-row:span 3; grid-template-rows:subgrid; row-gap:2px; }
+}
+#dashboard .task-counter dt { font-weight:600; }
+#dashboard .task-counter dt::before {
+  content:""; display:inline-block; width:8px; height:8px; border-radius:50%;
+  margin-right:7px; background:var(--counter,var(--muted));
+}
+.task-counter:nth-child(1) { --counter:#5484de; }
+.task-counter:nth-child(2) { --counter:#dd932a; }
+.task-counter:nth-child(3) { --counter:#15a179; }
+.task-counter:nth-child(4) { --counter:#d2536a; }
+#dashboard .task-counter dd:first-of-type { font-size:1.85rem; letter-spacing:-.025em; }
+#dashboard .task-counter[data-action=true] { background:var(--alert-surface); color:var(--alert-ink); }
+.home-links a { position:relative; padding-right:32px; }
+.home-links a::after { content:"→"; position:absolute; right:8px; top:12px; color:var(--accent); font-size:1.25rem; }
+#workflow .history button[aria-current=true], #agents .agent-roster button[aria-pressed=true] {
+  background:var(--accent-soft); border-color:transparent; box-shadow:inset 3px 0 var(--accent);
+}
+#workflow .work .tabs, #ai-connections .tabs, #configuration .settings-switch {
+  background:var(--surface); border:1px solid var(--line); border-radius:10px;
+  padding:4px; gap:4px;
+}
+#workflow .work .tabs button, #ai-connections .tabs button, #configuration .settings-switch button {
+  border:0; border-radius:7px; padding:9px 12px; color:var(--muted); font-weight:600;
+}
+#workflow .work .tabs button[aria-pressed=true], #ai-connections .tabs button[aria-pressed=true],
+#configuration .settings-switch button[aria-pressed=true] { color:var(--accent); background:var(--accent-soft); }
+#agents .agent-grid, .home-grid { gap:var(--gap); }
+#agents .agent-roster li + li, #ai-connections .runtime-list li + li { border-top:1px solid var(--line); }
+#agents .agent-panel > .bar, #ai-connections .ai-group > h2 { margin-bottom:10px; }
+#configuration [data-settings-panel=teams] h2 { margin:0; }
+#configuration [data-settings-panel=teams] .bar { gap:12px; }
+#configuration [data-settings-panel=teams] [role=status]:not(:empty) { margin:10px 0 0; font-size:.93rem; overflow-wrap:anywhere; }
+#configuration .settings-list .inventory-row { gap:12px; padding:14px 0 4px; }
+.inventory-label { flex:1 1 15rem; min-width:0; overflow-wrap:anywhere; }
+.inventory-label strong { font-size:1rem; font-weight:650; }
+.inventory-label .muted { font-size:.9rem; margin-top:3px; }
+.inventory-origin { margin-inline-start:8px; padding:2px 6px; border-radius:5px; font-size:.8rem; color:var(--accent); background:var(--accent-soft); }
+.inventory-label .team-recovery-detail { color:var(--alert-ink); }
+.native-session-row > details { flex:1 0 100%; min-width:0; }
+.native-session-note { white-space:pre-line; }
+body dialog { border:1px solid var(--line); background:var(--surface); color:var(--ink); box-shadow:0 18px 70px #020c2060; }
+body dialog::backdrop { background:#05121fb3; }
+dialog summary { color:var(--accent); cursor:pointer; font-weight:600; }
+dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px; }
+#capability-batch-team { padding-inline-start:18px; }
+#capability-batch-team li { margin:5px 0; }
+@media (max-width:760px) {
+  .sidebar .brand { font-size:1.05rem; gap:7px; }
+  .sidebar .brand span { width:29px; height:29px; }
+  .sidebar nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1px; margin-top:7px; }
+  .sidebar nav a { flex-direction:column; gap:4px; justify-content:center; padding:6px 0; font-size:clamp(.7rem,2.75vw,.85rem); }
+  .sidebar nav a[aria-current=page] { box-shadow:inset 0 -2px var(--signal); }
+  .sidebar nav a svg { display:block; width:18px; height:18px; }
+  #dashboard .task-overview { padding:12px; }
+  #dashboard .task-counter { padding:10px; }
+  #configuration [data-settings-panel=teams] .tabs { width:100%; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); }
+  #configuration .inventory-row .native-session-actions { flex:1 1 100%; display:flex; flex-wrap:wrap; }
+  #configuration .inventory-row .native-session-actions button { width:auto; }
+  #workflow .work .tabs button, #ai-connections .tabs button { padding-inline:6px; flex:auto; }
+}
+
+/* Disclosure controls share a baseline with their neighboring actions. */
+#configuration [data-settings-panel=teams] :is(.tabs,.native-session-actions) { align-items:center; }
+#configuration [data-settings-panel=teams] details { border:0; padding:0; margin:0; }
+#configuration [data-settings-panel=teams] summary { line-height:1.4; min-height:44px; }
+#configuration .inventory-label details summary { font-size:.85rem; color:var(--muted); padding-block:4px; min-height:36px; }
+#configuration .inventory-label code { overflow-wrap:anywhere; }
+#configuration .inventory-row > button { flex-shrink:0; }
+#configuration .settings-list .inventory-row { padding-block:10px 2px; }
+.sidebar nav a:hover:not([aria-current=page]) { background:#ffffff0e; }
+:root[data-scheme] :is(button,nav a,.home-links a) { transition:none; }
+@media (max-width:760px) {
+  #workflow .page-actions:not(:has(button:not([hidden]))) { display:none; }
+}
+
+/* The toggle follows the OS until this dashboard origin has a saved choice. */
+.brand-bar { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.sidebar .brand { padding:0; gap:6px; font-size:1.04rem; }
+.sidebar .brand span { width:30px; height:30px; }
+#theme-toggle { display:grid; place-items:center; width:40px; min-width:40px; height:44px; padding:0; color:#eff6ff; background:transparent; border:1px solid transparent; }
+#theme-toggle:hover { background:var(--nav-current); }
+#theme-toggle svg { width:20px; height:20px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; }
+#theme-toggle[aria-pressed=false] .sun, #theme-toggle[aria-pressed=true] .moon { display:none; }
+:root[data-scheme=dark][data-dashboard-theme=contrast] { --line:#8fa9bc; --ink:#fff; --muted:#d6e6f2; }
+:root[data-scheme=dark] .task-state[data-tone=failed] { color:#ffd5d7; background:#582534; }
+:root[data-scheme=dark] :focus-visible { outline-color:var(--signal); }
+#workflow .history button[data-id] {
+  grid-template-columns:auto minmax(0,1fr); align-items:center; gap:5px 7px; padding:9px 8px;
+}
+#workflow .history .task-title {
+  display:block; grid-column:1/-1; min-width:0; white-space:nowrap; text-overflow:ellipsis; font-size:.94rem;
+}
+#workflow .history .task-state { white-space:nowrap; font-weight:600; }
+#workflow .history .task-meta { align-items:center; justify-content:space-between; gap:5px; }
+#workflow .history .task-meta time { margin-left:auto; }
+#workflow .history .task-meta .task-project + time::before { content:none; }
+#workflow .history .task-list-actions { align-items:center; gap:2px; }
+#workflow .history .task-list-actions > .management-icon-button {
+  margin:0; border-radius:9px; color:var(--muted); background:var(--canvas);
+}
+#workflow .history .task-list-actions > .management-icon-button:hover { color:var(--alert-ink); background:var(--alert-surface); }
+#workflow .history li:has([aria-current=true]) { background:var(--accent-soft); border-radius:9px; }
+#workflow #tasks-empty { padding-block:4px; }
+#workflow .history .history-views { margin-block:6px; }
+#configuration [data-settings-panel=teams] .workspace-tools {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:stretch; gap:8px; margin:0; min-width:0;
+}
+#configuration .workspace-tools button { padding:7px 9px; width:100%; }
+#workspace-scope { border:0; padding:0; min-width:0; margin:16px 0; }
+#workspace-scope legend { font-weight:600; padding:0; }
+#workspace-scope label { display:flex; align-items:center; gap:12px; margin-top:8px; padding:12px; border:1px solid var(--line); border-radius:9px; cursor:pointer; font-weight:600; }
+#workspace-scope label:has(:checked) { background:var(--accent-soft); border-color:var(--accent); }
+#workspace-scope label:has(:disabled) { cursor:default; color:var(--muted); }
+#workspace-scope input { width:18px; height:18px; margin:0; flex:none; accent-color:var(--accent); }
+#workspace-scope small { display:block; margin-top:3px; font-weight:400; color:var(--muted); }
+#shared-confirmation [hidden] { display:none; }
+#configuration #resource-panel .resource-meta { display:flex; gap:6px 14px; flex-wrap:wrap; align-items:baseline; margin-block:8px 14px; font-size:.88rem; }
+#configuration #resource-panel #resource-state { margin:0; font-weight:600; color:var(--accent); }
+#configuration #resource-panel #resource-state[data-tone=warning] { color:var(--alert-ink); }
+#configuration #resource-panel [hidden] { display:none; }
+#configuration #resource-panel #resource-tree { margin:10px 0; }
+#configuration #resource-panel .resource-session { border-block-start:1px solid var(--line); }
+#configuration #resource-panel .resource-session > summary { padding:14px 4px; }
+#configuration #resource-panel :is(.resource-workspace,.resource-agent) { margin:0 0 4px 12px; padding-left:16px; border-left:2px solid var(--line); }
+#configuration #resource-panel summary { cursor:pointer; overflow-wrap:anywhere; }
+#configuration #resource-panel summary::marker { color:var(--muted); font-size:.8em; }
+#configuration #resource-panel summary:hover { background:var(--accent-soft); }
+#configuration #resource-panel summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.resource-copy { display:inline-flex; width:calc(100% - 24px); align-items:baseline; vertical-align:middle; flex-wrap:wrap; gap:3px 10px; }
+.resource-copy strong { color:var(--ink); min-width:0; }
+.resource-caption { margin-inline-start:auto; font-weight:400; font-size:.88rem; color:var(--muted); }
+.resource-origin { text-transform:capitalize; color:var(--accent); font-size:.78rem; font-weight:600; }
+#configuration #resource-panel .resource-actions { display:flex; gap:6px 10px; align-items:center; flex-wrap:wrap; margin:0 0 10px 22px; font-size:.9rem; overflow-wrap:anywhere; }
+#configuration #resource-panel .resource-actions button { padding:6px 10px; min-height:36px; width:auto; }
+#configuration #resource-panel .resource-actions :is(span,code) { min-width:0; overflow-wrap:anywhere; }
+#configuration #resource-panel .resource-identity summary { min-height:36px; padding-block:7px; font-size:.88rem; }
+#configuration #resource-panel .resource-identity[open] { flex-basis:100%; }
+#configuration #resource-panel #resource-teams { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
+#configuration #resource-panel #resource-teams h3 { margin:0; }
+#configuration #resource-panel ul { overflow-wrap:anywhere; }
+@media(max-width:600px){
+  #configuration #resource-panel .resource-caption { margin-inline-start:0; flex-basis:100%; }
+  #configuration #resource-panel :is(.resource-workspace,.resource-agent) { margin-left:4px; padding-left:8px; }
+  #configuration #resource-panel .resource-actions { margin-left:4px; }
+  #configuration #resource-panel .resource-actions button { min-height:44px; }
+  #configuration #resource-panel .workspace-tools { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+#workspace-outcomes li, #review-targets li { overflow-wrap:anywhere; margin-block:8px; }
+#workspace-outcomes ul, #review-targets ul { padding-inline-start:20px; }
+#configuration #workspace-outcomes summary { color:var(--accent); font-weight:600; }
+#review-targets { margin-top:12px; }
+#review-targets ul { max-height:30dvh; overflow:auto; margin-block:8px 0; }
+#review-targets ul:focus-visible { outline:2px solid var(--accent); }
+.agent-changes { width:100%; table-layout:fixed; border-collapse:collapse; margin-top:16px; font-size:.9rem; line-height:1.45; }
+.agent-changes :is(th,td) { text-align:left; vertical-align:top; padding:10px 8px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; }
+.agent-changes th { font-weight:600; }
+.agent-changes tr:first-child, .agent-changes td:first-of-type { color:var(--muted); }
+.agent-changes td:last-child { font-weight:600; background:var(--accent-soft); color:var(--ink); }
+@media (max-width:500px) {
+  .agent-changes tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .agent-changes th:first-child { grid-column:1/-1; border:0; padding-bottom:4px; }
+  .agent-changes tr:first-child th:first-child { display:none; }
+}
+#shared-confirmation .shared-confirmation-actions { margin-top:14px; }
+
+
+@media(min-width:851px){
+  #workflow .workspace { grid-template-columns:clamp(338px,28vw,390px) minmax(0,1fr); }
+}
+#workflow .history li:not(.task-list-actions) { padding-inline-end:38px; }
+@media(max-width:900px){
+  #workflow .history li:not(.task-list-actions) { padding-inline-end:46px; }
+}
+
+@media(max-width:600px){
+  #configuration [data-settings-panel=teams] .workspace-tools { width:100%; }
+  #configuration .workspace-tools button { padding-inline:3px; font-size:.88rem; }
+}
+/* Diagnostic tables keep readable column widths. At narrow widths only the
+   labelled, keyboard-focusable table region scrolls, not the dashboard. */
+#role-compatibility .role-compatibility-table {
+  min-width:0; max-width:100%; overflow-x:auto;
+  border:1px solid var(--line); border-radius:9px;
+}
+#role-compatibility .role-compatibility-table:focus-visible {
+  outline:2px solid var(--accent); outline-offset:3px;
+}
+#role-compatibility .role-compatibility-table table {
+  width:100%; min-width:740px; table-layout:fixed; border-collapse:collapse;
+}
+#role-compatibility .role-compatibility-table caption {
+  text-align:left; padding:10px 12px; background:var(--surface);
+}
+#role-compatibility .role-compatibility-table :is(th,td) {
+  padding:10px 9px; overflow-wrap:break-word; word-break:normal;
+  vertical-align:top; border-top:1px solid var(--line);
+}
+#role-compatibility .role-compatibility-table thead th {
+  font-size:.83rem; color:var(--muted); background:var(--canvas); line-height:1.35;
+}
+#role-compatibility .role-compatibility-table thead th:nth-child(1) { width:17%; }
+#role-compatibility .role-compatibility-table thead th:nth-child(2) { width:16%; }
+#role-compatibility .role-compatibility-table thead th:nth-child(3) { width:25%; }
+#role-compatibility .role-compatibility-table thead th:nth-child(4) { width:12%; }
+#role-compatibility .role-compatibility-table thead th:nth-child(5) { width:30%; }
+#role-compatibility .role-compatibility-table tbody td:nth-child(3),
+#role-compatibility .role-compatibility-table tbody td:nth-child(5) { font-size:.86rem; line-height:1.45; }
+#role-compatibility .role-compatibility-table tbody td:nth-child(4) {
+  white-space:nowrap; font-weight:600; color:var(--ink);
+}
+#role-compatibility .role-compatibility-table tbody td:nth-child(4) p {
+  white-space:normal; font-size:.75rem; font-weight:400; margin:.4rem 0 0;
+}
+#role-compatibility .role-compatibility-table td:last-child p { margin:0; }
+#role-compatibility .role-compatibility-table tr:last-child :is(th,td) { border-bottom:0; }
+/* Small panels show each diagnostic as a compact row-card, with its result
+   beside the capability rather than behind a horizontal scrollbar. The
+   original table headers remain available to assistive technology. */
+#role-compatibility .role-compatibility-table { container-type:inline-size; }
+@container (max-width:739px) {
+  #role-compatibility .role-compatibility-table table { display:block; min-width:0; width:100%; }
+  #role-compatibility .role-compatibility-table caption { display:block; width:100%; overflow-wrap:break-word; }
+  #role-compatibility .role-compatibility-table thead {
+    position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+  }
+  #role-compatibility .role-compatibility-table tbody { display:block; }
+  #role-compatibility .role-compatibility-table tbody tr {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 9px;
+    padding:12px; border-top:1px solid var(--line);
+  }
+  #role-compatibility .role-compatibility-table tbody :is(th,td) { display:block; border:0; padding:0; min-width:0; }
+  #role-compatibility .role-compatibility-table tbody th { grid-column:1; grid-row:1; }
+  #role-compatibility .role-compatibility-table tbody td:nth-child(4) { grid-column:2; grid-row:1; text-align:right; max-width:8rem; }
+  #role-compatibility .role-compatibility-table tbody td:nth-child(2) { grid-column:1/-1; font-size:.78rem; color:var(--muted); }
+  #role-compatibility .role-compatibility-table tbody :is(td:nth-child(3),td:nth-child(5)) { grid-column:1/-1; }
+  #role-compatibility .role-compatibility-table tbody td:nth-child(5) { border-top:1px solid var(--line); padding-top:6px; }
+}
+
+/* Selection and badge foregrounds must contrast against the highlighted surface. */
+:root[data-scheme="dark"] { --selection-ink:#101c31; --selection-surface:#b9c6ff; }
+::selection { color:var(--selection-ink,var(--ink)); background:var(--selection-surface,#dbe2ff); }
+:root[data-scheme="dark"] #filter-count { color:#101c31; }
+:root[data-scheme="dark"] :is(select,option) { color:var(--ink); background-color:var(--surface); }
+:root[data-scheme="dark"] option:checked { color:var(--selection-ink); background-color:var(--selection-surface); }
+#agents .team-folder { min-width:0; margin:0; border:1px solid var(--line); border-radius:9px; background:var(--canvas); }
+#agents .team-folder summary { display:flex; align-items:center; gap:8px; font-weight:650; min-height:44px; padding:10px; list-style:none; }
+#agents .team-folder summary::-webkit-details-marker { display:none; }
+#agents .team-folder summary::before { content:""; display:block; width:7px; height:7px; flex-shrink:0; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(-45deg); }
+#agents .team-folder details[open]>summary::before,#agents .team-folder[open]>summary::before { transform:rotate(45deg); }
+#agents .team-folder summary svg { width:20px; height:20px; flex-shrink:0; stroke:var(--accent); fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+#agents .team-folder summary span:not(.muted) { min-width:0; overflow-wrap:anywhere; }
+#agents .team-folder summary .muted { margin-inline-start:auto; font-size:.8rem; white-space:nowrap; font-weight:400; }
+@media(min-width:1061px) {
+  #agents .agent-grid { grid-template-columns:minmax(0,1fr) minmax(0,1.12fr); }
+}
+#agents .team-tree { display:grid; gap:8px; margin:8px 0 14px; padding:0; list-style:none; container-type:inline-size; }
+@container (max-width:390px) {
+  #agents .team-tree-entry > details > summary { display:grid; grid-template-columns:10px 20px minmax(0,1fr); row-gap:0; }
+  #agents .team-tree-entry > details > summary .muted { grid-column:3; margin:0; }
+}
+#agents .team-tree-entry { display:block; position:relative; padding:0; }
+#agents .team-tree-entry:has(.team-folder-actions:not(:empty)) > details > summary { padding-inline-end:96px; min-height:52px; }
+#agents .team-folder-actions { display:flex; position:absolute; inset-block-start:4px; inset-inline-end:4px; }
+#agents .team-folder summary:hover { color:var(--accent); }
+#agents .team-folder-status { margin:0 12px 8px 25px; font-size:.82rem; }
+#agents .team-folder details.team-folder-status summary { padding:4px; font-weight:500; }
+#agents .team-folder :is(.agent-roster,.team-member-list) { margin:0 6px 8px 15px; padding-inline-start:8px; border-inline-start:1px solid var(--line); }
+#agents .agent-roster li,#agents .team-member-row { display:flex; align-items:center; gap:2px; border-bottom:0; padding:5px 0; min-width:0; }
+#agents .team-member-row { flex-wrap:wrap; }
+#agents .team-member-row + .team-member-row { border-top:1px solid var(--line); }
+#agents .agent-roster button[data-role],#agents .team-member-copy { display:grid; gap:5px; flex:1 1 0; min-width:0; padding:8px; overflow-wrap:anywhere; }
+#agents .agent-roster button[data-role] { background:transparent; }
+#agents .agent-roster button[data-role]:is(:hover,[aria-pressed=true]) { background:var(--accent-soft); color:var(--ink); }
+#agents .agent-heading { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; }
+#agents .agent-heading { font-size:.96rem; }
+#agents .agent-heading small { font-size:.76rem; font-weight:500; border-radius:6px; padding:2px 6px; line-height:1.4; }
+#agents .agent-heading small { color:var(--accent); background:var(--accent-soft); }
+#agents .team-tree-entry > details > button { margin:0 10px 12px 24px; }
+#agents :is(.agent-advanced,.assignment-readiness) { background:var(--canvas); border:1px solid var(--line); border-radius:9px; padding:2px 12px; margin-block:12px; }
+#agents :is(.agent-advanced,.assignment-readiness) > summary { min-height:44px; font-weight:600; }
+#agents :is(.agent-advanced,.assignment-readiness)[open] { padding-bottom:12px; }
+#agents .team-icon-button { width:44px; height:44px; min-width:44px; flex:0 0 44px; border-color:transparent; color:var(--muted); background:transparent; display:grid; place-items:center; padding:0; }
+#agents .team-icon-button svg { width:18px; height:18px; stroke:currentColor; fill:none; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+#agents .team-icon-button:hover { color:var(--accent); background:var(--accent-soft); }
+#agents .team-icon-button.agent-remove:hover { color:var(--alert-ink); background:var(--alert-surface); }
+#agents .team-member-list + button { margin:0 0 9px 18px; }
+#agents #planned-team-members { display:grid; gap:5px; }
+#agents #planned-team-members label { display:flex; gap:9px; align-items:flex-start; padding:7px; border-radius:8px; }
+#agents #planned-team-members label:has(input:checked) { background:var(--accent-soft); color:var(--ink); }
+#agents #planned-team-members input { display:block; width:18px; min-height:18px; height:18px; margin:4px 0 0; flex:none; }
+#agents #agent-team-plans { max-width:none; }
+@media (max-width:460px){ #agents .agent-required { order:3; } #agents .team-member-copy p { font-size:.78rem; } }
+
+/* Approval switches keep their checked state and label legible in both color schemes. */
+.workflow-approval-row { display:flex; align-items:center; gap:7px 12px; flex-wrap:wrap; }
+.workflow-approval-row:has(#ceo-broker-summary[hidden]):has(#workflow-approval-status:empty) { display:none; }
+.workflow-approval-row :is(.workflow-approval-settings) { margin-block:0; }
+#approval-settings-link { color:var(--accent); font-size:.88rem; text-decoration:underline; text-underline-offset:3px; }
+#workflow-approval-status:not(:empty) { flex-basis:100%; font-size:.88rem; overflow-wrap:anywhere; }
+.routine-switch { display:inline-flex; flex:none; gap:8px; align-items:center; justify-content:space-between; min-height:44px; color:var(--ink); font-weight:600; border:1px solid var(--line); border-radius:8px; padding:7px 11px; background:var(--surface); }
+.routine-track { position:relative; display:block; flex:none; width:32px; height:19px; border:1px solid var(--control); border-radius:999px; background:var(--canvas); }
+.routine-track::after { content:""; position:absolute; height:13px; width:13px; top:2px; left:2px; border-radius:50%; background:var(--muted); }
+.routine-switch[aria-checked=true] .routine-track { background:var(--action); border-color:var(--action); }
+.routine-switch[aria-checked=true] .routine-track::after { background:#fff; left:15px; }
+.routine-switch[aria-checked=true] { border-color:var(--accent); background:var(--accent-soft); color:var(--ink); }
+.routine-state { min-width:2rem; text-align:center; }
+.capability-approval-profiles { display:grid; gap:3px; margin-block:12px; }
+.approval-profile-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; padding:9px 0; border-bottom:1px solid var(--line); }
+.approval-profile-row p { margin:2px 0 0!important; font-size:.83rem!important; }
+.approval-profile-row .routine-switch { min-width:90px; }
+#routine-actions summary, #project-registration summary { min-height:44px; padding-block:10px; font-weight:600; }
+#check-count { display:inline-block; font-size:.85rem; font-weight:400; }
+#capability-check-catalog { margin-top:16px; min-inline-size:0; }
+#project-registration, #setup-project-status { overflow-wrap:anywhere; }
+#setup-project-list { padding-inline-start:20px; margin-block:12px; }
+#setup-project-list:empty { display:none; }
+#capability-check-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:6px; margin:10px 0; }
+#capability-check-list label { display:flex; align-items:center; gap:9px; padding:8px; border:1px solid var(--line); border-radius:8px; min-width:0; cursor:pointer; }
+#capability-check-list label:has(input:checked) { background:var(--accent-soft); color:var(--ink); border-color:var(--accent); }
+#capability-check-list input { flex:none; width:18px; height:18px; min-height:18px; margin:0; }
+#capability-check-list span { display:grid; gap:1px; min-width:0; }
+#capability-check-list code { font-size:.85rem; overflow-wrap:anywhere; }
+#capability-check-status:not(:empty),#ceo-broker-status:not(:empty) { margin-top:8px; overflow-wrap:anywhere; }
+.agent-capability-options { border:1px solid var(--line); border-radius:8px; padding:12px; margin:12px 0; min-width:0; }
+.agent-capability-options legend { font-size:.9rem; font-weight:600; padding:0 5px; }
+#agent-capabilities { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%, 175px),1fr)); gap:8px 12px; }
+#agent-capabilities label { display:flex; align-items:center; gap:8px; margin:0; min-width:0; min-height:44px; padding:8px; border:1px solid var(--line); border-radius:8px; cursor:pointer; }
+#agent-capabilities label:has(:checked) { background:var(--accent-soft); color:var(--ink); }
+#agent-capabilities label:has(:disabled) { cursor:default; }
+#agent-capabilities input { width:18px; height:18px; min-height:18px; flex:none; margin:0; accent-color:var(--accent); }
+#agent-capabilities label:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+#agent-capability-help { margin:8px 0 0; font-size:.86rem; }
+
+/* Owner shortcuts and task reading layout */
+.overview-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:12px; }
+.overview-actions > * { min-height:44px; font-size:.88rem; }
+#overview-routine { display:flex; align-items:center; margin-inline-start:auto; font-weight:600; }
+#toast {
+  --toast-right:max(14px,env(safe-area-inset-right));
+  position:fixed; right:var(--toast-right); top:max(14px,env(safe-area-inset-top)); z-index:100;
+  display:flex; align-items:center; gap:10px; padding:9px 10px 9px 14px;
+  width:max-content; max-width:min(350px,calc(100vw - var(--toast-right) - max(14px,env(safe-area-inset-left)))); box-sizing:border-box;
+  background:var(--surface); color:var(--ink); border:1px solid var(--line);
+  border-radius:12px; box-shadow:0 6px 24px #09162029; pointer-events:none;
+  font-size:.9rem; line-height:1.4; overflow-wrap:anywhere;
+}
+#toast:not([data-open]) { clip-path:inset(100%); }
+#toast svg { width:21px; height:21px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+#toast > svg { color:var(--accent); }
+#toast[data-tone=success] > svg { color:var(--success-ink); }
+#toast[data-tone=error] > svg { color:var(--alert-ink); }
+#toast span { display:block; color:var(--muted); font-size:.85rem; }
+#toast button { display:grid; place-items:center; background:transparent; color:var(--muted); border:0; padding:0; width:36px; height:36px; flex:none; }
+#toast[data-open] button { pointer-events:auto; }
+#toast button:hover { background:var(--accent-soft); color:var(--accent); }
+#toast button:focus-visible { outline:2px solid var(--accent); }
+#toast button svg { width:16px; height:16px; }
+#workflow-task-header { align-items:flex-start; gap:12px; border-bottom:1px solid var(--line); margin-bottom:14px; }
+#workflow-task-id { font-size:clamp(1.12rem,1.6vw,1.4rem); line-height:1.32; text-wrap:pretty; margin:0; }
+#workflow-task-state { justify-self:start; }
+#messages article { padding:16px 4px; line-height:1.6; overflow-wrap:anywhere; }
+#messages article p { max-width:74ch; }
+.runtime-heading > div { min-width:0; }
+.runtime-summary strong { overflow-wrap:anywhere; font-weight:550; }
+#ceo-broker-settings .approval-profile-row { align-items:start; padding-block:12px; }
+#ceo-broker-settings .approval-profile-row p { line-height:1.45; max-width:64ch; }
+@media(max-width:640px) {
+  .overview-actions { display:grid; grid-template-columns:minmax(0,1fr); }
+  #overview-routine { margin:0; justify-content:center; }
+  #workflow-task-header .tabs { width:100%; flex-wrap:wrap; }
+  #ceo-broker-settings .approval-profile-row { gap:6px; }
+}
+#ai-connections .runtime-row[data-readiness="cached"] .runtime-summary { color:var(--muted); }
+#ai-connections .runtime-row[data-connection-ready="true"] .runtime-summary { color:var(--success-ink); }
+
+.team-templates { container-type:inline-size; margin-top:20px; border-top:1px solid var(--line); padding-top:16px; }
+#team-templates-list {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px;
+  padding:0; margin:16px 0 0; list-style:none; overflow-wrap:anywhere;
+}
+#team-templates-list > li {
+  display:flex; flex-direction:column; min-width:0; padding:16px;
+  border:1px solid var(--line); border-radius:12px; background:var(--surface);
+}
+#team-templates-list h3 { margin:0; font-size:1rem; line-height:1.4; }
+#team-templates-list p { margin:4px 0 12px; font-size:.875rem; color:var(--muted); line-height:1.45; }
+#team-templates-list ul { margin:0 0 14px; padding:0; list-style:none; }
+#team-templates-list ul li {
+  display:grid; grid-template-columns:1fr auto; gap:3px 8px; align-items:baseline;
+  padding:10px 0; border-top:1px solid var(--line); font-size:.9rem;
+}
+#team-templates-list small { color:var(--accent); font-size:.8rem; font-weight:600; }
+#team-templates-list span { grid-column:1/-1; color:var(--muted); font-size:.825rem; line-height:1.4; }
+#team-templates-list .template-reason { padding:10px; color:var(--alert-ink); background:var(--alert-surface); border-radius:8px; }
+#team-templates-list button { margin-top:auto; min-height:44px; }
+#team-templates-list button:disabled { opacity:1; background:var(--canvas); color:var(--muted); border-color:var(--line); }
+#team-templates-list button.template-added { background:var(--success-surface); color:var(--success-ink); }
+#team-templates-status:empty { display:none; }
+@container (min-width:780px) {
+  #team-templates-list > li {
+    display:grid; grid-row:span 4; grid-template-rows:subgrid; row-gap:0;
+  }
+  #team-templates-list button { grid-row:4; }
+  #team-templates-list .template-reason { align-self:start; }
+}
+@container (max-width:779px) {
+  #team-templates-list { grid-template-columns:1fr; }
+}
+@container (min-width:520px) and (max-width:779px) {
+  #team-templates-list ul { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:16px; }
+}
+
+#agents .team-create-actions { justify-content:flex-start; flex-wrap:wrap; gap:10px; margin-top:16px; }
+#agents .team-create-actions button { min-height:44px; }
+#add-agent-form, #planned-team-form { display:grid; gap:10px; min-width:0; }
+#add-agent-form :is(select,textarea,input:not([type=checkbox])), #planned-team-form select { width:100%; min-width:0; }
+#new-skills, #planned-team-members { display:grid; gap:6px; min-inline-size:0; }
+#new-skills label, #add-agent-form label:has(#new-solo) { display:flex; align-items:center; gap:8px; min-height:36px; margin:0; }
+#add-agent-form input[type=checkbox] { width:18px; height:18px; min-height:18px; }
+#agents .agent-roster .solo-reason { grid-column:1/-1; color:var(--alert-ink); font-size:.85rem; }
+#agent-team-plans:has(#planned-agent-panel[hidden]) { display:none; }
+#agents .team-create-actions { margin:10px 0 16px; }
+#agents .team-create-actions button { flex:1 1 110px; }
+#agents :is(#add-agent-panel,#planned-team-panel) {
+  margin-bottom:16px; padding:clamp(10px,1.4vw,18px); border-radius:10px;
+  background:var(--canvas); border:1px solid var(--line); container-type:inline-size;
+}
+#agents :is(#planned-team-form,#add-agent-form) { gap:6px; padding:0; }
+#agents :is(#planned-team-form,#add-agent-form) :is(h3,p,label,fieldset,select,textarea,input,legend) { margin:0; min-width:0; }
+#agents :is(#planned-team-form,#add-agent-form) > :is(label,fieldset,div) { margin-top:8px; }
+#agents :is(#planned-team-form,#add-agent-form) :is(label[for],legend) { font-weight:600; }
+#agents :is(#planned-team-form,#add-agent-form) :is(.muted,small) { font-size:.85rem; line-height:1.45; overflow-wrap:anywhere; }
+#agents :is(#planned-team-form,#add-agent-form) .bar { justify-content:flex-start; gap:8px; flex-wrap:wrap; }
+#agents :is(#planned-team-form,#add-agent-form) .bar button { min-height:44px; }
+#agents :is(#planned-team-form,#add-agent-form) fieldset { padding:8px; border:1px solid var(--line); border-radius:8px; }
+#agents #planned-team-coordinator-field { display:grid; gap:6px; min-width:0; }
+#agents #planned-team-members label { align-items:center; min-height:44px; overflow-wrap:anywhere; cursor:pointer; }
+#agents #planned-team-members label:focus-within { outline:2px solid var(--accent); }
+#agents #new-skills label:has(:disabled) { color:var(--muted); }
+#agents #new-profile:disabled { opacity:1; color:var(--ink); appearance:none; background:transparent; padding:0; min-height:0; border:none; }
+#agents .team-icon-button.agent-edit { color:var(--accent); }
+#agents :is(#solo-folder,#other-folder) > p { margin:0 12px 10px 26px; font-size:.86rem; }
+#shared-confirmation.destructive #shared-confirmation-accept { background:var(--alert-surface); color:var(--alert-ink); border-color:currentColor; }
+#shared-confirmation.destructive #shared-confirmation-title { overflow-wrap:anywhere; }
+@container (min-width:440px) {
+  #agents #planned-team-members { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #agents #new-skills { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+#agents #assignment-title { scroll-margin-block-start:24px; overflow-wrap:anywhere; }
+#agents #role-editor :is(#model-help,#model-source,#apply-help) { font-size:.86rem; line-height:1.5; }
+#agents #role-editor :is(#model-help,#apply-help):not(:empty) { margin-top:7px; }
+#agents #role-editor :is(#model-help,#apply-help):empty { display:none; }
+#guidance-editor { margin-block:16px; padding-bottom:8px; border-bottom:1px solid var(--line); }
+#guidance-editor textarea { width:100%; resize:vertical; }
+#guidance-editor .bar { flex-wrap:wrap; gap:8px; margin-block:8px; }
+#guidance-editor .muted, #core-guidance { font-size:.86rem; line-height:1.5; }
+#guidance-count { margin-inline-start:auto; font-variant-numeric:tabular-nums; }
+#core-guidance summary { padding-block:10px; cursor:pointer; }
+#core-guidance pre { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; max-height:18rem; overflow:auto; }
+#agents #role-editor #toggle-solo { margin-bottom:12px; }
+#agents #role-editor .model-picker-heading label { font-weight:600; }
+#agents :is(#new-agent,#create-team-shortcut,#planned-team-name,#agent-key) { scroll-margin-block-start:150px; }
+#agents .agent-panel > .agent-feedback:empty { display:none; }
+#agents #planned-team-coordinator-field[hidden] { display:none; }
+#agents .default-folder { position:relative; min-width:0; }
+#agents #default-team > summary { padding-inline-end:54px; min-height:52px; }
+#agents .default-folder > button:disabled { position:absolute; inset:4px 4px auto auto; opacity:.5; cursor:not-allowed; background:none; color:var(--muted); }
+#agents #planned-team-panel { scroll-margin-top:18px; }
+#agents .team-member-row { flex-wrap:nowrap; }
+#agents .agent-heading strong { min-width:0; overflow-wrap:anywhere; }
+#agents .agent-heading .agent-model-label { min-width:0; max-width:100%; color:var(--muted); font-size:.76rem; font-weight:500; line-height:1.4; overflow-wrap:anywhere; }
+#agents .agent-heading .agent-coordinator-badge { color:var(--accent); background:var(--accent-soft); border:1px solid var(--accent); border-radius:999px; font-weight:700; white-space:nowrap; }
+#agents .team-icon-button.agent-info { color:var(--muted); }
+#agents .team-icon-button.agent-info:hover { color:var(--accent); }
+#agent-info { width:min(420px,calc(100% - 28px)); padding:22px; color:var(--ink); background:var(--surface); border:1px solid var(--line); border-radius:14px; overflow-wrap:anywhere; }
+#agent-info::backdrop { background:rgb(8 16 33 / .52); }
+#agent-info dl { margin:18px 0; }
+#agent-info dt { font-size:.84rem; font-weight:600; color:var(--muted); }
+#agent-info dd { margin:2px 0 14px; }
+#agent-info form { display:flex; justify-content:flex-end; }
+@media(max-width:760px){
+  #agents :is(#assignment-title,#planned-team-panel) { scroll-margin-block-start:138px; }
+}
+@media(max-width:420px){
+  #agents :is(.agent-roster,.team-member-list) .team-icon-button { width:36px; min-width:36px; flex-basis:36px; }
+  #agents .team-folder :is(.agent-roster,.team-member-list) { margin-inline:5px; padding-inline-start:3px; }
+  #agents .agent-heading small { white-space:normal; }
+}
+.specialist-capacity-settings {
+  container-type:inline-size;
+  border-block:1px solid var(--line);
+  margin-block:18px;
+  padding-block:16px;
+}
+.specialist-capacity-settings :is(.capacity-heading,form,.capacity-controls) {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px 14px;
+}
+.specialist-capacity-settings :is(h2,label,input,p,button) { margin:0; }
+#specialist-capacity-form, #idle-cleanup-form { margin-block:14px 8px; justify-content:flex-start; gap:8px 20px; }
+.specialist-capacity-settings .capacity-heading { justify-content:flex-start; }
+#specialist-capacity-help, #idle-cleanup-note { max-width:none; }
+.specialist-capacity-settings label { font-weight:600; }
+.specialist-capacity-settings .muted { font-size:.875rem; line-height:1.5; font-weight:400; }
+#specialist-capacity-current, #idle-cleanup-state {
+  padding:4px 10px;
+  border-radius:8px;
+  background:var(--accent-soft);
+  color:var(--accent);
+  font-size:.85rem;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+#specialist-capacity-current.over-limit { background:var(--alert-surface); color:var(--alert-ink); }
+#specialist-capacity-limit, #idle-cleanup-minutes { width:5rem; min-height:44px; font-variant-numeric:tabular-nums; }
+#specialist-capacity-limit[aria-invalid=true] { border-color:var(--alert-ink); }
+#specialist-capacity-save, #idle-cleanup-save { min-height:44px; }
+#specialist-capacity-status:not(:empty) { margin-top:8px; color:var(--alert-ink); font-size:.9rem; }
+#specialist-capacity-status:empty { display:none; }
+@container (max-width:510px) {
+  .specialist-capacity-settings .capacity-controls { width:100%; }
+  #specialist-capacity-save, #idle-cleanup-save { flex:1; }
+}
+#idle-cleanup-settings { margin-top:-18px; border-top:0; }
+#idle-cleanup-minutes { width:6.5rem; }
+.idle-duration { display:inline-flex; align-items:center; gap:8px; }
+#idle-cleanup-last:empty { display:none; }
+#default-team-toggle { margin:0 10px 8px; }
+#default-team-disabled { color:var(--alert-ink); font-size:.84rem; }
+@media (max-width:360px) {
+  #idle-cleanup-save { flex-basis:100%; }
+}
+#idle-cleanup-minutes[aria-invalid=true] { border-color:var(--alert-ink); }
+#idle-cleanup-last { margin-top:6px; font-size:.82rem; }
+#idle-cleanup-access:empty { display:none; }
+#idle-cleanup-access:not(:empty) { margin-top:6px; color:var(--alert-ink); }
+#team-outcomes, #session-outcomes { overflow-wrap:anywhere; }

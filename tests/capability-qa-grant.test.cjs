@@ -1,0 +1,55 @@
+'use strict';
+
+const {test}=require('node:test'),assert=require('node:assert/strict'),p=require('node:path'),os=require('node:os'),fs=require('node:fs');
+const ws=require('../src/setup/capability-test-workspace.cjs'),g=require('../src/tasks/capability-qa-grant.cjs');
+const edit=require('../src/tasks/capability-edit-grant.cjs');
+const model='localtrial/qwen3-instruct-4b',cfg={agents:[{role:'ceo',harness:'codex',model:'gpt-6-luna'}]},id='523456aabb';
+test('one-time owner grant creates the exact non-Git read-only fixed QA task; no native processes in test mode',async t=>{
+ const tmp=fs.realpathSync.native(os.tmpdir()),data=fs.mkdtempSync(p.join(tmp,'mv-qa-grant-'));
+ const root=p.join(data,'capability-qa-'+id),appData=p.join(root,'state'),configPath=p.join(root,'organization.json');
+ const socket=p.join(data,'sessions','mv-qa-'+id,'herdr.sock');
+ const keys=['HSO_DATA_DIR','HSO_CONFIG','HERDR_SOCKET_PATH','HERDR_SESSION','HSO_TEST_MODE'];
+ const old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ t.after(()=>{
+  for(const k of keys)old[k]===undefined?delete process.env[k]:process.env[k]=old[k];
+  if(p.dirname(data)===tmp&&/^mv-qa-grant-[A-Za-z0-9]{6}$/.test(p.basename(data))&&fs.realpathSync.native(data)===data)
+   fs.rmSync(data,{recursive:true,force:true});
+ });
+ fs.mkdirSync(root);fs.mkdirSync(appData);
+ Object.assign(process.env,{HSO_DATA_DIR:appData,HSO_CONFIG:configPath,HERDR_SOCKET_PATH:socket,HERDR_SESSION:'mv-qa-'+id,HSO_TEST_MODE:'1'});
+ const common=require('../src/common.cjs'),ownerId=common.localOwnerId(),auth=require('../src/client-auth.cjs');
+ const owned=ws.apply({data,ownerId,plan:ws.review({data,ownerId,action:'create'})});
+ const selected=g.candidate({cfg,model,runtimeFingerprint:'a'.repeat(64)});assert.ok(selected);
+ const reservation=g.reserve({data,ownerId,taskId:id,selected,workspaceRevision:owned.revision});
+ assert.equal(edit.blocked(data,owned.workspacePath),true);
+ assert.equal(g.activeReservation(data,ownerId)?.runId,id);
+ assert.equal(g.activeReservation(data,'f'.repeat(64)),null);
+ assert.throws(()=>edit.reserve({data,ownerId,runId:'123456aabc',candidate:edit.candidate({cfg,model,fingerprint:'a'.repeat(64)}),workspaceRevision:owned.revision}),/EEXIST/);
+ const overlay=g.overlay({model,ceoModel:selected.ceoModel,projectKey:g.projectKey(id),workspacePath:owned.workspacePath});
+ fs.writeFileSync(configPath,JSON.stringify(overlay));
+ assert.throws(()=>require('../src/runtimes/opencode.cjs').validateRole(overlay.agents[1]),/OpenCode QA is unsupported/);
+ assert.equal(g.allowsOverlay(overlay,configPath),true);
+ assert.equal(g.allowsOverlay({...overlay,idleWorkerMinutes:31},configPath),false);
+ assert.equal(g.allowsOverlay(overlay,configPath,{...process.env,HERDR_SESSION:'different'}),false);
+ const enrolled=await auth.enroll(g.projectKey(id),'submit'),client=auth.readCredential(enrolled.credential_file);
+ const prep={data,saved:reservation,appData,configPath,sessionId:client.id,pinnedEndpoint:socket};
+ assert.throws(()=>g.ready({...prep,now:reservation.expires+1}),/review expired or changed/);
+ assert.throws(()=>g.ready({...prep,pinnedEndpoint:p.join(data,'elsewhere')}),/review expired or changed/);
+ const {entry,payload}=g.ready(prep),m=require('../src/manager.cjs'),scope=require('../src/tasks/task-scope.cjs');
+ await assert.rejects(()=>m.requestTask(payload,client),/private dashboard fixed QA approval/);
+ await assert.rejects(()=>m.requestTask({...payload,capability_qa_review:'browser'},client),/private dashboard/);
+ await assert.rejects(()=>m.requestTask({...payload,task_scope:{...payload.task_scope,testing:true}},client,null,null,{capabilityQaReview:entry}),/review expired or changed/);
+ await assert.rejects(()=>m.requestTask(payload,{id:'foreign'},null,null,{capabilityQaReview:entry}),/review expired or changed/);
+ const accepted=await m.requestTask(payload,client,null,null,{capabilityQaReview:entry});
+ const session=common.readState().sessions[client.id],task=session.tasks[0];
+ assert.equal(accepted.task_id,id);assert.equal(session.runnerPid,null);
+ assert.equal(scope.fixedQa(task,'qa').model,model);
+ assert.equal(scope.allowed(task,'engineer'),false);assert.equal(scope.testing(task),false);
+ assert.equal(task.checkoutMode,'direct');assert.equal(task.artifactStorage,'private_read_only');assert.equal(task.gitCheckpoint,null);
+ assert.equal(fs.existsSync(p.join(owned.workspacePath,'.git')),false);
+ assert.deepEqual(fs.readdirSync(owned.workspacePath).sort(),['check-fixture.cjs','probe.txt']);
+ await assert.rejects(()=>m.requestTask(payload,client,null,null,{capabilityQaReview:entry}),/review expired or changed/);
+ await assert.rejects(()=>m.resumeTask(client.id,id,client),/fresh owner review/);
+ assert.equal(g.release(data,reservation),true);
+ assert.equal(g.allowsOverlay(overlay,configPath),false);
+});

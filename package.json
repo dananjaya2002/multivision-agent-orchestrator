@@ -1,0 +1,59 @@
+{
+  "name": "multivision-agent-orchestrator",
+  "version": "1.0.9",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Session-scoped Codex-to-Herdr orchestration for Windows (no production dependencies)",
+  "engines": {
+    "node": ">=20"
+  },
+  "bin": {
+    "multivision": "src/cli.cjs"
+  },
+  "files": [
+    "LICENSE",
+    "CHANGELOG.md",
+    "THIRD_PARTY_NOTICES.md",
+    "multivision.cmd",
+    "src/**/*.cjs",
+    "!src/diagnose-hooks.cjs",
+    "!src/repair-hooks.cjs",
+    "dashboard/**/*.cjs",
+    "dashboard/app.js",
+    "dashboard/inventory.js",
+    "dashboard/product.css",
+    "dashboard/index.html",
+    "dashboard/style.css",
+    "dashboard/favicon.svg",
+    "dashboard/README.md",
+    "windows/native-cli/README.md",
+    "roles/*.md",
+    "examples/organization.example.json",
+    "docs/WINDOWS-QUICKSTART.md",
+    "docs/MCP-TASK-API.md",
+    "docs/MULTI-HARNESS.md",
+    "docs/CLIENT-ADAPTERS.md",
+    "docs/AGENT-GUIDE.md",
+    "docs/EVIDENCE-VERIFICATION.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "docs/architecture.md",
+    "docs/release-checklist.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/*.test.cjs",
+    "test:coverage": "node --test --experimental-test-coverage tests/*.test.cjs",
+    "test:mutation": "stryker run",
+    "lint": "eslint src dashboard windows",
+    "architecture": "node tools/architecture-regression.cjs",
+    "architecture:graph": "depcruise --output-type json src dashboard windows",
+    "doctor": "node src/cli.cjs doctor",
+    "preflight": "node src/cli.cjs preflight"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "10.1.1",
+    "dependency-cruiser": "18.9.1",
+    "eslint": "10.16.0",
+    "fast-check": "4.11.0"
+  }
+}

@@ -1,0 +1,71 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),cp=require('node:child_process');
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hso-checkpoint-'));
+const proj=path.join(tmp,'repo');fs.mkdirSync(proj);
+function git(...args){const p=cp.spawnSync('git',['-C',proj,...args],{encoding:'utf8'});if(p.status!==0)throw Error(p.stderr||p.stdout);return p.stdout.trim();}
+git('init');git('config','user.name','Test');git('config','user.email','test@example.invalid');
+fs.writeFileSync(path.join(proj,'src.txt'),'v1\n');
+fs.writeFileSync(path.join(proj,'.gitignore'),'/.multivision-artifacts/\n');git('add','.gitignore');git('add','src.txt');git('commit','-m','initial');
+const isolated=path.join(tmp,'isolated');git('worktree','add','-b','task',isolated);
+const approval={path:isolated,baseline:git('rev-parse','HEAD')};
+const config={maxActiveSpecialists:2,idleWorkerMinutes:30,useModelOverrides:false,agents:[{role:'ceo',model:'gpt-6.1-sol',effort:'low'},{role:'engineer',model:'gpt-6.1-sol',effort:'low'},{role:'qa',model:'gpt-6.1-sol',effort:'low'}],projects:[{key:'test',label:'Test',path:proj}]};
+process.env.HSO_CONFIG=path.join(tmp,'organization.json');fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(config));
+process.env.HSO_TEST_MODE='1';process.env.HSO_DATA_DIR=path.join(tmp,'data');
+const gitState=require('../src/tasks/git-checkpoint.cjs');
+const m=require('../src/manager.cjs'),c=require('../src/common.cjs'),b=require('../src/worker-bridge.cjs');
+test('non-destructive Git snapshot identifies source modifications and untracked test-file updates',async()=>{
+ const initial=await gitState.inspect(proj);
+ assert.equal(initial.dirty,false);assert.equal(initial.untrackedFiles,0);
+ fs.writeFileSync(path.join(proj,'src.txt'),'v2\n');
+ const changed=await gitState.inspect(proj);
+ assert.equal(changed.dirty,true);assert.notEqual(changed.fingerprint,initial.fingerprint);
+ fs.writeFileSync(path.join(proj,'new.test.js'),'assert(true);\n');
+ const untracked=await gitState.inspect(proj);
+ assert.equal(untracked.untrackedFiles,1);assert.notEqual(untracked.fingerprint,changed.fingerprint);
+ fs.writeFileSync(path.join(proj,'new.test.js'),'assert(false);\n');
+ assert.equal(gitState.sameSnapshot(untracked,await gitState.inspect(proj)),false);
+ assert.equal(git('status','--short').includes('new.test.js'),true);
+});
+test('authenticated submission snapshots the approved worktree without copying existing changes',async()=>{
+ const sid='direct_owner_approved_123';await m.registerSession({session_id:sid,cwd:proj});
+ const pending=await m.requestTask({session_id:sid,project_key:'test',mode:'implementation',task_workspace:approval,specialists:['engineer'],goal:'Make the test implementation in the current checkout'});
+ assert.equal(pending.state,'queued');
+ const task=c.readState().sessions[sid].tasks[0];
+ assert.equal(task.gitCheckpoint.dirty,false);assert.equal(task.gitCheckpoint.untrackedFiles,0);
+ assert.equal(git('log','-1','--format=%s'),'initial');
+ assert.equal(fs.existsSync(path.join(process.env.HSO_DATA_DIR,'worktrees')),false);
+ await c.withState(st=>{st.sessions[sid].tasks[0].state='cancelled';});
+});
+test('QA handoff must be collected from Engineer and match current checkout',async()=>{
+ const sid='qa_handoff_owner_456';
+ await m.registerSession({session_id:sid,cwd:proj});
+ const pending=await m.requestTask({session_id:sid,project_key:'test',mode:'implementation',task_workspace:approval,specialists:['engineer'],goal:'Implement and test an approved change in the project checkout'});
+ assert.equal(pending.state,'queued');
+ await c.withState(st=>{const s=st.sessions[sid],t=s.tasks[0];s.status='active';t.state='running';t.ceoDispatched=true;
+ s.ceo={role:'ceo',sandboxMode:'read-only',permissionProfileIdentity:t.permissionProfilePlan.ceo,name:'hsoceo',cwd:t.worktreePath,projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,paneId:'w1:p1',workspaceId:'w1',phase:'ready'};
+ s.workers.engineer={role:'engineer',sandboxMode:'workspace-write',permissionProfileIdentity:t.permissionProfilePlan.engineer,name:'hsoengineer',cwd:t.worktreePath,projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,paneId:'w1:p2',workspaceId:'w1',phase:'ready'};
+ t.delegations={engineer:'done'};t.reportsRead={};
+ });
+ const life=require('../src/lifecycle/specialist-lifecycle.cjs');
+ const task=()=>c.readState().sessions[sid].tasks[0];
+ assert.throws(()=>life.requireEngineerForReview(task(),'qa'),/Engineer must complete/);
+ const mock={agents:[{name:'hsoceo',pane_id:'w1:p1',workspace_id:'w1',agent_status:'working',interactive_ready:true},{name:'hsoengineer',pane_id:'w1:p2',workspace_id:'w1',agent_status:'done',interactive_ready:true}],calls:[],workspaces:[],panes:[]};
+ process.env.HSO_MOCK_HERDR=path.join(__dirname,'mock-herdr.cjs');
+ process.env.HSO_MOCK_HERDR_STATE=path.join(tmp,'mock.json');fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify(mock));
+ const owner={HERDR_ENV:'1',HERDR_PANE_ID:'w1:p1',HERDR_WORKSPACE_ID:'w1'};
+ await b.command(['read','engineer'],owner);
+ assert.ok(task().engineerHandoff);assert.doesNotThrow(()=>life.requireEngineerForReview(task(),'qa'));
+ const handoff=task().engineerHandoff;
+ fs.writeFileSync(path.join(isolated,'src.txt'),'revised after handoff\n');
+ assert.equal(gitState.sameSnapshot(handoff,await gitState.inspect(isolated)),false);
+ // QA must revalidate before being sent a test prompt.
+ await c.withState(st=>{const t=st.sessions[sid].tasks[0];t.specialists.push('qa');st.sessions[sid].workers.qa={role:'qa',sandboxMode:'read-only',permissionProfileIdentity:t.permissionProfilePlan.qa,name:'hsoqa',cwd:t.worktreePath,projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,paneId:'w1:p3',workspaceId:'w1',phase:'ready'};});
+ mock.agents.push({name:'hsoqa',pane_id:'w1:p3',workspace_id:'w1',agent_status:'idle',interactive_ready:true});
+ fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify(mock));
+ await assert.rejects(b.command(['delegate','qa','Create tests for latest code'],owner),/Git checkout changed after Engineer handoff/);
+ // A refreshed Engineer report provides the next QA baseline.
+ await b.command(['read','engineer'],owner);
+ assert.equal(gitState.sameSnapshot(task().engineerHandoff,await gitState.inspect(isolated)),true);
+ assert.doesNotThrow(()=>life.requireEngineerForReview(task(),'qa'));
+});

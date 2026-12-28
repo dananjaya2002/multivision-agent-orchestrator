@@ -1,0 +1,65 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const os=require('node:os');
+const path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const workspace=require('../src/tasks/task-workspace.cjs');
+const projects=require('../src/project-identity.cjs');
+
+test('only the approved linked worktree receives implementation edits', async t=>{
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'multivision-workspace-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const everyday=path.join(root,'everyday'), isolated=path.join(root,'isolated'), clone=path.join(root,'clone');
+ const git=(dir,...args)=>execFileSync('git',['-C',dir,...args],{encoding:'utf8'}).trim();
+ fs.mkdirSync(everyday);
+ git(everyday,'init','-b','everyday');
+ fs.writeFileSync(path.join(everyday,'.gitignore'),'/.multivision-artifacts/\n/local.txt\n');
+ fs.writeFileSync(path.join(everyday,'source.txt'),'baseline');
+ git(everyday,'add','.');
+ git(everyday,'-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','baseline');
+ const head=git(everyday,'rev-parse','HEAD');
+ git(root,'clone',everyday,clone);
+ fs.writeFileSync(path.join(everyday,'source.txt'),'staged');
+ git(everyday,'add','source.txt');
+ fs.writeFileSync(path.join(everyday,'source.txt'),'unstaged');
+ fs.writeFileSync(path.join(everyday,'untracked.txt'),'owner draft');
+ fs.writeFileSync(path.join(everyday,'local.txt'),'private fixture');
+ const status=git(everyday,'status','--porcelain=v1');
+ const index=git(everyday,'diff','--cached');
+ const project={path:everyday,identity:projects.directory(everyday)};
+ const approve={path:isolated,baseline:head};
+ await assert.rejects(workspace.bind(project,'abcdef0123',true),/approval/i);
+ await assert.rejects(workspace.bind(project,'abcdef0123',true,{...approve,path:clone}),/repository/i);
+ const redirected=path.join(root,'redirected');
+ fs.symlinkSync(clone,redirected,process.platform==='win32'?'junction':'dir');
+ await assert.rejects(workspace.bind(project,'abcdef0123',true,{
+  ...approve,path:path.join(redirected,'unused'),create_branch:'redirected-task'
+ }),/worktree parent is redirected/i);
+ assert.equal(git(everyday,'branch','--list','redirected-task'),'');
+ assert.equal(fs.existsSync(path.join(clone,'unused')),false);
+ const record=await workspace.bind(project,'abcdef0123',true,{...approve,create_branch:'task'});
+ const reused=await workspace.bind(project,'fedcba9876',true,approve);
+ assert.equal(reused.worktreePath,record.worktreePath);
+ assert.notEqual(reused.artifactPath,record.artifactPath);
+ const task={...record,id:'abcdef0123',mode:'implementation',approvedAt:'approved'};
+ assert.ok(projects.equal(workspace.resolve(task,project),record.checkoutIdentity));
+ assert.throws(()=>workspace.resolve({...task,artifactPath:reused.artifactPath},project),/artifact path/i);
+ assert.throws(()=>workspace.resolve({...task,worktreePath:clone},project),/identity/i);
+ await assert.rejects(workspace.bind(project,'../escape',true,approve),/artifact identity/i);
+ assert.equal(record.worktreePath,projects.directory(isolated).path);
+ assert.equal(record.gitCheckpoint.head,head);
+ assert.equal(git(isolated,'check-ignore',path.relative(record.worktreePath,record.artifactPath)).length>0,true);
+ assert.equal(git(isolated,'ls-files','.multivision-artifacts'),'');
+ fs.writeFileSync(path.join(isolated,'source.txt'),'team edit');
+ assert.equal(git(everyday,'branch','--show-current'),'everyday');
+ assert.equal(git(everyday,'rev-parse','HEAD'),head);
+ assert.equal(git(everyday,'status','--porcelain=v1'),status);
+ assert.equal(git(everyday,'diff','--cached'),index);
+ for(const [file,content] of [['source.txt','unstaged'],['untracked.txt','owner draft'],['local.txt','private fixture']])
+  assert.equal(fs.readFileSync(path.join(everyday,file),'utf8'),content);
+ fs.renameSync(record.artifactPath,record.artifactPath+'-original');
+ fs.symlinkSync(reused.artifactPath,record.artifactPath,process.platform==='win32'?'junction':'dir');
+ assert.throws(()=>workspace.resolve(task,project),/unsafe task artifact/i);
+});

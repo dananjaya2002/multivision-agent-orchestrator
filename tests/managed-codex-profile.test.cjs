@@ -1,0 +1,25 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const profiles=require('../src/setup/managed-codex-profile.cjs');
+test('profile remains separate, pinned and refuses modified configuration',t=>{
+ const data=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'mv-profile-tests-'));
+ t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+ const first=profiles.prepare(data);
+ assert.match(path.basename(first.home),/^mv-codex-isolated-[a-f0-9]{24}$/);
+ assert.equal(first.configHash,null);assert.deepEqual(profiles.readProfile(data),first);
+ assert.equal(profiles.safeHome(data,os.homedir()),false);
+ const lease=profiles.acquireRun(data,first);
+ assert.throws(()=>profiles.acquireRun(data,first));
+ const archive=fs.mkdtempSync(path.join(data,'archive-'));
+ const next=profiles.applyConfig(data,first,'sandbox_mode = "read-only"\n',archive,lease);
+ assert.notEqual(next.configHash,null);assert.deepEqual(profiles.readProfile(data),next);
+ const another=fs.mkdtempSync(path.join(data,'archive-'));
+ const next2=profiles.applyConfig(data,next,'sandbox_mode = "read-only"\nweb_search = "disabled"\n',another,lease);
+ assert.notEqual(next2.configHash,next.configHash);
+ assert.equal(fs.readFileSync(path.join(another,'prior-diagnostic-config.toml'),'utf8'),'sandbox_mode = "read-only"\n');
+ fs.appendFileSync(path.join(next.home,'config.toml'),'\n[tui]\nscreen_reader_detection_done = true\n');
+ assert.deepEqual(profiles.readProfile(data),next2);
+ fs.appendFileSync(path.join(next.home,'config.toml'),'# changed');
+ assert.equal(profiles.readProfile(data),null);
+ lease.release();assert.throws(()=>profiles.prepare(data),/changed/);
+});

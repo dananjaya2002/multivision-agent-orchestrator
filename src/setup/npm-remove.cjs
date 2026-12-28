@@ -1,0 +1,217 @@
+'use strict';
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {createHash,randomUUID}=require('node:crypto');
+const {createInterface}=require('node:readline');
+const {runCommand}=require('../process-command.cjs');
+const receipt='.multivision-herdr-files';
+const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
+const regular=p=>fs.lstatSync(p,{throwIfNoEntry:false})?.isFile()===true;
+const hash=value=>createHash('sha256').update(value).digest('base64');
+const exact=p=>same(fs.realpathSync.native(p),p);
+
+function herdrPlan(localAppData){
+ if(!localAppData||!path.isAbsolute(localAppData)||/[;\r\n]/.test(localAppData))throw new Error('Invalid Herdr install directory.');
+ return readHerdrReceipt(path.resolve(localAppData,'Programs','MultiVision Herdr'));
+}
+function readHerdrReceipt(root){
+ const manifest=path.join(root,receipt);
+ if(!fs.lstatSync(root,{throwIfNoEntry:false}))return null;
+ const invalid=()=>new Error('Herdr installation ownership could not be verified. It was not removed.');
+ if(!fs.lstatSync(root).isDirectory()||!exact(root)||!regular(manifest)||!exact(manifest)||fs.statSync(manifest).size>262144)throw invalid();
+ const raw=fs.readFileSync(manifest), files=new Map(), dirs=new Set();
+ for(const row of raw.toString('utf8').split(/\r?\n/)){
+  const item=/^([A-Za-z0-9+/]{43}=) ([A-Za-z0-9_. /-]+)$/.exec(row);
+  if(!item)throw invalid();
+  const parts=item[2].split('/'), key=item[2].toLowerCase();
+  if(parts.some(part=>!part||/[. ]$/.test(part)||/^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\.|$)/i.test(part))||
+     key===receipt||files.has(key)||files.size>=500)throw invalid();
+  files.set(key,item[1]);
+  for(let n=1;n<parts.length;n++)dirs.add(parts.slice(0,n).join('/').toLowerCase());
+ }
+ if(!files.has('herdr.exe'))throw invalid();
+ let seen=0,total=0;
+ function visit(dir){
+  for(const entry of fs.readdirSync(dir,{withFileTypes:true})){
+   const file=path.join(dir,entry.name),rel=path.relative(root,file).split(path.sep).join('/'),key=rel.toLowerCase();
+   if(!exact(file)||entry.isSymbolicLink())throw invalid();
+   if(entry.isDirectory()&&dirs.has(key)){visit(file);continue;}
+   if(!entry.isFile())throw invalid();
+   if(file===manifest)continue;
+   total+=fs.statSync(file).size;
+   if(!files.has(key)||total>268435456||hash(fs.readFileSync(file))!==files.get(key))throw invalid();
+   seen++;
+  }
+ }
+ visit(root);
+ if(seen!==files.size)throw invalid();
+ return {root,revision:hash(raw)};
+}
+
+async function runWindows(script,variables={}){
+ const exe=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+ return runCommand(exe,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
+  {cwd:os.homedir(),env:{...process.env,...variables},timeoutMs:10000});
+}
+async function herdrIdle(){
+ // Count every Herdr executable, including clients and separate profiles.
+ const value=await runWindows("$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name = 'herdr.exe'\").Count");
+ if(value!=='0')throw new Error('Herdr is running or could not be checked. Close Herdr before removing its package.');
+}
+// Removing the package is stricter than just changing its integration settings.
+// A retained dashboard or worker must not lose the files it is still using.
+async function packageProcesses(root){
+ const script=[
+  "$ErrorActionPreference='Stop'",
+  "$root=$env:MV_REMOVE_ROOT.Replace('/','\\')",
+  "$matches=@(Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.ProcessId -ne [int]$env:MV_REMOVE_PID -and ($null -eq $_.CommandLine -or $_.CommandLine.Replace('/','\\').IndexOf($root,[StringComparison]::OrdinalIgnoreCase) -ge 0) })",
+  '$matches.Count'
+ ].join('\n');
+ const count=await runWindows(script,{MV_REMOVE_ROOT:root,MV_REMOVE_PID:String(process.pid)});
+ if(!/^\d+$/.test(count))throw new Error('Cannot verify MultiVision package processes.');
+ return Number(count);
+}
+async function ensurePackageIdle(root,{ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
+ readState=()=>require('../common.cjs').readState(),processCount=packageProcesses}={}){
+ await ensureIdle();
+ const sessions=readState()?.sessions;
+ if(!sessions||typeof sessions!=='object'||Array.isArray(sessions))
+  throw new Error('Cannot verify saved MultiVision sessions.');
+ for(const session of Object.values(sessions)){
+  if(!session||typeof session!=='object'||(session.workers!=null&&(typeof session.workers!=='object'||Array.isArray(session.workers))))
+   throw new Error('Cannot verify saved MultiVision workers.');
+  if([session.ceo,...Object.values(session.workers||{})].filter(Boolean).some(role=>role.phase!=='exited'))
+   throw new Error('Close or verify exit of the retained MultiVision agents before removing the package.');
+ }
+ if(await processCount(root)!==0)
+  throw new Error('Close other MultiVision dashboards, sessions and MCP processes before removing the package.');
+}
+const removePathScript=[
+ "$ErrorActionPreference='Stop'",
+ "$key=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment',$true)",
+ "if ($null -eq $key) { exit 0 }",
+ "try {",
+ "  $old=$key.GetValue('Path',$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)",
+ "  if ($null -eq $old) { exit 0 }",
+ "  $kind=$key.GetValueKind('Path')",
+ "  if ($old -isnot [string] -or $kind -notin 'String','ExpandString') { throw 'Unexpected user PATH type.' }",
+ "  $entries=@($old.Split(';') | Where-Object { [Environment]::ExpandEnvironmentVariables($_.Trim().Trim([char]34)).TrimEnd('\\','/') -ine $env:MV_HERDR_REMOVE })",
+ "  $next=$entries -join ';'",
+ "  if ($next -cne $old) { $key.SetValue('Path',$next,$kind) }",
+ "} finally { $key.Dispose() }"
+].join('\n');
+async function removeHerdr(review,localAppData,{idle=herdrIdle,removePath=root=>runWindows(removePathScript,{MV_HERDR_REMOVE:root})}={}){
+ await idle();
+ const current=herdrPlan(localAppData);
+ if(!current||current.root!==review.root||current.revision!==review.revision)throw new Error('Herdr installation changed after review. It was not removed.');
+ const parent=path.dirname(current.root), staged=path.join(parent,'.mv-herdr-remove-'+randomUUID());
+ if(!exact(parent)||path.dirname(staged)!==parent||fs.lstatSync(staged,{throwIfNoEntry:false}))throw new Error('Herdr removal path could not be verified.');
+ fs.renameSync(current.root,staged);
+ try{
+  await idle();
+  if(readHerdrReceipt(staged)?.revision!==review.revision)throw new Error('Herdr package changed during removal.');
+  await removePath(current.root);
+ }
+ catch(error){
+  if(!fs.lstatSync(current.root,{throwIfNoEntry:false})&&exact(staged))fs.renameSync(staged,current.root);
+  throw error;
+ }
+ if(!exact(staged)||path.dirname(fs.realpathSync.native(staged))!==parent)
+  throw new Error('Herdr was moved out of PATH; review the remaining package files manually.');
+ // PATH is already updated: do not roll it back or delete changed files.
+ try{await idle();}
+ catch{throw new Error('Herdr was moved out of PATH, but its runtime status is no longer verified. Review the retained directory: '+staged);}
+ try{if(readHerdrReceipt(staged)?.revision!==review.revision)throw new Error('Changed');}
+ catch{throw new Error('Herdr was moved out of PATH, but staged files changed. Review the retained directory: '+staged);}
+ fs.rmSync(staged,{recursive:true,force:false});
+ if(fs.lstatSync(current.root,{throwIfNoEntry:false})||fs.lstatSync(staged,{throwIfNoEntry:false}))
+  throw new Error('Herdr removal could not be verified.');
+}
+
+function askOwner(prompt,input,output){
+ const rl=createInterface({input,output});
+ return new Promise(resolve=>{
+  rl.once('close',()=>resolve(null));
+  rl.once('SIGINT',()=>rl.close());
+  rl.question(prompt,answer=>{resolve(answer.trim());rl.close();});
+ });
+}
+const affirmative=answer=>/^y(es)?$/i.test(answer||'');
+async function guidedRemove(args,{
+ platform=process.platform, input=process.stdin,output=process.stdout,env=process.env,write=console.log,
+ root, prefix, npm, ask=prompt=>askOwner(prompt,input,output), lock, idle, setup, verifyCodex,
+ plan=()=>herdrPlan(env.LOCALAPPDATA), reviewHerdrIdle=herdrIdle, removeManaged=review=>removeHerdr(review,env.LOCALAPPDATA),
+ run=runCommand
+}={}){
+ if(args.length)throw new Error('Usage: multivision remove');
+ if(platform!=='win32'||input.isTTY!==true||output.isTTY!==true||
+    ['HERDR_ENV','HERDR_PANE_ID','HERDR_WORKSPACE_ID','HERDR_TAB_ID'].some(key=>env[key]))
+  throw new Error('Run guided removal in an interactive Windows owner terminal outside Herdr.');
+ const c=require('../common.cjs'), pkg=require('../../package.json'), lifecycle=require('./setup-lifecycle.cjs');
+ root ||= c.ROOT;
+ const locate=prefix||(()=>require('./npm-update.cjs').globalPrefix(root,pkg.name));
+ const installPrefix=locate();
+ const executable=path.join(root,'src','cli.cjs');
+ const manifest=path.join(root,'package.json');
+ const verified=()=>locate()===installPrefix&&exact(root)&&regular(executable)&&exact(executable)&&
+  regular(manifest)&&exact(manifest)&&JSON.parse(fs.readFileSync(manifest,'utf8')).name===pkg.name;
+ if(!verified())throw new Error('This global npm installation could not be verified.');
+ npm ||= path.join(path.dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
+ if(!regular(npm)||!exact(npm))throw new Error('Bundled npm could not be verified.');
+ idle ||= ()=>ensurePackageIdle(root);
+ lock ||= c.withStateLock;
+ setup ||= lifecycle.run;
+ verifyCodex ||= lifecycle.verifyCodexReadyForPackageRemoval;
+ async function codexReady(){
+  try { return await verifyCodex(); }
+  catch(error) { throw new Error('MultiVision was not uninstalled because its Codex integration could not be verified: '+error.message); }
+ }
+ await idle();
+ const codex=await ask("Remove MultiVision's Codex MCP and session hooks? [y/N] ");
+ if(codex===null)return {cancelled:true};
+ if(!affirmative(codex)&&!await codexReady()){
+  write('MultiVision was not uninstalled: keeping its Codex hooks or MCP requires keeping this installation. Choose to disconnect Codex to uninstall.');
+  return {cancelled:true};
+ }
+ let herdr;
+ try{
+  herdr=plan();
+  if(herdr)await reviewHerdrIdle();
+  else write('Herdr is not a verified MultiVision-owned package; it will be kept.');
+ }catch(error){herdr=null;write('Herdr will be kept: '+error.message);}
+ const answer=herdr?await ask('Remove the Herdr package installed by MultiVision? Herdr data is kept. [y/N] '):'';
+ if(answer===null)return {cancelled:true};
+ if(!affirmative(await ask('Uninstall the verified MultiVision npm package? [y/N] ')))return {cancelled:true};
+ await idle();
+ if(affirmative(codex)){
+  const result=await setup('setup',['disconnect','--apply']);
+  if(result.cancelled)return {cancelled:true};
+  write(result.changed?'MultiVision Codex integration removed. Backup: '+result.backup:'No MultiVision Codex integration needed removal.');
+ }
+ let herdrRemoved=false;
+ const work=fs.mkdtempSync(path.join(os.tmpdir(),'multivision-remove-'));
+ try{
+  return await lock(async()=>{
+   await idle();
+   if(!verified())throw new Error('The npm installation changed after review.');
+   const requireDisconnected=async()=>{
+    if(!await codexReady())throw new Error('MultiVision was not uninstalled because its Codex integration is still connected. Review and disconnect it first.');
+   };
+   await requireDisconnected();
+   if(herdr&&affirmative(answer)){
+    try{await removeManaged(herdr);herdrRemoved=true;write('Removed the MultiVision-installed Herdr package. Herdr data and independently managed native integrations were kept.');}
+    catch(error){write('Herdr removal did not complete: '+error.message);throw new Error('MultiVision npm package was not removed. Review the Herdr status before retrying. Decline Herdr removal if you only want to remove MultiVision.');}
+   }
+   if(herdrRemoved)await requireDisconnected();
+   await idle();
+   await run(process.execPath,[npm,'uninstall','--global','--prefix',installPrefix,pkg.name,
+    '--offline','--ignore-scripts','--no-audit','--no-fund','--cache',path.join(work,'npm-cache')],
+    {cwd:work,timeoutMs:60000,env:{...env,npm_config_update_notifier:'false'}});
+   if(fs.lstatSync(executable,{throwIfNoEntry:false})||fs.lstatSync(path.join(root,'package.json'),{throwIfNoEntry:false}))
+    throw new Error('npm returned, but the MultiVision package is still present.');
+   return {removed:true,herdrRemoved};
+  });
+ }finally{
+  if(exact(work)&&path.dirname(work)===fs.realpathSync.native(os.tmpdir()))fs.rmSync(work,{recursive:true,force:true});
+ }
+}
+module.exports={guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle};

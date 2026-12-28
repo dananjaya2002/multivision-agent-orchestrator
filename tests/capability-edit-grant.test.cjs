@@ -1,0 +1,48 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),p=require('node:path'),os=require('node:os'),fs=require('node:fs');
+const ws=require('../src/setup/capability-test-workspace.cjs'),g=require('../src/tasks/capability-edit-grant.cjs');
+const model='localtrial/qwen3-instruct-4b',cfg={agents:[{role:'ceo',harness:'codex',model:'gpt-6-luna'}]},id='123456aabb';
+test('pre-assignment manager accepts only the exact owned non-Git fixture, with no native process in test mode',async t=>{
+ const tmp=fs.realpathSync.native(os.tmpdir()),data=fs.mkdtempSync(p.join(tmp,'mv-capability-grant-'));
+ const root=p.join(data,'capability-edit-'+id),appData=p.join(root,'state'),configPath=p.join(root,'organization.json');
+ const socket=p.join(data,'sessions','mv-edit-'+id,'herdr.sock');
+ const keys=['HSO_DATA_DIR','HSO_CONFIG','HERDR_SOCKET_PATH','HERDR_SESSION','HSO_TEST_MODE'];
+ const old=Object.fromEntries(keys.map(k=>[k,process.env[k]]));
+ t.after(()=>{
+  for(const k of keys)old[k]===undefined?delete process.env[k]:process.env[k]=old[k];
+  if(p.dirname(data)===tmp&&fs.realpathSync.native(data)===data)fs.rmSync(data,{recursive:true,force:true});
+ });
+ fs.mkdirSync(root);fs.mkdirSync(appData);
+ Object.assign(process.env,{HSO_DATA_DIR:appData,HSO_CONFIG:configPath,HERDR_SOCKET_PATH:socket,HERDR_SESSION:'mv-edit-'+id,HSO_TEST_MODE:'1'});
+ const common=require('../src/common.cjs'),ownerId=common.localOwnerId(),auth=require('../src/client-auth.cjs');
+ const create=ws.review({data,ownerId,action:'create'});
+ const owned=ws.apply({data,ownerId,plan:create}),selected=g.candidate({cfg,model,fingerprint:'a'.repeat(64)});
+ assert.ok(selected); // Regular roster does not contain an Engineer.
+ assert.equal(g.candidate({cfg,model,fingerprint:'stale'}),null);
+ const reservation=g.reserve({data,ownerId,runId:id,candidate:selected,workspaceRevision:owned.revision});
+ assert.equal(g.blocked(data,owned.workspacePath),true);
+ assert.equal(g.blocked(data,p.join(data,'elsewhere')),false);
+ assert.throws(()=>g.reserve({data,ownerId,runId:'123456aabc',candidate:selected,workspaceRevision:owned.revision}),/EEXIST/);
+ fs.writeFileSync(configPath,JSON.stringify(g.overlay({model,ceoModel:selected.ceoModel,projectKey:'folder-'+id,workspacePath:owned.workspacePath})));
+ const enrolled=await auth.enroll('folder-'+id,'edit'),client=auth.readCredential(enrolled.credential_file);
+ const prep={data,saved:reservation,appData,configPath,sessionId:client.id,pinnedEndpoint:socket};
+ assert.throws(()=>g.ready({...prep,now:reservation.expires+1}),/approval expired or changed/);
+ assert.throws(()=>g.ready({...prep,pinnedEndpoint:p.join(data,'elsewhere')}),/approval expired or changed/);
+ const {entry,payload}=g.ready(prep),m=require('../src/manager.cjs');
+ await assert.rejects(()=>m.requestTask(payload,client),/in-chat approval/);
+ await assert.rejects(()=>m.requestTask({...payload,capability_edit_review:'browser'},client),/private dashboard/);
+ await assert.rejects(()=>m.requestTask({...payload,task_workspace:{...payload.task_workspace,path:data}},client,null,null,{capabilityEditReview:entry}),/approval expired or changed/);
+ await assert.rejects(()=>m.requestTask(payload,{id:'foreign'},null,null,{capabilityEditReview:entry}),/approval expired or changed/);
+ const result=await m.requestTask(payload,client,null,null,{capabilityEditReview:entry});
+ const s=common.readState().sessions[client.id],task=s.tasks[0];
+ assert.equal(result.task_id,id);
+ assert.equal(s.runnerPid,null);
+ assert.equal(task.capabilityEditDiagnostic,true);
+ assert.equal(task.opencodeEditModel,model);
+ assert.equal(task.checkoutMode,'plain_folder');
+ assert.deepEqual(task.plainFolderFiles,['probe.txt']);
+ assert.equal(fs.existsSync(p.join(owned.workspacePath,'.git')),false);
+ await assert.rejects(()=>m.requestTask(payload,client,null,null,{capabilityEditReview:entry}),/approval expired or changed/);
+ await assert.rejects(()=>m.resumeTask(client.id,id,client),/fresh owner review/);
+ assert.equal(g.release(data,reservation),true);
+});

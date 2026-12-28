@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MultiVision</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+<link rel="stylesheet" href="/product.css">
+<script src="/inventory.js" defer></script>
+</head>
+<body>
+<div id="toast" data-tone="info">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path/></svg>
+  <div role="status" aria-atomic="true"><strong></strong><span></span></div>
+  <button type="button" aria-label="Dismiss notification"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+</div>
+<a class="skip-nav" id="skip-nav" href="#main-content">Skip to main content</a>
+<aside class="sidebar">
+  <div class="brand-bar">
+  <a class="brand" href="#dashboard"><span aria-hidden="true"><svg viewBox="0 0 32 32" focusable="false"><path d="M3 16C9 4 23 4 29 16C23 28 9 28 3 16Z" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="currentColor" stroke="none"/><path d="M9 27 23 5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="23" cy="5" r="3" fill="currentColor" stroke="none"/></svg></span> MultiVision</a>
+  <button id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true" class="moon"><path d="M20 15A9 9 0 0 1 9 4a9 9 0 1 0 11 11Z"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true" class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+  </button>
+  </div>
+  <nav aria-label="Workspace">
+    <a href="#dashboard"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><span>Overview</span></a>
+    <a href="#workflow"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6h12M9 12h12M9 18h12m-16-12h.01M5 12h.01M5 18h.01"/></svg><span>Tasks</span></a>
+    <a href="#agents"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-15a3 3 0 0 1 0 6m5 9v-2a5 5 0 0 0-3-4.6"/></svg><span>Agents</span></a>
+    <a href="#ai-connections"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m10 13 4-4m-6.5 6.5-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0m3.5 1 1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0" transform="translate(1 1)"/></svg><span>Connections</span></a>
+    <a href="#configuration"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg><span>Settings</span></a>
+  </nav>
+  <div class="sidebar-note"><span>Local workspace</span><strong id="sidebar-workspace"></strong></div>
+</aside>
+<main id="main-content" tabindex="-1">
+  <p id="message" role="status"></p>
+  <section id="dashboard" data-page>
+    <header class="bar page-heading dashboard-heading">
+      <div>
+        <h1>Overview</h1>
+        <p id="dashboard-scope" class="muted">Connecting to the local workspace…</p>
+      </div>
+      <div class="page-actions">
+        <a id="dashboard-new-task" class="primary action-link" href="#workflow" hidden>New task</a>
+        <button id="dashboard-open-herdr" type="button" disabled aria-describedby="dashboard-herdr-feedback"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg>Show Herdr tab</button>
+      </div>
+    </header>
+    <div class="overview-actions" role="group" aria-label="Quick actions">
+      <button id="overview-refresh" type="button">Refresh connections</button>
+      <button id="overview-teams" type="button" hidden>Sessions and workspaces</button>
+      <a href="#configuration" id="overview-routine">Routine workflow · Not checked</a>
+    </div>
+    <p id="dashboard-herdr-feedback" class="muted workflow-feedback" role="status"></p>
+    <p id="dashboard-notices" class="muted" role="status" hidden></p>
+    <section class="task-overview" aria-labelledby="task-overview-title" hidden>
+      <h2 id="task-overview-title">Task status</h2>
+      <p id="task-overview-note" class="muted">Loading task counts.</p>
+      <dl class="task-overview-grid">
+        <div class="task-counter"><dt>In progress</dt><dd id="task-count-in-progress"></dd><dd id="task-count-queued" class="task-counter-detail"></dd></div>
+        <div class="task-counter"><dt>Needs attention</dt><dd id="task-count-attention"></dd></div>
+        <div class="task-counter"><dt>Completed</dt><dd id="task-count-completed"></dd></div>
+        <div class="task-counter"><dt>Failed</dt><dd id="task-count-failed"></dd></div>
+        <div class="task-counter"><dt>Tasks started</dt><dd id="task-count-started"></dd></div>
+      </dl>
+    </section>
+    <div class="home-grid">
+      <section class="card home-history" aria-labelledby="home-history-title">
+        <div class="bar"><h2 id="home-history-title">Task queue</h2><a class="action-link" href="#workflow">All tasks</a></div>
+        <p id="home-attention-note" class="muted" hidden></p>
+        <p id="home-task-empty" class="muted">Loading task history…</p>
+        <ul id="home-task-list" class="home-task-list"></ul>
+      </section>
+      <section class="card home-links" aria-labelledby="home-links-title">
+        <h2 id="home-links-title">Workspace tools</h2>
+        <a href="#ai-connections"><strong>AI Connections</strong><span>Check runtimes and discover models.</span></a>
+        <a href="#agents"><strong>Agents</strong><span>Assign and check models.</span></a>
+        <a href="#configuration"><strong>Settings</strong><span>Preferences and diagnostics.</span></a>
+      </section>
+    </div>
+  </section>
+  <section id="workflow" data-page hidden>
+    <header class="bar workflow-heading">
+      <div><h1>Tasks</h1><p id="workspace" class="muted"></p></div>
+      <p id="projectless-next" class="muted" hidden><a id="open-get-started" href="#configuration">Get started</a> with a local runtime, Codex and your first project folder.</p>
+      <div class="page-actions">
+        <button id="open-herdr" type="button" disabled aria-label="Show Herdr tab" title="Show Herdr tab" aria-describedby="workflow-herdr-feedback"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3m6 0h4"/></svg></button>
+        <button id="new-task" class="primary" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg> New task</button>
+      </div>
+    </header>
+    <p id="workflow-feedback" class="muted workflow-feedback" role="status"></p>
+    <p id="workflow-herdr-feedback" class="muted workflow-feedback" role="status"></p>
+    <div class="workflow-approval-row"><button type="button" id="ceo-broker-summary" role="switch" aria-checked="false" class="routine-switch workflow-approval-settings" hidden><span>Routine worker approvals</span><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button><a href="#configuration" id="approval-settings-link" hidden>Approval settings</a><p id="workflow-approval-status" class="muted" role="status"></p></div>
+    <div id="task-workspace" class="workspace" data-view="list">
+      <section class="card history" aria-labelledby="history">
+        <div class="bar"><h2 id="history">History</h2><div class="history-actions">
+          <button id="history-filter-button" type="button" aria-haspopup="dialog" aria-controls="history-filters" aria-label="Search and filter tasks" title="Search and filter tasks"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></svg><span id="filter-count" hidden></span></button>
+          <button id="clear-filters-quick" type="button" hidden>Clear filters</button>
+          <button id="refresh" type="button" aria-label="Refresh list" title="Refresh list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+        </div></div>
+        <div class="tabs history-views" aria-label="Task history views">
+          <button id="recent-tasks" type="button" aria-pressed="true">Recent</button>
+          <button id="archived-tasks" type="button" aria-pressed="false" hidden>Archived</button>
+          <button id="remove-all-tasks" type="button" hidden title="Remove all eligible tasks from Recent" aria-label="Remove all eligible tasks from Recent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2m3 0-1 14H6L5 6m5 4v6m4-6v6"/></svg> Remove all</button>
+        </div>
+        <dialog id="history-filters" aria-labelledby="filters-heading">
+        <div class="bar"><h2 id="filters-heading">Search and filter tasks</h2>
+          <button id="close-filters" type="button" title="Close" aria-label="Close filters"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
+        <div class="task-filters">
+          <label for="task-search">Search tasks</label>
+          <input id="task-search" type="search" autofocus placeholder="Goal, project, or task ID">
+          <label for="task-folder" id="task-folder-label" hidden>Folder</label>
+          <select id="task-folder" hidden disabled>
+            <option value="">All folders</option>
+          </select>
+          <label for="task-filter">Status</label>
+          <select id="task-filter">
+            <option value="all">All statuses</option>
+            <option value="attention">Needs attention</option>
+            <option value="active">In progress or queued</option>
+            <option value="complete">Completed or reported</option>
+            <option value="failed">Failed</option>
+          </select>
+        </div>
+        <p id="filter-results" class="muted" role="status"></p>
+        <div class="bar"><button id="clear-filters" type="button">Clear filters</button><button id="finish-filters" class="primary" type="button">Show results</button></div>
+        </dialog>
+        <p id="tasks-empty" class="muted" role="status">Loading tasks…</p>
+        <ul id="tasks"></ul>
+      </section>
+      <section class="card work" aria-label="Task detail">
+        <button id="back-to-tasks" type="button" class="back-to-tasks">Back to tasks</button>
+        <div id="workflow-task-header" class="bar workflow-task-header" hidden>
+          <div class="task-detail-title"><h2 id="workflow-task-id" tabindex="-1"></h2><span id="workflow-task-state" class="task-state"></span></div>
+          <button id="archive-task" type="button" hidden>Archive task</button>
+        </div>
+        <section id="task-overview" aria-label="Task outcome" class="task-outcome" hidden>
+          <p id="task-overview-reason" hidden></p>
+          <p id="task-overview-next" hidden></p>
+          <p id="task-overview-live" class="muted"></p>
+          <div class="bar"><p id="task-overview-report" role="status"></p>
+            <button id="task-open-report" type="button" hidden>View saved report</button>
+            <button id="task-review-reservation" type="button" hidden>Review reservation</button>
+          </div>
+        </section>
+        <div id="workflow-attention" class="workflow-attention bar" hidden>
+          <p id="workflow-attention-text" role="status"></p>
+          <button id="review-in-herdr" type="button" hidden>Review in Herdr</button>
+        </div>
+        <div class="tabs" role="group" aria-label="Task views">
+          <button id="conversation-tab" aria-pressed="true" aria-controls="conversation">Conversation</button>
+          <button id="activity-tab" aria-pressed="false" aria-controls="activity">Agent activity</button>
+          <button id="details-tab" aria-pressed="false" aria-controls="task-details" disabled>Details</button>
+        </div>
+        <section id="task-details" hidden aria-label="Task details">
+          <dl>
+            <div><dt>Task</dt><dd id="detail-goal"></dd></div>
+            <div><dt>Task ID</dt><dd><span id="detail-id" class="task-id"></span> <button id="task-copy-id" type="button">Copy ID</button><span id="task-copy-feedback" role="status"></span></dd></div>
+            <div><dt>Project</dt><dd id="workflow-task-meta"></dd></div>
+            <div><dt>Working directory</dt><dd id="detail-directory"></dd></div>
+            <div><dt>Created</dt><dd id="detail-created"></dd></div>
+            <div><dt>Task milestones</dt><dd><ul id="detail-task-milestones" class="settings-list"></ul></dd></div>
+            <div><dt>Runtime plan</dt><dd id="detail-runtime"></dd></div>
+            <div hidden><dt>Task message</dt><dd id="detail-reason"></dd></div>
+          </dl>
+          <div id="task-check-details"></div>
+          <details id="task-report-disclosure" hidden><summary>Saved report excerpt</summary><div id="task-saved-report" role="region" aria-label="Saved report excerpt" tabindex="0"></div></details>
+          <p id="detail-mode" class="muted" hidden>For edits outside Git, approve the current folder for this task. MultiVision checks the existing files before dispatch. The runtime plan shows the assignment saved for this task.</p>
+        </section>
+        <div id="conversation">
+          <p id="conversation-empty" class="muted">Select a task to see its conversation and agent activity.</p>
+          <div id="conversation-tools" class="bar" hidden>
+            <span class="muted">Scroll to read the report</span>
+            <button id="conversation-end" type="button" aria-controls="messages">Jump to bottom</button>
+          </div>
+          <div id="messages" role="region" aria-label="Task conversation" aria-live="polite" tabindex="-1"></div>
+          <form id="submit" hidden>
+            <div class="workflow-compose-head">
+              <h2>New task</h2>
+              <p id="goal-help" class="muted">Describe the goal and any context the team needs.</p>
+            </div>
+            <label for="goal">Message to the team</label>
+            <textarea id="goal" required maxlength="4000" rows="4" aria-describedby="goal-help" placeholder="Describe what the team should do"></textarea>
+            <details id="opencode-read-pilot" hidden>
+              <summary>Read one file with OpenCode 2.5</summary>
+              <p class="muted">Choose one file in this project. This mode does not allow edits or tests.</p>
+              <label for="opencode-read-role">Reader</label>
+              <select id="opencode-read-role"></select>
+              <label for="opencode-read-path">Project-relative file path</label>
+              <input id="opencode-read-path" type="text" maxlength="240" placeholder="probe.txt" autocomplete="off">
+            </details>
+            <details id="opencode-edit-pilot" hidden>
+              <summary>Edit with OpenCode Engineer</summary>
+              <p class="muted">Describe the change. MultiVision prepares a separate checkout, so your current files stay untouched.</p>
+              <div class="bar opencode-file-heading">
+                <label for="opencode-file-search">Find files to approve</label>
+                <button id="opencode-refresh-files" type="button">Reload files</button>
+              </div>
+              <input id="opencode-file-search" type="search" maxlength="240" autocomplete="off" spellcheck="false" placeholder="Search by file name" aria-describedby="opencode-file-note">
+              <p class="muted" id="opencode-file-note">Select up to eight tracked files, or name them in your task. MultiVision prepares an isolated Git worktree only after you approve.</p>
+              <div id="opencode-file-choices" class="opencode-file-choices" role="group" aria-label="Tracked files"></div>
+              <p id="opencode-file-status" class="muted" role="status"></p>
+            </details>
+            <div class="bar"><span id="task-submit-mode" class="muted">Read-only task</span><button class="primary" type="submit" id="task-submit">Send to team</button></div>
+            <p id="submission" role="status"></p>
+          </form>
+        </div>
+        <div id="activity" hidden>
+          <div class="bar activity-head">
+            <p id="summary" aria-live="polite">Select a task to see its progress.</p>
+            <div id="actions" hidden><button id="live" type="button">Refresh activity</button></div>
+          </div>
+          <div id="output"></div>
+        </div>
+      </section>
+    </div>
+  </section>
+  <section id="configuration" data-page hidden>
+    <div class="bar"><h1>Settings</h1><button id="connection" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" width="16" height="16" stroke="currentColor" fill="none" stroke-width="2"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg> Refresh connection</button></div>
+    <div class="connection-strip">
+      <p id="profile" role="status">Checking the local connection…</p>
+    </div>
+    <div class="settings-switch" role="group" aria-label="Settings sections">
+      <button type="button" data-settings-view="connections" aria-pressed="true">Connections</button>
+      <button type="button" data-settings-view="teams" aria-pressed="false">Teams &amp; folders</button>
+      <button type="button" data-settings-view="preferences" aria-pressed="false">Preferences</button>
+      <button type="button" data-settings-view="diagnostics" aria-pressed="false">Diagnostics</button>
+    </div>
+    <section class="card diagnostics-card" data-settings-panel="diagnostics" hidden aria-labelledby="diagnostics-title">
+      <h2 id="diagnostics-title">Diagnostics</h2>
+      <p class="muted">Doctor checks the local setup. Preflight checks the tools, projects, and role instructions.</p>
+      <div class="config-actions">
+        <button id="run-doctor" type="button" disabled>Run Doctor</button>
+        <button id="health" type="button" disabled>Run Preflight</button>
+      </div>
+      <p id="diagnostics-status" role="status"></p>
+      <div id="checks"></div>
+      <details><summary>Run a sample task</summary>
+      <p class="muted">Try a read-only handoff with a compatible Codex role. The sample asks for a short reply and no project inspection, edits, or tests.</p>
+      <label for="sample-role">Sample role</label>
+      <select id="sample-role" disabled></select>
+      <button id="run-sample" type="button" disabled>Run sample task</button>
+      <p id="sample-status" role="status"></p></details>
+    </section>
+    <section class="card diagnostics-card" data-settings-panel="preferences" hidden aria-labelledby="mv-settings-title">
+      <div id="ceo-broker-settings" hidden>
+        <h2 id="approval-title" tabindex="-1">Approval profiles</h2>
+        <p class="muted" id="ceo-broker-help">Routine applies to new tasks only. Native approvals, task scope, file access and sandbox permissions remain unchanged. Unknown commands still ask.</p>
+        <div class="capability-approval-profiles" aria-labelledby="approval-title" aria-describedby="ceo-broker-help">
+          <div class="approval-profile-row" data-approval-profile="read" hidden><div><strong>Read and report</strong><p id="approval-support-read" class="muted"></p></div><button type="button" id="approval-toggle-read" class="routine-switch" role="switch" aria-label="Routine for Read and report" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="edit" hidden><div><strong>Edit</strong><p id="approval-support-edit" class="muted"></p></div><button type="button" id="approval-toggle-edit" class="routine-switch" role="switch" aria-label="Routine for Edit" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="test" hidden><div><strong>Run checks</strong><p id="approval-support-test" class="muted"></p></div><button type="button" id="approval-toggle-test" class="routine-switch" role="switch" aria-label="Routine for Run checks" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="delegate"><div><strong>Delegate and collect</strong><p id="approval-support-delegate" class="muted"></p></div><button type="button" id="ceo-broker-toggle" class="routine-switch" role="switch" aria-label="Routine for Delegate and collect" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+        </div>
+        <details id="routine-actions">
+          <summary>Routine worker actions <span class="muted" id="check-count"></span></summary>
+          <p>List workers, request a worker, check status, assign work, read reports, release a worker and decide handovers. Routine permits up to two eligible retries per task; further retries require owner review.</p>
+          <fieldset id="capability-check-catalog" hidden><legend>Approved check commands</legend>
+            <p class="muted" id="capability-check-help">These commands can run repository scripts in any approved project. Task scope and native approvals still apply.</p>
+            <div id="capability-check-list" aria-describedby="capability-check-help"></div>
+            <button id="capability-check-save" type="button" disabled>Review and save</button>
+            <p id="capability-check-status" role="status"></p>
+          </fieldset>
+        </details>
+        <p id="ceo-broker-status" role="status"></p>
+      </div>
+      <section id="specialist-capacity-settings" class="specialist-capacity-settings" aria-labelledby="specialist-capacity-title" hidden>
+        <div class="capacity-heading">
+          <h2 id="specialist-capacity-title">Agent capacity</h2>
+          <span id="specialist-capacity-current" role="status"></span>
+        </div>
+        <form id="specialist-capacity-form" novalidate>
+          <label for="specialist-capacity-limit">Maximum active specialists <span class="muted">(1&ndash;8)</span></label>
+          <div class="capacity-controls">
+            <input id="specialist-capacity-limit" type="number" inputmode="numeric" min="1" max="8" step="1" required aria-describedby="specialist-capacity-help specialist-capacity-current specialist-capacity-status">
+            <button id="specialist-capacity-save" class="primary" type="submit">Save limit</button>
+          </div>
+        </form>
+        <p id="specialist-capacity-help" class="muted">Shared across teams, excluding coordinators. Lowering the limit won't stop active agents.</p>
+        <p id="specialist-capacity-status" role="status"></p>
+      </section>
+      <section id="idle-cleanup-settings" class="specialist-capacity-settings" aria-labelledby="idle-cleanup-title" hidden>
+        <div class="capacity-heading"><h2 id="idle-cleanup-title">Idle cleanup</h2><span id="idle-cleanup-state"></span></div>
+        <form id="idle-cleanup-form" novalidate>
+          <label for="idle-cleanup-minutes">Idle timeout</label>
+          <div class="capacity-controls">
+            <span class="idle-duration"><input aria-label="Idle timeout in minutes" type="number" inputmode="numeric" min="1" max="1440" required step="1" id="idle-cleanup-minutes" aria-describedby="idle-cleanup-note idle-cleanup-access" disabled> minutes</span>
+            <button type="submit" class="primary" id="idle-cleanup-save" disabled>Save timeout</button>
+          </div>
+        </form>
+        <p id="idle-cleanup-note" class="muted"></p>
+        <p id="idle-cleanup-access" class="muted" role="status"></p>
+        <p id="idle-cleanup-last" class="muted"></p>
+      </section>
+      <h2 id="mv-settings-title">Dashboard preferences</h2>
+      <form id="dashboard-preferences" hidden>
+        <label for="dashboard-color-scheme">Color scheme</label>
+        <select id="dashboard-color-scheme"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        <label for="dashboard-theme">Contrast</label>
+        <select id="dashboard-theme"><option value="default">Default</option><option value="contrast">High contrast</option></select>
+        <fieldset class="config-notices">
+          <legend>Dashboard notices</legend>
+          <label><input type="checkbox" id="notice-attention"> Needs attention</label>
+          <label><input type="checkbox" id="notice-failed"> Task failed</label>
+          <label><input type="checkbox" id="notice-completed"> Task completed</label>
+        </fieldset>
+        <button type="submit">Save preferences</button>
+      </form>
+      <p id="preferences-status" role="status"></p>
+      <section class="team-templates" aria-labelledby="team-templates-title">
+        <div class="bar"><h2 id="team-templates-title">Team templates</h2><button id="refresh-team-templates" type="button">Refresh</button></div>
+        <p class="muted">Reuse your agents and models without starting a task or changing permissions.</p>
+        <ul id="team-templates-list" aria-label="Starter team templates"></ul>
+        <p id="team-templates-status" role="status"></p>
+      </section>
+    </section>
+    <section id="resource-panel" class="card diagnostics-card" data-settings-panel="teams" hidden aria-labelledby="resource-title">
+      <div class="bar"><h2 id="resource-title">Herdr sessions</h2>
+        <div class="tabs workspace-tools">
+          <button id="refresh-team-recovery" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg> Refresh</button>
+          <button class="primary" type="button" id="bulk-review" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h10M3 18h10m3-4 5 5m0-5-5 5"/></svg> Bulk close</button>
+        </div>
+      </div>
+      <div class="resource-meta"><span id="resource-state" role="status"></span><span id="resource-time" class="muted"></span></div>
+      <p id="workspaces-status" role="status"></p>
+      <details id="workspace-outcomes" hidden><summary>Workspace details</summary><ul></ul></details>
+      <details id="team-outcomes" hidden><summary>Team details</summary><ul></ul></details>
+      <details id="session-outcomes" hidden><summary>Session details</summary><ul></ul></details>
+      <div id="resource-tree"></div>
+      <details id="resource-unresolved" hidden><summary>Needs review</summary><ul></ul></details>
+      <div id="resource-teams" hidden>
+        <div class="bar"><h3>Team reservations</h3><button id="close-all-teams" type="button" disabled>Review all teams</button></div>
+        <p id="team-recovery-status" role="status" tabindex="-1"></p>
+        <ul id="team-recovery-list" class="settings-list"></ul>
+      </div>
+    </section>
+    <section class="card diagnostics-card" data-settings-panel="connections" aria-labelledby="get-started-title">
+      <h2 id="get-started-title" tabindex="-1">Get started</h2>
+      <ol class="setup-steps">
+        <li><strong>Check Herdr</strong>
+          <p class="muted">Check or start the server below. If Herdr is missing, run <code>multivision init</code> in a regular terminal to review installation.</p>
+          <button id="setup-go-herdr" type="button">Go to Herdr readiness</button>
+        </li>
+        <li><strong>Connect Codex</strong>
+          <p class="muted">Review the MultiVision MCP registration and session hooks. Approval in Codex is still separate.</p>
+          <button id="setup-connect-codex" type="button" disabled>Review Codex connection</button>
+          <p id="setup-codex-status" role="status"></p>
+        </li>
+        <li><strong>Register a project folder</strong>
+          <details id="project-registration">
+            <summary>Registration scope and existing projects</summary>
+            <p>You can approve the current directory for a task in a conversation. Permanent registration is optional.</p>
+            <p>Registration leaves files and Git unchanged and starts no agents. For existing projects, run <code>multivision project init</code> in your terminal.</p>
+            <ul id="setup-project-list" aria-label="Current project and folders registered this session"></ul>
+            <p class="muted" id="setup-project-help">Enter the full path to an empty folder under your user folder.</p>
+            <form id="setup-project-form" aria-describedby="setup-project-help">
+              <label for="setup-project-key">Project key</label>
+              <input id="setup-project-key" type="text" required minlength="2" maxlength="40" pattern="[a-z0-9\-]{2,40}" autocomplete="off" placeholder="my-project">
+              <label for="setup-project-folder">Full local folder path</label>
+              <input id="setup-project-folder" type="text" required maxlength="260" spellcheck="false" autocomplete="off">
+              <button id="setup-project-submit" type="submit" disabled>Review folder registration</button>
+            </form>
+          </details>
+          <p id="setup-project-status" role="status"></p>
+        </li>
+      </ol>
+      <p id="setup-writing-help" class="muted" hidden>Open the normal Windows owner dashboard to apply setup changes.</p>
+    </section>
+    <section class="card diagnostics-card" data-settings-panel="connections" aria-labelledby="herdr-settings-title">
+      <h2 id="herdr-settings-title" tabindex="-1">Herdr readiness</h2>
+      <p id="herdr-readiness" role="status">Server status has not been checked.</p>
+      <div class="config-actions">
+        <button id="settings-start-herdr" type="button" disabled aria-describedby="settings-herdr-feedback">Start Herdr server</button>
+        <button id="settings-open-herdr" type="button" disabled aria-describedby="settings-herdr-feedback">Show Herdr tab</button>
+        <button id="settings-check-herdr" type="button" disabled aria-describedby="herdr-readiness">Check Herdr status</button>
+      </div>
+      <p id="settings-herdr-feedback" class="muted workflow-feedback" role="status"></p>
+      <details><summary>Troubleshoot a task that won't start</summary>
+      <ol>
+        <li>Check that the Herdr server is running. Starting the server does not start any agents.</li>
+        <li>Check <a href="#ai-connections">AI Connections</a> and the task's last reported state before trying again.</li>
+        <li>If an earlier team holds the folder, review that exact team in its original owner chat. Let active work finish, or request an idle team to end. Wait for verified exit before retrying the edit. Do not restart Herdr to clear a hold.</li>
+      </ol>
+      <p class="muted">Closing this dashboard leaves Herdr running. <a href="https://herdr.dev/tui/docs/configuration/">Herdr configuration guide</a></p></details>
+    </section>
+    <section class="card diagnostics-card" data-settings-panel="connections" aria-labelledby="cli-hooks-title">
+      <h2 id="cli-hooks-title">CLI connections &amp; hooks</h2>
+      <p class="muted">Check which tools are installed and connected. No agents will start.</p>
+      <div class="config-actions">
+        <button id="check-cli-hooks" type="button" disabled>Check connections</button>
+        <button id="setup-disconnect-codex" type="button" disabled>Disconnect Codex</button>
+      </div>
+      <p id="cli-hooks-status" role="status"></p>
+      <ul id="cli-hooks-results" class="settings-list"></ul>
+      <details><summary>How to repair a connection</summary><p class="muted">For missing or outdated MultiVision Codex entries, preview changes with <code>multivision setup connect</code>. If the preview is correct, use <code>multivision setup connect --apply</code> in your terminal and open a fresh Codex session to verify the hooks run. Review conflicts manually.</p>
+      <p class="muted">For missing or outdated Herdr integrations, use <code>multivision setup wizard</code> and choose the CLI to connect. See <a href="#ai-connections">AI Connections</a> for model readiness.</p></details>
+    </section>
+    <ul id="roles" hidden></ul>
+  </section>
+  <section id="ai-connections" data-page hidden>
+    <header class="bar ai-heading">
+      <div><h1>AI Connections</h1><p class="muted">Check runtimes or test a model.</p></div>
+      <button id="refresh-ai" class="primary" type="button">Refresh all</button>
+    </header>
+    <p id="ai-status" class="muted" role="status">Refresh to check your local setup.</p>
+    <div class="tabs" role="group" aria-label="Connections views">
+      <button id="connection-inventory-tab" type="button" aria-controls="connection-inventory" aria-pressed="true">Availability</button>
+      <button id="role-compatibility-tab" type="button" aria-controls="role-compatibility" aria-pressed="false">Model compatibility</button>
+    </div>
+    <section id="role-compatibility" class="ai-group" aria-label="Model compatibility" hidden>
+      <h2>Model compatibility</h2>
+      <p>One temporary team runs four checks on synthetic files. Assignments stay unchanged.</p>
+      <label for="role-compatibility-model">Runtime and model</label>
+      <select id="role-compatibility-model" disabled></select>
+      <div id="capability-batch-panel" aria-label="One model compatibility test">
+        <p id="batch-target"></p>
+        <div class="tabs">
+          <button id="capability-batch-review" type="button" class="primary" disabled>Review compatibility test</button>
+          <button id="role-tests-refresh" type="button" disabled>Refresh results</button>
+        </div>
+        <p id="batch-error" role="alert"></p>
+        <p id="capability-batch-state" role="status" class="muted"></p>
+        <ul id="capability-batch-stages"></ul>
+        <details id="batch-details" hidden><summary>Result details</summary><div id="batch-notes"></div></details>
+        <dialog id="capability-batch-dialog" aria-describedby="capability-batch-plan" aria-labelledby="capability-batch-title">
+          <form id="capability-batch-form">
+            <h2 id="capability-batch-title">Review temporary test team</h2>
+            <p id="capability-batch-plan"></p>
+            <details id="capability-batch-scope-details"><summary>Approval and test scope</summary><ul id="capability-batch-team"></ul><p>Test folder <code id="capability-batch-folder"></code></p><p id="capability-batch-approval"></p><p id="capability-batch-scope"></p></details>
+            <p id="capability-batch-error" class="muted" role="status"></p>
+            <button id="capability-batch-cancel" autofocus type="button">Cancel</button>
+            <button id="capability-batch-submit" type="submit" class="primary">Run approved compatibility test</button>
+          </form>
+        </dialog>
+      </div>
+      <details class="test-workspace" aria-labelledby="test-workspace-title">
+        <summary><strong id="test-workspace-title">Test workspace</strong> <span id="test-workspace-status" role="status">Workspace status is not checked.</span></summary>
+        <p class="muted">Native prompts require your approval.</p>
+        <p id="test-workspace-path" class="test-workspace-path" hidden></p>
+        <p id="test-workspace-reason" class="muted" hidden></p>
+        <div class="tabs">
+          <button id="test-workspace-create" type="button" hidden>Create test workspace</button>
+          <button id="test-workspace-reset" type="button" hidden>Reset test workspace</button>
+          <label for="test-workspace-runtime" id="test-workspace-runtime-label" hidden>Native review runtime</label>
+          <select id="test-workspace-runtime" hidden><option value="">Choose a runtime</option><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+          <button id="test-workspace-native-review" type="button" aria-describedby="test-workspace-native-note" hidden>Open native review terminal</button>
+          <button id="test-workspace-terminal" type="button" hidden>Go to terminal</button>
+          <button id="test-workspace-managed-terminal" type="button" hidden>Open test terminal</button>
+          <button id="test-workspace-refresh" type="button">Check workspace status</button>
+        </div>
+        <p id="test-workspace-native-note" class="muted" hidden>Opens the chosen CLI in the approved test workspace. It does not run a managed check or approve any prompt.</p>
+        <p id="test-workspace-feedback" role="status"></p>
+        <p id="test-workspace-native-feedback" role="status"></p>
+        <p id="test-workspace-managed-terminal-feedback" role="status"></p>
+        <pre id="test-workspace-managed-terminal-command" aria-label="Client-only command for the active test" tabindex="0" hidden></pre>
+        <pre id="test-workspace-manual-command" aria-label="Manual native review command" tabindex="0" hidden></pre>
+        <dialog id="test-workspace-dialog" aria-labelledby="test-workspace-review-title" aria-describedby="test-workspace-review-reason">
+          <form id="test-workspace-form">
+            <h2 id="test-workspace-review-title">Review test workspace</h2>
+            <p id="test-workspace-review-reason"></p>
+            <p><strong>Folder:</strong> <span id="test-workspace-review-path" class="test-workspace-path"></span></p>
+            <p><strong>Files in this review:</strong></p>
+            <ul id="test-workspace-review-files" class="test-workspace-path"></ul>
+            <p id="test-workspace-review-feedback" role="status"></p>
+            <div class="tabs">
+              <button id="test-workspace-cancel" type="button">Cancel</button>
+              <button id="test-workspace-submit" class="primary" type="submit">Create approved workspace</button>
+            </div>
+          </form>
+        </dialog>
+      </details>
+      <details class="advanced-compatibility"><summary>Individual diagnostic history</summary>
+      <p id="role-compatibility-status" class="muted" role="status">Refresh connections to discover models.</p>
+
+      <p id="role-test-results-status" class="muted" role="status"></p>
+      <dialog id="role-test-dialog" aria-labelledby="role-test-title" aria-describedby="role-test-review role-test-scope">
+        <form id="role-test-form">
+          <h2 id="role-test-title">Review capability check</h2>
+          <p id="role-test-review"></p>
+          <p id="role-test-scope" class="muted">Review where the check runs and what it uses before starting.</p>
+          <p id="role-test-feedback" role="status"></p>
+          <div class="tabs">
+            <button id="role-test-cancel" type="button">Cancel</button>
+            <button id="role-test-submit" type="submit" class="primary">Run approved diagnostic</button>
+          </div>
+        </form>
+      </dialog>
+      <div class="role-compatibility-table" role="region" aria-label="Managed compatibility results" tabindex="0" hidden id="role-compatibility-table">
+        <table role="table">
+          <caption class="muted">Managed compatibility results for the selected model.</caption>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Capability</th><th role="columnheader" scope="col">Execution path</th><th role="columnheader" scope="col">What the test checks</th><th role="columnheader" scope="col">Result</th><th role="columnheader" scope="col">Action</th></tr></thead>
+          <tbody role="rowgroup" id="role-compatibility-rows"></tbody>
+        </table>
+      </div>
+      <details id="advanced-compatibility" class="advanced-compatibility" hidden>
+        <summary>Advanced Diagnostics</summary>
+        <p class="muted">These checks run directly in the selected runtime, without Herdr. A direct pass does not verify a managed workflow.</p>
+        <div class="role-compatibility-table" role="region" aria-label="Direct diagnostic results" tabindex="0">
+          <table role="table">
+            <caption class="muted">Direct diagnostics for the selected model.</caption>
+            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Capability</th><th role="columnheader" scope="col">Execution path</th><th role="columnheader" scope="col">What the test checks</th><th role="columnheader" scope="col">Result</th><th role="columnheader" scope="col">Action</th></tr></thead>
+            <tbody role="rowgroup" id="direct-compatibility-rows"></tbody>
+          </table>
+        </div>
+      </details>
+      </details>
+    </section>
+    <div id="connection-inventory">
+    <p id="ai-cache-notice" class="muted ai-cache-notice" hidden>Saved availability. Refresh before assigning or testing models.</p>
+    <section class="ai-group" aria-labelledby="ai-ready-heading">
+      <h2 id="ai-ready-heading">Ready to use</h2>
+      <p id="ai-ready-empty" class="muted ai-empty">No verified connections.</p>
+      <div id="ai-ready-list" class="runtime-list"></div>
+    </section>
+    <section id="ai-not-ready-group" class="ai-group" aria-labelledby="ai-not-ready-heading">
+      <h2 id="ai-not-ready-heading">Not ready</h2>
+      <div id="ai-not-ready-list" class="runtime-list"></div>
+    </section>
+    </div>
+  </section>
+  <section id="agents" data-page hidden>
+    <header class="page-heading">
+      <h1>Agents &amp; Teams</h1>
+      <p class="muted"><a href="#ai-connections" id="agent-connections-link">Check AI connections</a></p>
+    </header>
+    <div class="agent-grid">
+    <section class="card agent-panel" aria-labelledby="agent-roster-title">
+      <div class="bar agent-panel-head"><h2 id="agent-roster-title">Your agents and teams</h2><button id="refresh-agent-team-plans" type="button">Refresh teams</button><span id="team-size" class="muted" hidden></span></div>
+      <p class="muted roster-scope">Agents can belong to multiple teams. Edits apply across teams.</p>
+      <div class="bar team-create-actions">
+        <button id="new-agent" class="primary" type="button" hidden>+ New agent</button>
+        <button id="create-team-shortcut" type="button" hidden>+ New team</button>
+      </div>
+      <section id="add-agent-panel" hidden>
+        <form id="add-agent-form" class="agent-advanced-content">
+          <h3>New agent</h3>
+          <label for="agent-key">Agent name</label>
+          <input id="agent-key" maxlength="24" placeholder="Release writer" required>
+          <label for="agent-model">Runtime and model</label>
+          <select id="agent-model" required aria-describedby="new-model-detail"></select>
+          <small id="new-model-detail" class="muted" hidden></small>
+          <label for="new-guidance">Custom instructions</label>
+          <textarea id="new-guidance" rows="3" maxlength="1600" placeholder="Add working preferences for this agent"></textarea>
+          <fieldset id="new-skills">
+            <legend>Capabilities</legend>
+            <label><input type="checkbox" value="read" checked> Read and report</label>
+            <label><input type="checkbox" value="edit"> Edit files</label>
+            <label><input type="checkbox" value="test"> Run checks</label>
+          </fieldset>
+          <label for="new-profile">Permission profile</label>
+          <select id="new-profile" disabled aria-describedby="new-profile-help"></select>
+          <p class="muted" id="new-profile-help">Based on capabilities. Native approvals still apply.</p>
+          <label><input type="checkbox" id="new-solo" disabled aria-describedby="new-solo-help"> Allow solo requests</label>
+          <p id="new-solo-help" class="muted"></p>
+          <div class="bar"><button id="add-agent" class="primary" type="submit">Review and add</button><button id="new-agent-cancel" type="button">Cancel</button></div>
+        </form>
+      </section>
+      <p id="roster-status" class="agent-feedback" role="status"></p>
+      <section id="planned-team-panel" hidden>
+        <div class="agent-advanced-content">
+          <form id="planned-team-form" hidden>
+            <h3 id="planned-team-heading">New team</h3>
+            <label for="planned-team-name">Team name</label>
+            <input id="planned-team-name" placeholder="Website team" maxlength="60" required>
+            <fieldset>
+              <legend>Members</legend>
+              <div id="planned-team-members"></div>
+            </fieldset>
+            <div id="planned-team-coordinator-field">
+              <label for="planned-team-coordinator">Coordinator</label>
+              <select id="planned-team-coordinator" required aria-describedby="planned-team-coordinator-help"></select>
+              <p id="planned-team-coordinator-help" class="muted">Choose a selected member with Delegate and collect.</p>
+            </div>
+            <div class="bar"><button id="planned-team-save" class="primary" type="submit">Save team</button>
+            <button id="planned-team-cancel" type="button" hidden>Cancel</button></div>
+          </form>
+        </div>
+      </section>
+      <p id="agent-team-plans-status" class="agent-feedback" role="status"></p>
+      <div class="default-folder">
+      <details id="default-team" class="team-folder" open>
+        <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3V7Z"/></svg><span><span id="default-team-name">Default Team</span> <span id="default-team-disabled" hidden>Disabled</span></span><span id="default-team-count" class="muted"></span></summary>
+        <button type="button" id="default-team-toggle" hidden>Disable Default Team</button>
+        <ul id="agent-roster" class="agent-roster"></ul>
+      </details>
+      <button type="button" class="team-icon-button agent-remove" disabled aria-label="Remove Default Team (unavailable). The built-in team cannot be removed." title="The built-in Default Team cannot be removed.">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+      </button>
+      </div>
+      <ul id="planned-team-list" class="team-tree"></ul>
+      <details class="team-folder" id="solo-folder" open>
+        <summary>Solo agents <span class="muted" id="solo-count"></span></summary>
+        <p class="muted" id="solo-help">Only agents enabled for solo work can be requested directly.</p>
+        <ul id="solo-roster" class="agent-roster"></ul>
+      </details>
+      <details class="team-folder" id="other-folder" hidden>
+        <summary>Other configured agents</summary>
+        <p class="muted">These agents are available through their assigned teams.</p>
+        <ul id="other-roster" class="agent-roster"></ul>
+      </details>
+    </section>
+    <section class="card agent-panel" aria-labelledby="assignment-title">
+      <div class="bar agent-panel-head">
+        <h2 id="assignment-title" tabindex="-1">Agent settings</h2>
+        <span id="role-settings-mode" class="muted" role="status">Checking access…</span>
+      </div>
+      <label for="role">Agent</label>
+      <select id="role" disabled></select>
+      <form id="guidance-editor" hidden>
+        <label for="agent-guidance">Custom instructions</label>
+        <textarea id="agent-guidance" rows="4" maxlength="1600" aria-describedby="guidance-help guidance-count" placeholder="Add working preferences for this agent" readonly></textarea>
+        <div class="bar">
+          <button type="submit" id="save-guidance" disabled>Save instructions</button>
+          <button type="button" id="discard-guidance" hidden>Discard draft</button>
+          <span id="guidance-count" class="muted"></span>
+        </div>
+        <p class="muted" id="guidance-help">Applies on the next launch. Capabilities and permissions stay the same.</p>
+        <p id="guidance-status" class="agent-feedback" role="status"></p>
+        <button type="button" id="reload-guidance" hidden>Reload agent settings</button>
+        <details id="core-guidance">
+          <summary>Core instructions (read-only)</summary>
+          <pre id="instructions"></pre>
+        </details>
+      </form>
+      <form id="role-editor" hidden>
+        <button type="button" id="toggle-solo" hidden></button>
+        <p id="current-role-model" class="agent-current-model"></p>
+        <div class="bar model-picker-heading">
+          <label for="models">Available models</label>
+          <button id="refresh-models" type="button" title="Refresh models" aria-label="Refresh models"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg></button>
+        </div>
+        <select id="models" aria-describedby="model-source model-help"></select>
+        <input id="model" type="hidden">
+        <p id="model-source" class="muted" role="status"></p>
+        <p id="model-help" class="muted"></p>
+        <details class="agent-advanced">
+          <summary>Permissions and advanced settings</summary>
+          <div class="agent-advanced-content">
+            <label for="permission-profile">Permission profile</label>
+            <select id="permission-profile" aria-describedby="permission-summary"></select>
+            <p id="permission-summary" class="muted"></p>
+            <fieldset id="agent-capability-fieldset" class="agent-capability-options">
+              <legend>Capabilities</legend>
+              <div id="agent-capabilities"></div>
+              <p class="muted" id="agent-capability-help">Additional capabilities apply to approved directory tasks. Native prompts still apply.</p>
+            </fieldset>
+            <label for="effort">Reasoning effort</label>
+            <select id="effort"></select>
+            <fieldset>
+              <legend>MCP servers</legend>
+              <button id="refresh-mcp" type="button">Refresh MCP servers</button>
+              <p class="muted" id="mcp-status" role="status"></p>
+              <div id="mcp-assignments"></div>
+              <p class="muted" id="mcp-unavailable"></p>
+            </fieldset>
+          </div>
+        </details>
+        <div class="bar draft-actions agent-actions">
+          <button class="primary" id="apply-role" type="button" hidden disabled>Review and apply</button>
+        </div>
+        <p id="role-status" class="agent-feedback" role="status"></p>
+        <p id="apply-help" class="muted"></p>
+        <details class="assignment-readiness">
+          <summary id="assignment-check-toggle">
+            <strong id="assignment-readiness-title">Assignment setup checks</strong>
+          </summary>
+          <p id="assignment-check-summary" role="status"></p>
+          <p id="assignment-readiness-help" class="muted">Checks the saved model and runtime setup. It does not verify a running agent.</p>
+          <p id="assignment-check-detail" class="muted"></p>
+          <button id="check-assignment" type="button">Check assignment</button>
+        </details>
+      </form>
+    </section>
+    </div>
+    <section class="card agent-panel" id="agent-team-plans" aria-labelledby="agent-team-plans-title">
+      <div class="bar agent-panel-head">
+        <h2 id="agent-team-plans-title">Team settings</h2>
+      </div>
+      <details id="planned-agent-panel" class="agent-advanced" hidden>
+        <summary>Previous agent records</summary>
+        <p class="muted">These saved records are kept for existing teams. They do not grant access to a runtime.</p>
+        <div class="agent-advanced-content">
+          <ul id="planned-agent-list" class="settings-list"></ul>
+          <form id="planned-agent-form" hidden>
+            <h3 id="planned-agent-heading">Edit saved record</h3>
+            <label for="planned-agent-name">Display name</label>
+            <input id="planned-agent-name" maxlength="60" required>
+            <label for="planned-agent-instructions">Agent purpose (description only)</label>
+            <textarea id="planned-agent-instructions" rows="4" maxlength="1600" required></textarea>
+            <fieldset>
+              <legend>Required capabilities</legend>
+              <label><input id="planned-agent-read" type="checkbox" checked> Read and report</label>
+              <label><input id="planned-agent-edit" type="checkbox"> Edit approved files</label>
+              <label><input id="planned-agent-test" type="checkbox"> Run approved checks</label>
+              <label><input id="planned-agent-delegate" type="checkbox"> Delegate and collect</label>
+            </fieldset>
+            <label for="planned-agent-runtime">Preferred runtime</label>
+            <select id="planned-agent-runtime"><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+            <label for="planned-agent-model">Preferred model</label>
+            <select id="planned-agent-model" required aria-describedby="planned-agent-model-help"></select>
+            <p id="planned-agent-model-help" class="muted">Refresh AI Connections to load available models. A model being listed does not verify a capability or grant permission.</p>
+            <label for="planned-agent-link">Existing role to compare (optional)</label>
+            <select id="planned-agent-link"></select>
+            <button id="planned-agent-save" type="submit">Save record</button>
+            <button id="planned-agent-cancel" type="button" hidden>Cancel edit</button>
+          </form>
+        </div>
+      </details>
+      <dialog id="planned-run-dialog" aria-labelledby="planned-run-title">
+        <form id="planned-run-form">
+          <h2 id="planned-run-title">Review a read-only team run</h2>
+          <p>Use a brief you approve sharing with the selected Codex models. The approved task is limited to the supplied text. No file access or commands are requested.</p>
+          <label for="planned-run-brief">Task brief</label>
+          <textarea id="planned-run-brief" minlength="12" maxlength="4000" rows="5" required></textarea>
+          <p id="planned-run-review-text"></p>
+          <p id="planned-run-feedback" role="status"></p>
+          <div class="bar">
+            <button id="planned-run-cancel" type="button">Cancel</button>
+            <button id="planned-run-start" class="primary" type="submit">Review team</button>
+          </div>
+        </form>
+      </dialog>
+
+    </section>
+  </section>
+</main>
+<dialog id="agent-info" aria-labelledby="agent-info-title">
+  <h2 id="agent-info-title"></h2>
+  <dl id="agent-info-fields"></dl>
+  <form method="dialog"><button autofocus type="submit">Close</button></form>
+</dialog>
+<dialog id="shared-confirmation" aria-labelledby="shared-confirmation-title" aria-describedby="shared-confirmation-message">
+  <h2 id="shared-confirmation-title">Review and confirm</h2>
+  <div id="shared-confirmation-message"></div>
+  <fieldset id="workspace-scope" hidden>
+    <legend>Include in review</legend>
+    <label><input type="checkbox" id="close-all-workspaces"><span>Managed<small id="managed-count"></small></span></label>
+    <label><input type="checkbox" id="close-all-native-workspaces"><span>Native<small id="native-count"></small></span></label>
+  </fieldset>
+  <details id="review-targets" hidden><summary>Review details</summary><ul tabindex="0" aria-label="Workspace targets and reasons"></ul></details>
+  <div class="shared-confirmation-actions">
+    <button id="shared-confirmation-cancel" type="button">Cancel</button>
+    <button type="button" id="review-eligible" hidden>Review eligible only</button>
+    <button id="shared-confirmation-accept" class="primary" type="button">Confirm</button>
+  </div>
+</dialog>
+</body>
+</html>

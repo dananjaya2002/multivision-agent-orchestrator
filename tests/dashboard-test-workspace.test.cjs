@@ -1,0 +1,115 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+test('workspace controls show only server-confirmed status, review exact files and never auto-approve',async()=>{
+ const source=fs.readFileSync(require.resolve('../dashboard/app.js'),'utf8');
+ const html=fs.readFileSync(require.resolve('../dashboard/index.html'),'utf8');
+ assert.ok(html.indexOf('id="test-workspace-title"')<html.indexOf('id="role-compatibility-rows"'));
+ assert.match(html,/<button id="test-workspace-terminal"[^>]*hidden/);
+ const code=source.slice(source.indexOf('const workspaceEndpoint='),source.indexOf('function scheduleRoleTestRefresh(){'));
+ let focused,allowed=true,batchRefreshes=0;
+ const make=()=>({hidden:true,open:false,children:[],replaceChildren(...n){this.children=n;},
+  addEventListener(type,fn){this[type]=fn;},showModal(){this.open=true;},close(){this.open=false;this.closed?.();},focus(){focused=this;}});
+ const ids={};const get=id=>ids[id]??=make();
+ // Keep event and native method names distinct in the fake dialog.
+ const dlg=get('test-workspace-dialog');
+ dlg.addEventListener=function(type,fn){this[type==='close'?'closed':type]=fn;};
+ const attempts=[];let nativeReview={opened:true},managedTerminal;
+ let workspace={status:'missing',reason:'Create a disposable folder.'},canCreate=true;
+ const context=vm.createContext({get,document:{createElement:make},canRunDirectRoleTests:()=>allowed,renderCompatibilityBatch:()=>{batchRefreshes++;},
+  async read(url,opts){
+   assert.equal(url,'/api/capability-test-workspace');
+   const body=opts?.body&&JSON.parse(opts.body);
+   if(!body)return {workspace,canCreate,managedTerminal};
+   attempts.push(body);
+   if(body.action==='open-managed-test-terminal')return {workspace,canCreate,managedTerminal,managedTerminalAction:{opened:true,reason:'Exact test only'}};
+   if(body.action==='open-native-review')return {workspace,canCreate,nativeReview};
+   if(body.action==='open-terminal')return {workspace,canCreate,terminal:{opened:true}};
+   if(body.action==='review-create'||body.action==='review-reset')
+    return {review:{id:'server-review',path:'C:\\Test\\scratch',fixtures:['probe.txt'],reason:'Only these files are in scope.'}};
+   if(body.action==='apply'){
+    workspace={status:'approved',path:'C:\\Test\\scratch',canReset:true};canCreate=false;
+   }
+   return {workspace,canCreate};
+  }});
+ vm.runInContext(code+'\nbindTestWorkspace();',context);
+ await get('test-workspace-refresh').click();
+ assert.equal(get('test-workspace-status').textContent,'No test workspace');
+ assert.ok(batchRefreshes>0,'Workspace updates refresh batch eligibility');
+ assert.equal(get('test-workspace-create').hidden,false);
+ assert.equal(get('test-workspace-terminal').hidden,true);
+ await get('test-workspace-create').click();
+ assert.equal(dlg.open,true);
+ assert.equal(focused,get('test-workspace-cancel'));
+ assert.equal(get('test-workspace-review-path').textContent,'C:\\Test\\scratch');
+ assert.deepEqual(get('test-workspace-review-files').children.map(x=>x.textContent),['probe.txt']);
+ get('test-workspace-cancel').click();
+ await get('test-workspace-form').submit({preventDefault(){}});
+ assert.deepEqual(attempts,[{action:'review-create'}]);
+ await get('test-workspace-create').click();
+ await get('test-workspace-form').submit({preventDefault(){}});
+ assert.deepEqual(attempts.at(-1),{action:'apply',reviewId:'server-review'});
+ assert.equal(get('test-workspace-status').textContent,'Workspace approved');
+ assert.match(get('test-workspace-reason').textContent,/Native approval is separate/);
+ assert.equal(get('test-workspace-create').hidden,true);
+ assert.equal(get('test-workspace-reset').hidden,false);
+ await get('test-workspace-reset').click();
+ assert.deepEqual(attempts.at(-1),{action:'review-reset'});
+ get('test-workspace-cancel').click();
+ for(const status of ['approved','invalid','blocked']){
+  workspace={status,path:'C:\\Test\\scratch',reason:'Native trust prompt awaiting review.',canOpenTerminal:status!=='blocked'};
+  await get('test-workspace-refresh').click();
+  await get('test-workspace-terminal').click();
+  assert.equal(get('test-workspace-terminal').hidden,true);
+ }
+ workspace={status:'blocked',reason:'Native trust prompt awaiting review.',canOpenTerminal:true};
+ await get('test-workspace-refresh').click();
+ const firstRunCount=attempts.length;
+ await get('test-workspace-native-review').click();
+ assert.equal(attempts.length,firstRunCount);
+ workspace={status:'approved',canOpenNativeReview:true,canOpenTerminal:true};
+ await get('test-workspace-refresh').click();
+ assert.equal(get('test-workspace-native-review').hidden,false);
+ assert.equal(get('test-workspace-terminal').hidden,true);
+ assert.equal(get('test-workspace-runtime').hidden,false);
+ assert.equal(get('test-workspace-native-review').disabled,true);
+ get('test-workspace-runtime').value='outside';get('test-workspace-runtime').change();
+ await get('test-workspace-native-review').click();
+ assert.equal(attempts.length,firstRunCount);
+ get('test-workspace-runtime').value='opencode';get('test-workspace-runtime').change();
+ assert.equal(get('test-workspace-native-review').disabled,false);
+ await get('test-workspace-native-review').click();
+ assert.deepEqual(attempts.at(-1),{action:'open-native-review',runtime:'opencode'});
+ assert.match(get('test-workspace-native-feedback').textContent,/No managed check was run/);
+ get('role-compatibility-model').selectedOptions=[{value:JSON.stringify(['codex','chosen-model'])}];
+ await get('test-workspace-refresh').click();
+ assert.equal(get('test-workspace-runtime').hidden,true);
+ await get('test-workspace-native-review').click();
+ assert.deepEqual(attempts.at(-1),{action:'open-native-review',runtime:'codex'});
+ nativeReview={opened:false,reason:'Automatic opening unavailable.',manualCommand:'<literal> codex'};
+ await get('test-workspace-native-review').click();
+ assert.equal(get('test-workspace-native-feedback').textContent,'Automatic opening unavailable.');
+ assert.equal(get('test-workspace-manual-command').hidden,false);
+ assert.equal(get('test-workspace-manual-command').textContent,'<literal> codex');
+ assert.equal(get('test-workspace-status').textContent,'Workspace approved');
+ workspace={status:'blocked',reason:'Native trust prompt awaiting review.',canOpenTerminal:true,canOpenNativeReview:true};
+ await get('test-workspace-refresh').click();
+ assert.equal(get('test-workspace-native-review').hidden,true);
+ assert.equal(get('test-workspace-status').textContent,'Native approval required');
+ assert.equal(get('test-workspace-terminal').hidden,false);
+ await get('test-workspace-terminal').click();
+ assert.deepEqual(attempts.at(-1),{action:'open-terminal'});
+ const isolated=get('test-workspace-managed-terminal');
+ assert.equal(isolated.hidden,true);
+ managedTerminal={runId:'abcdef0123'};
+ await get('test-workspace-refresh').click();
+ assert.equal(isolated.hidden,false);
+ await isolated.click();
+ assert.deepEqual(attempts.at(-1),{action:'open-managed-test-terminal',runId:'abcdef0123'});
+ assert.equal(get('test-workspace-managed-terminal-feedback').textContent,'Exact test only');
+ managedTerminal=undefined;
+ await get('test-workspace-refresh').click();
+ assert.equal(isolated.hidden,true);
+ const before=attempts.length;allowed=false;
+ await get('test-workspace-terminal').click();
+ assert.equal(attempts.length,before);
+});

@@ -1,0 +1,160 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict');
+const c=require('../src/common.cjs');
+const {agentName}=require('../src/runner.cjs');
+const {createSessionFinder}=require('../dashboard/herdr-sessions.cjs');
+const {createResourceInventoryReader,projectResourceInventory}=require('../dashboard/resource-inventory.cjs');
+const owner='fixture-owner',root='C:\\Users\\Fixture\\AppData\\Roaming\\herdr',now=()=> '2026-12-28T00:00:00.000Z';
+function makeState(){
+ const sid='synthetic-owner-session',other='synthetic-other-session',absent='synthetic-absent-session';
+ const session={id:sid,tag:c.sessionTag(sid),ownerId:owner,cwd:'C:\\Fixture\\Owner',projectKey:'Owner project',status:'active',
+  tasks:[{id:'task-own',state:'completed',reportPath:'saved/report.md'}],workers:{}};
+ const role='ceo',terminal='managed-terminal';
+ session.ceo={role,name:agentName(session,role),phase:'ready',workspaceId:'w1',paneId:'w1:p1',allocationTerminalId:terminal};
+ session.ownedLayouts={w1:{ownerId:sid,workspaceId:'w1',cwd:session.cwd,panes:[{paneId:'w1:p1',terminalId:terminal}]}};
+ const old={id:absent,tag:c.sessionTag(absent),ownerId:owner,projectKey:'Old project',status:'closed',endRequestedAt:'ended',
+  tasks:[{id:'task-old',state:'completed',reportPath:'saved/report.md'}],workers:{},ownedLayouts:{w9:{ownerId:absent,workspaceId:'w9',retiredAt:'old',panes:[{paneId:'w9:p1'}]}}};
+ const foreign={id:other,tag:c.sessionTag(other),ownerId:'other-owner',projectKey:'Private foreign project',status:'closed',endRequestedAt:'ended',
+  tasks:[{id:'foreign-task',state:'completed',reportPath:'private/report.md'}],workers:{},ownedLayouts:{w3:{ownerId:other,workspaceId:'w3',panes:[{paneId:'w3:p1'}]}}};
+ return {state:{sessions:{[sid]:session,[other]:foreign,[absent]:old}},session,foreign,old};
+}
+function fixture(session,{agentFailure=false,workspaceFailure=false,race=null,duplicateAgent=false,badOwnerPin=false,invalidDiscovery=false}={}){
+ const env={APPDATA:'C:\\Users\\Fixture\\AppData\\Roaming',HSO_HERDR_BIN:'C:\\Tools\\herdr.exe'};
+ const rows=['default','named','saved'].map(name=>{const dir=name==='default'?root:root+'\\sessions\\'+name;return {name,default:name==='default',running:name!=='saved',session_dir:dir,socket_path:dir+'\\herdr.sock'};});
+ const calls=[],f={rows,calls,agentFailure,workspaceFailure,race,duplicateAgent,badOwnerPin,invalidDiscovery,defaultWorkspaceReads:0};
+ const run=async(_bin,args)=>{
+  calls.push(args);
+  if(args.join(' ')==='session list --json')return JSON.stringify({sessions:f.invalidDiscovery?[...rows,{}]:rows});
+  const named=args[0]==='--session',name=named?args[1]:'default',cmd=args.slice(named?2:0),row=rows.find(x=>x.name===name);
+  if(cmd.join(' ')==='status server --json'){
+   if(!named&&f.race==='unknown'&&f.defaultWorkspaceReads)throw Error('Timed out');
+   return JSON.stringify({running:row.running,compatible:true,endpoint_compatible:true,socket:row.socket_path});
+  }
+  if(cmd.join(' ')==='workspace list'){
+   if(!named){f.defaultWorkspaceReads++;if(f.race==='stopped')row.running=false;if(f.workspaceFailure)throw Error('No workspace roster');}
+   return JSON.stringify({result:{workspaces:named?[{workspace_id:'w1',label:'Named native',pane_count:1}]:
+    [{workspace_id:'w1',label:'Managed',pane_count:1},{workspace_id:'w2',label:'Native',pane_count:1},{workspace_id:'w3',label:'Foreign retained',pane_count:1}]}});
+  }
+  if(cmd.join(' ')==='agent list'){
+   if(!named&&f.agentFailure)throw Error('No native agent roster');
+   const managed={workspace_id:'w1',pane_id:'w1:p1',agent_status:'idle',agent:'codex',name:session.ceo.name,terminal_id:session.ceo.allocationTerminalId};
+   const independent={workspace_id:'w1',pane_id:'w1:p1',agent_status:'working',agent:'codex',name:'native-agent',terminal_id:'native-terminal'};
+   return JSON.stringify({result:{agents:named?[independent]:[managed,...(f.duplicateAgent?[{...managed}]:[])]}});
+  }
+  if(cmd[0]==='pane'&&cmd[1]==='list'){
+   const wid=cmd[3];return JSON.stringify({result:{panes:[{workspace_id:wid,pane_id:wid+':p1',terminal_id:wid==='w1'&&!f.badOwnerPin?session.ceo.allocationTerminalId:'foreign-or-changed'}]}});
+  }
+  if(cmd[0]==='pane'&&cmd[1]==='process-info')return JSON.stringify({result:{process_info:{pane_id:cmd[3],shell_pid:10,foreground_process_group_id:11,foreground_processes:[{pid:11,name:'codex.exe'}]}}});
+  throw Error('Unexpected command '+cmd.join(' '));
+ };
+ return {f,finder:createSessionFinder({env,platform:'win32',run,exists:()=>true})};
+}
+async function snapshot(state,session,options={}){
+ const {f,finder}=fixture(session,options);
+ const reader=createResourceInventoryReader({readState:()=>state,find:ids=>finder.list({resourceInventory:true,managedWorkspaceIds:ids}),now});
+ return {f,data:await reader.refresh(owner,'owner-dashboard'),reader};
+}
+test('one resource refresh verifies each running endpoint once, scopes namespaced IDs, and attaches only exact managed dependencies',async()=>{
+ const {state,session}=makeState(),before=structuredClone(state),{f,data}=await snapshot(state,session);
+ const normal=data.sessions.find(s=>s.name==='default'),named=data.sessions.find(s=>s.name==='named'),saved=data.sessions.find(s=>s.name==='saved');
+ assert.equal(data.partial,false);assert.equal(data.verifiedAt,now());
+ assert.equal(data.hiddenAbsent,1);assert.equal(data.review.workspaces[0].presence,'absent');
+ const owned=normal.workspaces[0],unrelated=named.workspaces[0];
+ assert.equal(owned.origin,'managed');assert.equal(owned.managed.project,'Owner project');assert.equal(owned.teams[0].team,session.tag);
+ assert.equal(owned.agents[0].origin,'managed');assert.equal(owned.agents[0].team,session.tag);
+ assert.equal(unrelated.origin,'native');assert.equal(unrelated.agents[0].origin,'native');assert.notEqual(owned.key,unrelated.key);
+ assert.notEqual(owned.agents[0].key,unrelated.agents[0].key);
+ assert.equal(normal.workspaces[1].origin,'native');assert.equal(normal.workspaces[2].origin,'unverified');
+ assert.equal(saved.inspection,'saved');assert.deepEqual(saved.workspaces,[]);
+ assert.deepEqual(data.review.teams,[]);
+ assert.equal(f.calls.filter(a=>a.join(' ')==='workspace list').length,1);
+ assert.equal(f.calls.filter(a=>a.join(' ')==='agent list').length,1);
+ assert.equal(f.calls.filter(a=>a.join(' ')==='--session named workspace list').length,1);
+ assert.equal(f.calls.filter(a=>a.join(' ')==='--session named agent list').length,1);
+ assert.ok(f.calls.every(a=>!a.includes('close')&&!a.includes('stop')&&!a.includes('send-keys')));
+ const json=JSON.stringify(data); assert.ok(!json.includes('Private foreign project')&&!json.includes('foreign-task')&&!json.includes('managed-terminal')&&!json.includes(session.ceo.name));
+ assert.deepEqual(state,before);
+});
+test('same bare workspace ID in another endpoint and changed pane pins never attach the wrong managed team',async()=>{
+ const {state,session}=makeState(),{data}=await snapshot(state,session,{badOwnerPin:true});
+ const normal=data.sessions.find(s=>s.name==='default'),named=data.sessions.find(s=>s.name==='named');
+ assert.equal(normal.workspaces[0].origin,'unverified');assert.equal(normal.workspaces[0].teams.length,0);
+ assert.equal(normal.workspaces[0].agents[0].origin,'unverified');assert.equal(named.workspaces[0].origin,'native');
+ assert.ok(data.review.workspaces.some(w=>w.id==='w1'&&w.presence==='unverified'&&!w.previewAvailable));
+ assert.equal(data.review.teams[0].team,session.tag);assert.equal(data.partial,true);assert.equal(data.verifiedAt,null);
+});
+test('an overlapping ownership claim or a closed historical ID does not turn a native-looking current pane into an owned target',async()=>{
+ const {state,session,foreign}=makeState();foreign.ownedLayouts.w1={ownerId:foreign.id,workspaceId:'w1',closedAt:'prior',panes:[]};
+ const {data}=await snapshot(state,session);
+ assert.equal(data.sessions[0].workspaces[0].origin,'unverified');
+ assert.ok(data.review.workspaces.some(w=>w.id==='w1'&&!w.previewAvailable));
+ assert.equal(data.review.teams[0].team,session.tag);
+});
+test('unknown duplicate native agent rows are separate review records, never duplicate actionable keys',async()=>{
+ const {state,session}=makeState(),{data}=await snapshot(state,session,{duplicateAgent:true});
+ const row=data.sessions.find(s=>s.name==='default');
+ assert.equal(row.workspaces[0].agents.length,0);assert.equal(row.unassignedAgents.length,2);
+ assert.ok(row.unassignedAgents.every(a=>a.origin==='unverified'));
+ assert.notEqual(row.unassignedAgents[0].key,row.unassignedAgents[1].key);
+ assert.equal(data.review.teams[0].team,session.tag);assert.equal(data.verifiedAt,null);
+});
+for(const kind of ['agentFailure','workspaceFailure'])test(kind+' preserves independent verified sibling roster and named endpoint',async()=>{
+ const {state,session}=makeState(),{data}=await snapshot(state,session,{[kind]:true});
+ const row=data.sessions.find(s=>s.name==='default'),other=data.sessions.find(s=>s.name==='named');
+ assert.equal(row.inspection,'unavailable');assert.equal(other.inspection,'verified');assert.equal(data.partial,true);assert.equal(data.verifiedAt,null);
+ if(kind==='agentFailure'){assert.equal(row.workspaceInspection,'verified');assert.equal(row.agentInspection,'unavailable');assert.equal(row.workspaces.length,3);}
+ else{assert.equal(row.workspaceInspection,'unavailable');assert.equal(row.agentInspection,'verified');assert.equal(row.workspaces.length,0);assert.equal(row.unassignedAgents.length,1);assert.equal(data.hiddenAbsent,0);}
+ assert.equal(data.review.teams[0].team,session.tag);
+});
+for(const race of ['stopped','unknown'])test('mid-refresh endpoint '+race+' discards observations and does not prove managed absence',async()=>{
+ const {state,session}=makeState(),{data}=await snapshot(state,session,{race});
+ const normal=data.sessions.find(s=>s.name==='default'),other=data.sessions.find(s=>s.name==='named');
+ assert.deepEqual(normal.workspaces,[]);assert.deepEqual(normal.unassignedAgents,[]);assert.equal(other.inspection,'verified');
+ assert.equal(data.hiddenAbsent,0);assert.ok(data.review.workspaces.every(w=>w.presence==='unverified'));assert.equal(data.partial,true);
+});
+test('malformed discovery cannot establish absent managed ownership even when another roster is visible',async()=>{
+ const {state,session}=makeState(),{data}=await snapshot(state,session,{invalidDiscovery:true});
+ assert.equal(data.hiddenAbsent,0);assert.equal(data.partial,true);
+ assert.equal(data.sessions[0].workspaces[0].origin,'unverified');
+});
+test('complete native discovery failure preserves managed records without inventing running resources',async()=>{
+ const {state}=makeState();
+ const reader=createResourceInventoryReader({readState:()=>state,find:async()=>{throw Error('Unavailable');},now});
+ const data=await reader.refresh(owner,'unbound');
+ assert.equal(data.partial,true);assert.deepEqual(data.sessions,[]);assert.equal(data.hiddenAbsent,0);
+ assert.ok(data.review.workspaces.every(w=>w.presence==='unverified'&&!w.previewAvailable));
+ assert.equal(data.review.teams.length,1);assert.equal(data.verifiedAt,null);
+});
+test('coalesce only in-flight refreshes in the same owner and scope; unrelated owners cannot see private managed metadata',async()=>{
+ const {state,session}=makeState();let reads=0,scans=0,unblock=[];
+ const {finder}=fixture(session);
+ const reader=createResourceInventoryReader({readState:()=>{reads++;return state;},find:async ids=>{
+  scans++;await new Promise(resolve=>unblock.push(resolve));return finder.list({resourceInventory:true,managedWorkspaceIds:ids});
+ },now});
+ const one=reader.refresh(owner,'scope-a'),same=reader.refresh(owner,'scope-a'),other=reader.refresh('other-owner','scope-a'),otherScope=reader.refresh(owner,'scope-b');
+ assert.equal(one,same);assert.notEqual(one,other);assert.notEqual(one,otherScope);
+ await Promise.resolve();assert.equal(reads,3);assert.equal(scans,3);unblock.splice(0).forEach(fn=>fn());
+ const [a,b,foreign]=await Promise.all([one,same,other,otherScope]);
+ assert.equal(a,b);assert.ok(JSON.stringify(a).includes('Owner project'));assert.ok(!JSON.stringify(foreign).includes('Owner project'));
+ const next=reader.refresh(owner,'scope-a');assert.notEqual(one,next);await Promise.resolve();assert.equal(scans,4);
+ unblock.splice(0).forEach(fn=>fn());await next;
+});
+
+test('historical workspace with missing terminal pin stays unverified but can request individual saved owner review',()=>{
+ const {state,session}=makeState();
+ session.status='closed';session.endRequestedAt='ended';session.ceo.phase='exited';
+ session.ownedLayouts.w1.retiredAt='ended';
+ session.ownedLayouts.w1.panes.push({paneId:'w1:p2'});
+ const row={name:'default',default:true,running:true,managedDefault:true,workspaceInspection:'verified',agentInspection:'verified',inspection:'verified',agents:[],
+  workspaces:[{id:'w1',label:'Historical managed',paneCount:2,paneIdentity:[
+   {pane:'w1:p1',terminal:'managed-terminal'},{pane:'w1:p2',terminal:'unpinned-terminal'}]}]};
+ const project=()=>projectResourceInventory(state,owner,{sessions:[row],invalid:0},{now}).sessions[0].workspaces[0];
+ assert.equal(project().origin,'unverified');assert.equal(project().savedReviewAvailable,true);
+ row.workspaces[0].paneIdentity[0].terminal='wrong';
+ assert.equal(project().savedReviewAvailable,undefined);
+ row.workspaces[0].paneIdentity[0].terminal='managed-terminal';
+ row.agents=[{pane:'w1:p2',workspaceId:'w1',runtime:'codex',status:'idle',terminal:'unpinned-terminal'}];
+ assert.equal(project().savedReviewAvailable,undefined);
+ row.agents=[];session.status='active';
+ assert.equal(project().savedReviewAvailable,undefined);
+});

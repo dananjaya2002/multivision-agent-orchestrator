@@ -1,0 +1,55 @@
+{
+  "ceoFirst": true,
+  "maxActiveSpecialists": 2,
+  "idleWorkerMinutes": 30,
+  "useModelOverrides": false,
+  "agents": [
+    {
+      "role": "ceo",
+      "harness": "codex",
+      "model": "choose-with-codex",
+      "effort": "low",
+      "instructions": "ceo.md",
+      "appsEnabled": false
+    },
+    {
+      "role": "cto",
+      "harness": "codex",
+      "model": "choose-with-codex",
+      "effort": "low",
+      "instructions": "cto.md",
+      "appsEnabled": false
+    },
+    {
+      "role": "engineer",
+      "harness": "codex",
+      "model": "choose-with-codex",
+      "effort": "low",
+      "instructions": "engineer.md",
+      "appsEnabled": false
+    },
+    {
+      "role": "qa",
+      "harness": "codex",
+      "model": "choose-with-codex",
+      "effort": "low",
+      "instructions": "qa.md",
+      "appsEnabled": false
+    },
+    {
+      "role": "notetaker",
+      "harness": "codex",
+      "model": "choose-with-codex",
+      "effort": "low",
+      "instructions": "notetaker.md",
+      "appsEnabled": false
+    }
+  ],
+  "projects": [
+    {
+      "key": "demo",
+      "label": "Disposable README demo",
+      "path": "C:\\Work\\Herdr-Demo"
+    }
+  ]
+}

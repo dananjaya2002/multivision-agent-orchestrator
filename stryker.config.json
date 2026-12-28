@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "mutate": ["src/tasks/task-scope.cjs:17-19"],
+  "ignorePatterns": ["/benchmarks/**", "/.scratch/**", "/test-output/**"],
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --test tests/property-based.test.cjs tests/dynamic-task-scope.test.cjs"
+  },
+  "coverageAnalysis": "off",
+  "concurrency": 1,
+  "timeoutMS": 5000,
+  "timeoutFactor": 2,
+  "tempDirName": "test-output/phase-3a/stryker-tmp",
+  "jsonReporter": {"fileName": "test-output/phase-3a/stryker-report.json"},
+  "reporters": ["clear-text", "json"]
+}

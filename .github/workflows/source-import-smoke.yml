@@ -1,0 +1,123 @@
+name: Source import smoke
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [feature/reviewed-source-import]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      MV_PLAYWRIGHT_VERSION: '1.66.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Select safe CI scope
+        id: scope
+        run: node tools/ci-scope.cjs
+      - name: Verify CI scope routing
+        run: node --test tests/ci-scope.test.cjs
+      - name: Documentation-only package checks
+        if: steps.scope.outputs.scope == 'docs'
+        run: node --test tests/release-package.test.cjs tests/packed-cli-smoke.test.cjs
+      - name: Version, lifecycle, first-run hooks, package audit and workspace fixtures
+        if: steps.scope.outputs.scope != 'docs'
+        run: node --test tests/setup-version.test.cjs tests/setup-lifecycle.test.cjs tests/preflight.test.cjs tests/preflight-output.test.cjs tests/hook-first-run.test.cjs tests/release-package.test.cjs tests/saved-role-session.test.cjs tests/team-layout.test.cjs tests/specialist-layout.test.cjs tests/workspace-lifecycle.test.cjs
+      - name: Setup wizard and current-folder MCP approvals
+        if: steps.scope.outputs.scope != 'docs'
+        run: node --test tests/setup-wizard.test.cjs tests/mcp.test.cjs
+      - name: Offline npm package and CLI acceptance
+        if: steps.scope.outputs.scope != 'docs'
+        run: node --test tests/packed-cli-smoke.test.cjs
+      - name: Guided removal and Herdr exit safeguards
+        if: steps.scope.outputs.scope != 'docs'
+        run: node --test tests/npm-remove.test.cjs tests/herdr-install.test.cjs tests/herdr-lifecycle.test.cjs tests/dashboard-shutdown.test.cjs tests/dashboard-idle-cleanup.test.cjs tests/periodic-idle-sweep.test.cjs tests/idle-worker-timeout.test.cjs
+      - name: Owner dashboard onboarding
+        if: steps.scope.outputs.scope != 'docs'
+        run: node --test tests/dashboard-onboarding.test.cjs
+      - name: Model compatibility and owner workspace
+        if: steps.scope.outputs.scope != 'docs'
+        run: >-
+          node --test --test-concurrency=2
+          tests/assignment-final-wait.test.cjs tests/capability-edit-grant.test.cjs
+          tests/capability-edit-terminal.test.cjs tests/capability-qa-grant.test.cjs
+          tests/capability-test-terminal.test.cjs tests/capability-test-workspace-actions.test.cjs
+          tests/capability-test-workspace.test.cjs tests/ceo-broker-routine-approvals.test.cjs tests/ceo-rehearsal.test.cjs
+          tests/codex-direct-text.test.cjs tests/codex-direct-work.test.cjs
+          tests/compatibility-batch.test.cjs tests/compatibility-codex-batch.test.cjs
+          tests/compatibility-codex-native-work.test.cjs tests/compatibility-opencode-batch.test.cjs
+          tests/dashboard-agent-team-plans.test.cjs tests/dashboard-approval-copy.test.cjs
+          tests/dashboard-capability-compatibility.test.cjs tests/dashboard-owner.test.cjs
+          tests/dashboard-role-compatibility-table.test.cjs tests/dashboard-role-compatibility.test.cjs
+          tests/dashboard-synthetic-capabilities.test.cjs tests/dashboard-team-review.test.cjs
+          tests/dashboard-test-workspace.test.cjs tests/owner-management.test.cjs tests/native-cleanup.test.cjs tests/dashboard-launch.test.cjs tests/dashboard-workflow.test.cjs tests/dashboard-feedback.test.cjs tests/team-recovery.test.cjs tests/workspace-review-regressions.test.cjs tests/workspace-inventory.test.cjs tests/resource-inventory.test.cjs tests/cleanup-prerequisites.test.cjs tests/native-session-stop-regressions.test.cjs tests/process-command-contract.test.cjs tests/managed-codex-fixture.test.cjs
+          tests/managed-codex-marker.test.cjs tests/managed-codex-profile.test.cjs tests/managed-codex-proof.test.cjs
+          tests/managed-codex-work-evidence.test.cjs tests/managed-codex-work.test.cjs
+          tests/managed-diagnostic-progress.test.cjs tests/managed-opencode-rehearsal.test.cjs
+          tests/opencode-v2-ceo-broker.test.cjs tests/opencode-v2-ceo-context.test.cjs tests/opencode-v2-output-budget.test.cjs tests/resource-lifecycle.test.cjs tests/native-directory-archive.test.cjs tests/opencode-v2-managed.test.cjs tests/opencode-v2-multi-file.test.cjs
+          tests/opencode-v2-ceo-evidence.test.cjs tests/opencode-v2-ceo-lane.test.cjs
+          tests/opencode-v2-direct-edit.test.cjs tests/opencode-v2-direct-qa.test.cjs tests/opencode-v2-direct-read.test.cjs
+          tests/opencode-v2-managed-qa.test.cjs tests/task-team.test.cjs tests/test-workspace-managed-edit.test.cjs
+      - name: Directory handoff, native command receipts and clean-source regression fixtures
+        if: steps.scope.outputs.scope != 'docs'
+        run: >-
+          node --test --test-concurrency=2
+          tests/directory-checkpoint.test.cjs tests/execution-verification.test.cjs tests/coordinator-reports.test.cjs
+          tests/capability-approvals.test.cjs tests/client-adapters.test.cjs
+          tests/background-history.test.cjs tests/owner-closed-team-history.test.cjs tests/default-connectors.test.cjs tests/private-data-dir.test.cjs
+          tests/opencode-v2-project-checks.test.cjs
+      - name: Capability routing, solo execution and dispatch recovery
+        if: steps.scope.outputs.scope != 'docs'
+        run: >-
+          node --test --test-concurrency=2
+          tests/broker.test.cjs tests/ceo-prompt-recovery.test.cjs tests/dashboard-role-settings.test.cjs
+          tests/dynamic-broker.test.cjs tests/dynamic-team.test.cjs tests/multi-harness.test.cjs
+          tests/permission-profiles.test.cjs tests/restart-team.test.cjs tests/security-hardening.test.cjs
+          tests/solo-directory.test.cjs tests/specialist-capacity.test.cjs tests/state-atomic-retry.test.cjs tests/worker-dispatch-recovery.test.cjs tests/report-tool.test.cjs
+      # Cache only public dependency download content and version-specific browser
+      # binaries. Do not cache project state, npm credentials, or node_modules.
+      - name: Restore Playwright downloads
+        if: steps.scope.outputs.scope != 'docs'
+        uses: actions/cache@v5
+        with:
+          path: |
+            ${{ runner.temp }}/multivision-npm-cache/_cacache
+            ${{ runner.temp }}/multivision-playwright-browsers
+          key: mv-playwright-v1-${{ runner.os }}-${{ runner.arch }}-node24-${{ env.MV_PLAYWRIGHT_VERSION }}-headless
+      - name: Install isolated Playwright and Chromium headless shell
+        if: steps.scope.outputs.scope != 'docs'
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP "multivision-browser-tests"
+          $cache = Join-Path $env:RUNNER_TEMP "multivision-npm-cache"
+          $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:RUNNER_TEMP "multivision-playwright-browsers"
+          $npm = if ($IsWindows) { "npm.cmd" } else { "npm" }
+          & $npm install --prefix $tools --cache $cache --prefer-offline --no-save --no-package-lock --ignore-scripts --no-audit --no-fund "playwright@$env:MV_PLAYWRIGHT_VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $cli = Join-Path $tools "node_modules/playwright/cli.js"
+          # Run install even on a cache hit: Playwright checks for the required
+          # revision and Linux still needs its system dependencies.
+          if ($IsLinux) { node $cli install --with-deps --only-shell chromium } else { node $cli install --only-shell chromium }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "PLAYWRIGHT_BROWSERS_PATH=$env:PLAYWRIGHT_BROWSERS_PATH" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "NODE_PATH=$(Join-Path $tools "node_modules")" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Browser acceptance for Connections, Tasks and owner review dialogs
+        if: steps.scope.outputs.scope != 'docs'
+        env:
+          MV_REQUIRE_PLAYWRIGHT: "1"
+          MV_BUNDLED_CHROMIUM: "1"
+        run: node --test --test-concurrency=1 tests/dashboard-connections-ui.test.cjs tests/dashboard-owner-management-ui.test.cjs tests/dashboard-task-density-ui.test.cjs tests/dashboard-agents-ui.test.cjs tests/dashboard-approval-ui.test.cjs tests/dashboard-specialist-capacity-ui.test.cjs tests/dashboard-team-templates-ui.test.cjs
