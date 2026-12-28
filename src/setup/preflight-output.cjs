@@ -9,9 +9,13 @@ const roleName=id=>({ceo:'CEO',cto:'CTO',qa:'QA',devops:'DevOps',notetaker:'Note
 const serverLabel=report=>report.herdr_server==='reachable'?'reachable':
  report.server_error_category==='permission_boundary'?'unreachable (permission boundary)':'unreachable';
 
+function formatHeading(title,status,section){
+ return [singleLine(title),'Status: '+singleLine(status),'',singleLine(section)];
+}
+
 function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  if(report.config_status==='not_initialized')return [
-  title,'Status: Not initialized','','Runtime',
+  ...formatHeading(title,'Not initialized','Runtime'),
   '  Node.js: '+singleLine(report.node),
   '  Herdr CLI: '+(report.herdr_binary_present?'found':'not found'),
   ...report.harness_binaries.map(runtime=>'  '+runtimeName(runtime.harness)+' CLI: '+(runtime.binary_present?'found':'not found')),
@@ -19,7 +23,7 @@ function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  ].join('\n');
  const passed=report.readiness==='basic_checks_pass';
  const issues=[];
- const lines=[title,'Status: '+(passed?'Basic checks passed':'Attention required'),'','Runtime'];
+ const lines=formatHeading(title,passed?'Basic checks passed':'Attention required','Runtime');
  const check=(ok,label)=>{
   const badge=ok?'[OK]':'[!]';
   const mark=color?(ok?'\x1b[32m':'\x1b[33m')+badge+'\x1b[0m':badge;
@@ -65,4 +69,4 @@ function formatDoctor(report,{color=false}={}){
  return lines.join('\n');
 }
 
-module.exports={formatPreflight,formatDoctor};
+module.exports={formatPreflight,formatDoctor,formatHeading,singleLine};

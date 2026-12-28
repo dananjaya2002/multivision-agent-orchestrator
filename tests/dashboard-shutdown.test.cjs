@@ -118,6 +118,8 @@ test('bare CLI uses the Herdr choice through the real launcher without stopping 
  const cli=require.resolve('../src/cli.cjs'),preload=path.join(tmp,'preload.cjs');
  fs.writeFileSync(preload,[
   "const tty=process.env.MV_TTY==='1';",
+  // This fixture tests shutdown after setup, not first-time initialization.
+  "require("+JSON.stringify(require.resolve('../src/common.cjs'))+").config=()=>({projects:[],useModelOverrides:true});",
   "Object.defineProperty(process.stdin,'isTTY',{value:tty}); Object.defineProperty(process.stdout,'isTTY',{value:tty}); process.stdin.setRawMode=()=>{};",
   "require("+JSON.stringify(require.resolve('../src/setup/dashboard-owner.cjs'))+").prepareOwnerDashboard=async()=>({ownerMode:'unbound'});",
   "require("+JSON.stringify(require.resolve('../src/setup/herdr-lifecycle.cjs'))+").createHerdrLifecycle=()=>({available:true,start:async()=>({action:'started'}),stopOwnedIdle:async()=>{console.log('FIXTURE STOP REQUEST');return {action:'stopped'};},close:()=>{}});",

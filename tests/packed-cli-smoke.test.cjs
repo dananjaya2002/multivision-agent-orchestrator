@@ -62,6 +62,8 @@ test('offline npm archive installs into an isolated prefix and reports its packa
   assert.equal(launch('--version').trim(), 'MultiVision ' + manifest.version);
   assert.equal(JSON.parse(launch('--version', '--json')).version, manifest.version);
   assert.deepEqual(fs.readdirSync(home), [], 'version checks must not create profile data');
+  assert.throws(()=>launch(), /First-time setup requires a regular interactive Windows terminal/);
+  assert.deepEqual(fs.readdirSync(home), [], 'noninteractive first launch must not create profile data or start services');
   if (releaseArchive) {
     const packageRoot = path.join(globalRoot, manifest.name);
     const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));

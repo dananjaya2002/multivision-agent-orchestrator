@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomUUID}=require('node:crypto');
 const {createInterface}=require('node:readline');
 const {runCommand}=require('../process-command.cjs');
+const {singleLine}=require('./preflight-output.cjs');
 const receipt='.multivision-herdr-files';
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const regular=p=>fs.lstatSync(p,{throwIfNoEntry:false})?.isFile()===true;
@@ -56,6 +57,36 @@ async function herdrIdle(){
  // Count every Herdr executable, including clients and separate profiles.
  const value=await runWindows("$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name = 'herdr.exe'\").Count");
  if(value!=='0')throw new Error('Herdr is running or could not be checked. Close Herdr before removing its package.');
+}
+async function herdrProcessCount(){
+ const value=await runWindows(`$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter "Name = 'herdr.exe'").Count`);
+ if(!/^\d+$/.test(value))throw new Error('Herdr process inventory is unavailable.');
+ return Number(value);
+}
+// Independent process and endpoint verification, not the installation receipt,
+// authorizes a graceful stop. The native reviewer proves each idle shell
+// and revalidates its ownership; an attached client or active work blocks it.
+async function reviewIdleHerdrServer(review,env=process.env,{
+ count=herdrProcessCount,inspect=herdrPlan,readState=()=>require('../common.cjs').readState(),
+ createFinder=options=>require('../../dashboard/herdr-sessions.cjs').createSessionFinder(options)
+}={}){
+ if(await count()!==1)throw new Error('Herdr processes are ambiguous. Stop them manually after review.');
+ const current=inspect(env.LOCALAPPDATA);
+ if(!current||current.root!==review.root||current.revision!==review.revision)throw new Error('Herdr installation changed after review.');
+ const finder=createFinder({env:{...env,HSO_HERDR_BIN:path.join(review.root,'herdr.exe')}});
+ const proof=await finder.review('default',readState());
+ if(!proof.default||!Number.isSafeInteger(proof.workspaceCount)||proof.workspaceCount<0||!Array.isArray(proof.idlePanes)||
+    proof.idlePanes.some(p=>!Array.isArray(p)||typeof p[0]!=='string')||new Set(proof.idlePanes.map(p=>p[0])).size!==proof.workspaceCount)
+  throw new Error('Herdr workspace review could not be verified. It was kept.');
+ return {finder,proof};
+}
+async function stopIdleHerdrServer(review,stop,env=process.env,{count=herdrProcessCount,inspect=herdrPlan,readState=()=>require('../common.cjs').readState(),idle=herdrIdle}={}){
+ if(await count()!==1)throw new Error('Herdr process inventory changed after review.');
+ const current=inspect(env.LOCALAPPDATA);
+ if(!current||current.root!==review.root||current.revision!==review.revision)throw new Error('Herdr installation changed after review.');
+ const result=await stop.finder.apply(stop.proof,readState());
+ if(result.state!=='stopped')throw new Error('Herdr stop was not verified.');
+ await idle();
 }
 // Removing the package is stricter than just changing its integration settings.
 // A retained dashboard or worker must not lose the files it is still using.
@@ -138,8 +169,9 @@ function askOwner(prompt,input,output){
 const affirmative=answer=>/^y(es)?$/i.test(answer||'');
 async function guidedRemove(args,{
  platform=process.platform, input=process.stdin,output=process.stdout,env=process.env,write=console.log,
- root, prefix, npm, ask=prompt=>askOwner(prompt,input,output), lock, idle, setup, verifyCodex,
- plan=()=>herdrPlan(env.LOCALAPPDATA), reviewHerdrIdle=herdrIdle, removeManaged=review=>removeHerdr(review,env.LOCALAPPDATA),
+ root, prefix, npm, ask=prompt=>askOwner(prompt,input,output), lock, idle, previewCodex, applyCodex, verifyCodex,
+ plan=()=>herdrPlan(env.LOCALAPPDATA), reviewHerdrIdle=herdrIdle, reviewHerdrStop=review=>reviewIdleHerdrServer(review,env),
+ stopHerdr=(review,stop)=>stopIdleHerdrServer(review,stop,env), removeManaged=review=>removeHerdr(review,env.LOCALAPPDATA),
  run=runCommand
 }={}){
  if(args.length)throw new Error('Usage: multivision remove');
@@ -159,33 +191,45 @@ async function guidedRemove(args,{
  if(!regular(npm)||!exact(npm))throw new Error('Bundled npm could not be verified.');
  idle ||= ()=>ensurePackageIdle(root);
  lock ||= c.withStateLock;
- setup ||= lifecycle.run;
+ previewCodex ||= lifecycle.previewCodexDisconnectionForPackageRemoval;
+ applyCodex ||= lifecycle.applyCodexDisconnection;
  verifyCodex ||= lifecycle.verifyCodexReadyForPackageRemoval;
  async function codexReady(){
   try { return await verifyCodex(); }
   catch(error) { throw new Error('MultiVision was not uninstalled because its Codex integration could not be verified: '+error.message); }
  }
  await idle();
- const codex=await ask("Remove MultiVision's Codex MCP and session hooks? [y/N] ");
+ const reviewed=await previewCodex();
+ if(!reviewed||typeof reviewed.revision!=='string')throw new Error('Codex integration could not be verified.');
+ const codexConnected=!reviewed.summary.files.every(file=>file.state==='absent');
+ write('MultiVision remove\n\n  Project data and independent integrations will be kept.\n');
+ const codex=codexConnected?await ask('Disconnect Codex (MCP and hooks)? [y/N] '):'';
  if(codex===null)return {cancelled:true};
- if(!affirmative(codex)&&!await codexReady()){
-  write('MultiVision was not uninstalled: keeping its Codex hooks or MCP requires keeping this installation. Choose to disconnect Codex to uninstall.');
+ if(codexConnected&&!affirmative(codex)&&!await codexReady()){
+  write('Codex is still connected. Disconnect it to uninstall MultiVision without leaving broken hooks.');
   return {cancelled:true};
  }
- let herdr;
+ let herdr,stop;
  try{
   herdr=plan();
-  if(herdr)await reviewHerdrIdle();
-  else write('Herdr is not a verified MultiVision-owned package; it will be kept.');
- }catch(error){herdr=null;write('Herdr will be kept: '+error.message);}
- const answer=herdr?await ask('Remove the Herdr package installed by MultiVision? Herdr data is kept. [y/N] '):'';
+  if(herdr){
+   try{await reviewHerdrIdle();}
+   catch{stop=await reviewHerdrStop(herdr);}
+  }
+ }catch(error){herdr=null;stop=null;write('  [!] Herdr kept: '+singleLine(error.message));}
+ if(stop?.proof?.workspaceCount>0){
+  const shells=stop.proof.idlePanes.filter(p=>p[5]!==null).length;
+  write('  [!] Stopping Herdr will close '+shells+' idle '+(shells===1?'terminal':'terminals')+'. Unsaved terminal history may be lost.');
+ }
+ const answer=herdr?await ask(stop?'Stop and remove Herdr? [y/N] ':'Remove Herdr installed by MultiVision? [y/N] '):'';
  if(answer===null)return {cancelled:true};
- if(!affirmative(await ask('Uninstall the verified MultiVision npm package? [y/N] ')))return {cancelled:true};
+ if(!affirmative(await ask('Remove MultiVision? [y/N] ')))return {cancelled:true};
+ write('\nRemoving');
  await idle();
  if(affirmative(codex)){
-  const result=await setup('setup',['disconnect','--apply']);
+  const result=await applyCodex(reviewed.revision,()=>{});
   if(result.cancelled)return {cancelled:true};
-  write(result.changed?'MultiVision Codex integration removed. Backup: '+result.backup:'No MultiVision Codex integration needed removal.');
+  if(result.changed)write('  [OK] Codex disconnected');
  }
  let herdrRemoved=false;
  const work=fs.mkdtempSync(path.join(os.tmpdir(),'multivision-remove-'));
@@ -198,8 +242,8 @@ async function guidedRemove(args,{
    };
    await requireDisconnected();
    if(herdr&&affirmative(answer)){
-    try{await removeManaged(herdr);herdrRemoved=true;write('Removed the MultiVision-installed Herdr package. Herdr data and independently managed native integrations were kept.');}
-    catch(error){write('Herdr removal did not complete: '+error.message);throw new Error('MultiVision npm package was not removed. Review the Herdr status before retrying. Decline Herdr removal if you only want to remove MultiVision.');}
+    try{if(stop)await stopHerdr(herdr,stop);await removeManaged(herdr);herdrRemoved=true;write('  [OK] Herdr removed');}
+    catch(error){write('Herdr removal did not complete: '+singleLine(error.message));throw new Error('MultiVision npm package was not removed. Review the Herdr status before retrying. Decline Herdr removal if you only want to remove MultiVision.');}
    }
    if(herdrRemoved)await requireDisconnected();
    await idle();
@@ -214,4 +258,4 @@ async function guidedRemove(args,{
   if(exact(work)&&path.dirname(work)===fs.realpathSync.native(os.tmpdir()))fs.rmSync(work,{recursive:true,force:true});
  }
 }
-module.exports={guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle};
+module.exports={guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle,reviewIdleHerdrServer,stopIdleHerdrServer};

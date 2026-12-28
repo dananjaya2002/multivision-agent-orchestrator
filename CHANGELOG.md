@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.10 (unreleased)
+
+- Run the existing guided setup automatically on a fresh interactive first launch; start the dashboard only once setup succeeds. Existing initialized installations open directly.
+
+- Simplify guided removal with concise prompts, no disconnected-Codex confirmation, clear completion status, and reviewed y/N consent, preserving independent OpenCode integrations and allowing a verified idle Herdr server to stop gracefully after review of its live shells and saved layouts before optional owned package removal.
+- Polish interactive setup with concise installation steps, skip already-current Codex connections, and show clear completion guidance.
+- Rename the resource settings to Workspaces & sessions, simplify the resource tree and action labels, and preserve keyboard focus across inventory refreshes.
+- Offer individual review of historical workspaces when saved pane identities have drifted but current ownership and idle foreground processes can still be verified. Active or ambiguous workspaces remain protected.
+
 ## 1.0.9
 
 - Reduce redundant CI work with a documentation-only package gate, cancellation of superseded runs, and serial browser acceptance. Code changes and manual runs retain full Windows and Ubuntu coverage.

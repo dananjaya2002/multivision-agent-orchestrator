@@ -214,7 +214,22 @@ dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px
 #configuration #resource-panel [hidden] { display:none; }
 #configuration #resource-panel #resource-tree { margin:10px 0; }
 #configuration #resource-panel .resource-session { border-block-start:1px solid var(--line); }
-#configuration #resource-panel .resource-session > summary { padding:14px 4px; }
+.resource-guide { font-size:.88rem; margin:0 0 12px; }
+#configuration #resource-tree :is(.resource-session,.resource-workspace,.resource-agent) > summary {
+  padding:10px 6px; min-height:44px; border-radius:6px;
+}
+#configuration #resource-tree .resource-session[open] > summary { background:var(--accent-soft); }
+.resource-kind { color:var(--muted); font-size:.78rem; text-transform:capitalize; font-weight:500; }
+.resource-flag { color:var(--alert-ink); font-weight:600; }
+.resource-agent .resource-copy strong { font-size:.9rem; font-weight:600; }
+#configuration #resource-panel .resource-actions > .muted { flex:1 1 14rem; }
+#configuration #resource-panel .resource-actions button svg { display:none; }
+#configuration #resource-panel .resource-stops summary { min-height:44px; padding:11px 8px; color:var(--accent); }
+#configuration #resource-panel .resource-stops[open] { flex-basis:100%; text-align:right; }
+#configuration #resource-panel .resource-stops button { margin:2px; }
+#configuration #resource-panel :is(#resource-unresolved,details[id$="-outcomes"]) > summary {
+  color:var(--alert-ink); font-weight:600; padding:10px 0;
+}
 #configuration #resource-panel :is(.resource-workspace,.resource-agent) { margin:0 0 4px 12px; padding-left:16px; border-left:2px solid var(--line); }
 #configuration #resource-panel summary { cursor:pointer; overflow-wrap:anywhere; }
 #configuration #resource-panel summary::marker { color:var(--muted); font-size:.8em; }
@@ -224,10 +239,10 @@ dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px
 .resource-copy strong { color:var(--ink); min-width:0; }
 .resource-caption { margin-inline-start:auto; font-weight:400; font-size:.88rem; color:var(--muted); }
 .resource-origin { text-transform:capitalize; color:var(--accent); font-size:.78rem; font-weight:600; }
-#configuration #resource-panel .resource-actions { display:flex; gap:6px 10px; align-items:center; flex-wrap:wrap; margin:0 0 10px 22px; font-size:.9rem; overflow-wrap:anywhere; }
-#configuration #resource-panel .resource-actions button { padding:6px 10px; min-height:36px; width:auto; }
+#configuration #resource-panel .resource-actions { display:flex; gap:4px 8px; align-items:center; justify-content:flex-end; flex-wrap:wrap; margin:4px 4px 8px 22px; font-size:.9rem; overflow-wrap:anywhere; }
+#configuration #resource-panel .resource-actions button { padding:6px 10px; min-height:44px; width:auto; }
 #configuration #resource-panel .resource-actions :is(span,code) { min-width:0; overflow-wrap:anywhere; }
-#configuration #resource-panel .resource-identity summary { min-height:36px; padding-block:7px; font-size:.88rem; }
+#configuration #resource-panel .resource-identity summary { min-height:44px; padding-block:11px; font-size:.88rem; }
 #configuration #resource-panel .resource-identity[open] { flex-basis:100%; }
 #configuration #resource-panel #resource-teams { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
 #configuration #resource-panel #resource-teams h3 { margin:0; }
@@ -236,7 +251,6 @@ dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px
   #configuration #resource-panel .resource-caption { margin-inline-start:0; flex-basis:100%; }
   #configuration #resource-panel :is(.resource-workspace,.resource-agent) { margin-left:4px; padding-left:8px; }
   #configuration #resource-panel .resource-actions { margin-left:4px; }
-  #configuration #resource-panel .resource-actions button { min-height:44px; }
   #configuration #resource-panel .workspace-tools { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
 #workspace-outcomes li, #review-targets li { overflow-wrap:anywhere; margin-block:8px; }

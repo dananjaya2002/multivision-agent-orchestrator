@@ -98,3 +98,37 @@ test('relocated historical workspace requires individual review and exact new te
  assert.equal((await layout.closeBulk(owner,single.eligible,()=>{}))[0].state,'closed');assert.equal(closed,true);
  assert.deepEqual(f.session.tasks,oldH);assert.deepEqual(f.ownerLayout.panes,oldLayout);
 });
+
+test('anchored historical pane drift requires individual idle review and revalidation', {skip:process.platform!=='win32'},async t=>{
+ const f=fixture(t),old=structuredClone(f.ownerLayout.panes),oldTask=structuredClone(f.task),ids=[paneId,id+':p2',id+':p3'];
+ let anchor='old',busy=false,stamp='33:1790000000000|34:1790000000001|35:1790000000002',closed=false;
+ t.mock.method(c,'runCommand',async()=>busy?'busy':stamp);
+ const pane=p=>({pane_id:p,workspace_id:id,terminal_id:p===paneId?anchor:'new-'+p,cwd:f.root,agent_status:'unknown'});
+ t.mock.method(c,'herdr',async args=>{
+  if(args[0]==='workspace'){if(args[1]==='close'){closed=true;return {result:{}};}return {result:{workspaces:closed?[]:[{workspace_id:id,pane_count:ids.length}]}};}
+  if(args[0]==='agent')return {result:{agents:f.agents}};
+  if(args[1]==='list')return {result:{panes:ids.map(pane)}};
+  if(args[1]==='get')return {result:{pane:pane(args[2])}};
+  const pid=33+ids.indexOf(args[3]);return {result:{process_info:{pane_id:args[3],shell_pid:pid,foreground_process_group_id:pid,foreground_processes:[{pid,name:busy?'codex.exe':'pwsh.exe'}]}}};
+ });
+ let bulk=await layout.previewBulkClose(owner,[id,'unknown']);assert.equal(bulk.eligible.length,0);
+ let single=await layout.previewBulkClose(owner,[id]);assert.equal(single.eligible.length,1);
+ busy=true;assert.equal((await layout.closeBulk(owner,single.eligible,()=>{}))[0].state,'retained');assert.equal(closed,false);busy=false;
+ anchor='replaced';assert.equal((await layout.closeBulk(owner,single.eligible,()=>{}))[0].state,'retained');assert.equal(closed,false);anchor='old';
+ stamp='33:1790000000000|34:1790000000001|35:1790000000003';assert.equal((await layout.closeBulk(owner,single.eligible,()=>{}))[0].state,'retained');assert.equal(closed,false);stamp='33:1790000000000|34:1790000000001|35:1790000000002';
+ f.agents=[{workspace_id:id,pane_id:ids[2]}];assert.equal((await layout.closeBulk(owner,single.eligible,()=>{}))[0].state,'retained');f.agents=[];
+ assert.equal((await layout.closeBulk(owner,single.eligible,()=>{}))[0].state,'closed');assert.equal(closed,true);
+ assert.deepEqual(f.ownerLayout.panes,old);assert.deepEqual(f.task,oldTask);
+});
+
+test('regenerated terminal pins require individual review with owned current shell stamps', {skip:process.platform!=='win32'},async t=>{
+ const f=fixture(t);f.ownerLayout.retiredAt='ended';
+ let stamp='33:1790000000000',busy=false;
+ t.mock.method(c,'runCommand',async(_exe,_args,opts)=>{assert.equal(opts.env.MV_REVIEW_IDLE_SHELLS,'33');return busy?'busy':stamp;});
+ const bulk=await layout.previewBulkClose(owner,[id,'unknown']);assert.equal(bulk.eligible.length,0);
+ const individual=await layout.previewBulkClose(owner,[id]);assert.equal(individual.eligible.length,1);assert.equal(individual.eligible[0].allowRelocated,true);
+ busy=true;assert.equal((await layout.closeBulk(owner,individual.eligible,()=>{}))[0].state,'retained');assert.equal(f.closeCalls,0);busy=false;
+ stamp='33:1790000000001';assert.equal((await layout.closeBulk(owner,individual.eligible,()=>{}))[0].state,'retained');assert.equal(f.closeCalls,0);stamp='33:1790000000000';
+ f.terminal='changed-again';assert.equal((await layout.closeBulk(owner,individual.eligible,()=>{}))[0].state,'retained');assert.equal(f.closeCalls,0);f.terminal='restored';
+ assert.equal((await layout.closeBulk(owner,individual.eligible,()=>{}))[0].state,'closed');assert.equal(f.closeCalls,1);assert.equal(f.original.terminalId,'old');
+});

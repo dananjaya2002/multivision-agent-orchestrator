@@ -151,10 +151,22 @@ test('historical workspace with missing terminal pin stays unverified but can re
  const project=()=>projectResourceInventory(state,owner,{sessions:[row],invalid:0},{now}).sessions[0].workspaces[0];
  assert.equal(project().origin,'unverified');assert.equal(project().savedReviewAvailable,true);
  row.workspaces[0].paneIdentity[0].terminal='wrong';
- assert.equal(project().savedReviewAvailable,undefined);
+ assert.equal(project().origin,'unverified');assert.equal(project().savedReviewAvailable,true);
+ delete session.ownedLayouts.w1.retiredAt;assert.equal(project().savedReviewAvailable,undefined);session.ownedLayouts.w1.retiredAt='ended';
  row.workspaces[0].paneIdentity[0].terminal='managed-terminal';
  row.agents=[{pane:'w1:p2',workspaceId:'w1',runtime:'codex',status:'idle',terminal:'unpinned-terminal'}];
  assert.equal(project().savedReviewAvailable,undefined);
  row.agents=[];session.status='active';
  assert.equal(project().savedReviewAvailable,undefined);
+});
+test('partial inventory offers only individual review for anchored historical pane drift',()=>{
+ const {state,session}=makeState();
+ session.status='closed';session.endRequestedAt='ended';session.ceo.phase='exited';session.ownedLayouts.w1.retiredAt='ended';
+ const row={name:'default',default:true,running:true,managedDefault:true,workspaceInspection:'verified',agentInspection:'verified',inspection:'verified',agents:[],
+  workspaces:[{id:'w1',label:'Historical',paneCount:3,paneIdentity:[{pane:'w1:p1',terminal:'managed-terminal'},{pane:'w1:p2',terminal:'new-2'},{pane:'w1:p3',terminal:'new-3'}]}]};
+ const project=()=>projectResourceInventory(state,owner,{sessions:[row],invalid:0},{now});
+ let data=project();assert.equal(data.partial,true);assert.equal(data.sessions[0].workspaces[0].origin,'unverified');assert.equal(data.sessions[0].workspaces[0].savedReviewAvailable,true);
+ row.workspaces[0].paneIdentity[0].terminal='different';assert.equal(project().sessions[0].workspaces[0].savedReviewAvailable,undefined);
+ row.workspaces[0].paneIdentity[0].terminal='managed-terminal';row.agents=[{pane:'w1:p2',workspaceId:'w1',runtime:'codex',status:'idle',terminal:'new-2'}];
+ assert.equal(project().sessions[0].workspaces[0].savedReviewAvailable,undefined);
 });

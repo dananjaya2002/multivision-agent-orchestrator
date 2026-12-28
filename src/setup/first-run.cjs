@@ -14,4 +14,27 @@ function configOrUninitialized(c){
  }
 }
 
-module.exports={configOrUninitialized,nextStep};
+// The same guided setup is used by explicit init and the first launch.
+async function runGuidedInit(args,{openingDashboard=false,c=require('../common.cjs'),
+ guidedSetup=require('./guided-wizard.cjs').guidedSetup,
+ prepareConfig=()=>require('./setup-lifecycle.cjs').prepareProjectlessDashboardConfig(),
+ write=console.log}={}){
+ // Help and read-only checks must not read or initialize configuration.
+ const firstRun=args.length===0&&configOrUninitialized(c)===null;
+ const result=await guidedSetup(args,{openingDashboard});
+ if(!result?.completed)return false;
+ if(firstRun&&!await prepareConfig())
+  throw new Error('Setup configuration could not be verified. Run multivision init again.');
+ write(openingDashboard?'Setup complete. Opening the dashboard.':'[Ready] Run multivision to open the dashboard.');
+ return true;
+}
+
+async function prepareFirstLaunch({c=require('../common.cjs'),
+ isOwnerTerminal=require('./dashboard-owner.cjs').isOwnerTerminal,
+ runInit=options=>runGuidedInit([],{...options,c})}={}){
+ if(configOrUninitialized(c)!==null)return true;
+ if(!isOwnerTerminal())throw new Error('First-time setup requires a regular interactive Windows terminal outside Herdr. Run multivision init.');
+ return runInit({openingDashboard:true});
+}
+
+module.exports={configOrUninitialized,nextStep,runGuidedInit,prepareFirstLaunch};

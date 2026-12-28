@@ -160,13 +160,33 @@ async function currentIdleTopology(record,{allowRelocated=false}={}){
  if(!matches.length)return {kind:'absent'};
  if(layout.closeRequestedAt)throw new Error('A previous close is unverified; inspect the workspace manually.');
  const panes=(await c.herdr(['pane','list','--workspace',layout.workspaceId],{timeoutMs:5000})).result?.panes;
- if(!Array.isArray(panes)||panes.length!==ids.size||new Set(panes.map(p=>p.pane_id)).size!==ids.size||panes.some(p=>p.workspace_id!==layout.workspaceId||!ids.has(p.pane_id)))throw new Error('Current workspace contains extra, missing, or moved panes');
+ if(!Array.isArray(panes)||!panes.length||panes.length>32||new Set(panes.map(p=>p.pane_id)).size!==panes.length||panes.some(p=>p.workspace_id!==layout.workspaceId||typeof p.pane_id!=='string'||!p.pane_id.startsWith(layout.workspaceId+':')))throw new Error('Current workspace panes are unverified');
+ const changed=panes.length!==ids.size||panes.some(p=>!ids.has(p.pane_id));
+ if(changed&&(!Number.isInteger(matches[0].pane_count)||matches[0].pane_count!==panes.length))throw new Error('Current workspace pane count is unverified.');
+ let anchored=false;
+ if(changed&&allowRelocated&&record.historical){
+  for(const r of layout.panes.filter(r=>r.terminalId&&panes.some(p=>p.pane_id===r.paneId))){
+   const observed=(await c.herdr(['pane','get',r.paneId],{timeoutMs:3000})).result?.pane;
+   if(observed?.pane_id===r.paneId&&observed.workspace_id===layout.workspaceId&&observed.terminal_id===r.terminalId)anchored=true;
+  }
+ }
+ if(changed&&(!allowRelocated||!record.historical||!anchored))throw new Error('Current workspace contains extra, missing, or moved panes');
+ const currentIds=new Set(panes.map(p=>p.pane_id));
+ if(agents.some(a=>currentIds.has(a.pane_id)))throw new Error('Workspace still contains an agent');
+ const records=changed?panes.map(p=>({paneId:p.pane_id})):layout.panes;
  const normalize=v=>typeof v==='string'&&v?path.resolve(v).toLowerCase():null;
  const allowed=new Set([layout.cwd,session.ceo?.cwd,...Object.values(session.workers||{}).map(r=>r.cwd),...session.tasks.flatMap(t=>[t.approvedAt&&t.worktreePath,t.checkoutIdentity?.path])].map(normalize).filter(Boolean));
- const evidence=[],currentDirectories=[];let relocated=false,matchedProject=false;
- for(const rec of layout.panes){
+ const evidence=[],currentDirectories=[];let relocated=changed,matchedProject=false;
+ for(const rec of records){
   const pane=(await c.herdr(['pane','get',rec.paneId],{timeoutMs:3000})).result?.pane;
   if(pane?.pane_id!==rec.paneId||pane.workspace_id!==layout.workspaceId||pane.agent||typeof pane.terminal_id!=='string'||!pane.terminal_id||typeof pane.cwd!=='string'||!path.isAbsolute(pane.cwd) )throw new Error('Current terminal identity or project directory is unverified; inspect its pane manually.');
+  // A retired workspace with the same pane IDs but regenerated terminal
+  // pins requires a new individual review and current-process ownership proof.
+  // Do not turn changed pins into a bulk-close authorization.
+  if(!changed&&layout.retiredAt&&rec.terminalId&&pane.terminal_id!==rec.terminalId){
+   if(!allowRelocated)throw Error('Terminal changed. Review this workspace individually.');
+   relocated=true;
+  }
   const known=allowed.has(normalize(pane.cwd));
   if(!known&&!allowRelocated)throw Error('Directory changed. Review this workspace individually or inspect its pane.');
   if(known)matchedProject=true;else relocated=true;
@@ -186,7 +206,7 @@ async function currentIdleTopology(record,{allowRelocated=false}={}){
  // Re-read the complete pane/agent roster after observing process state.
  const finalPanes=(await c.herdr(['pane','list','--workspace',layout.workspaceId],{timeoutMs:5000})).result?.panes;
  const finalAgents=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
- if(!Array.isArray(finalPanes)||finalPanes.length!==ids.size||new Set(finalPanes.map(p=>p.pane_id)).size!==ids.size||finalPanes.some(p=>p.workspace_id!==layout.workspaceId||!ids.has(p.pane_id)||!evidence.some(e=>e[0]===p.pane_id&&e[1]===p.terminal_id))||!Array.isArray(finalAgents)||finalAgents.some(a=>a.workspace_id===layout.workspaceId||ids.has(a.pane_id)))throw new Error('Workspace changed during review.');
+ if(!Array.isArray(finalPanes)||finalPanes.length!==currentIds.size||new Set(finalPanes.map(p=>p.pane_id)).size!==currentIds.size||finalPanes.some(p=>p.workspace_id!==layout.workspaceId||!currentIds.has(p.pane_id)||!evidence.some(e=>e[0]===p.pane_id&&e[1]===p.terminal_id))||!Array.isArray(finalAgents)||finalAgents.some(a=>a.workspace_id===layout.workspaceId||ids.has(a.pane_id)||currentIds.has(a.pane_id)))throw new Error('Workspace changed during review.');
  const sorted=evidence.sort((a,b)=>a[0].localeCompare(b[0]));
  if(relocated){
   if(!matchedProject||sorted.some(p=>typeof p[2]!=='number')||new Set(sorted.map(p=>p[1])).size!==sorted.length)throw Error('Current workspace cannot be tied to the recorded project; inspect it manually.');
@@ -212,7 +232,7 @@ async function previewOwnerClose(owner,id,options={}){
  const record=ownerWorkspace(c.readState(),owner,id);
  if(!record||record.public.reason)throw new Error(record?.public.reason||'Workspace is not available for owner cleanup.');
  const observed=await inspectForReview(record,options);
- return {workspace:{...record.public,...(observed?.kind==='absent'?{action:'archive already closed'}:observed?.kind==='relocated-idle'?{action:'Close current idle workspace (directory changed): '+observed.directories.join(' | ')}:observed?.evidence?.some(p=>p[2]==='restore-placeholder')?{action:'close restored placeholder'}:{})},proof:reviewProof(record,observed),...(observed?.kind==='relocated-idle'?{allowRelocated:true}:{})};
+ return {workspace:{...record.public,...(observed?.kind==='absent'?{action:'archive already closed'}:observed?.kind==='relocated-idle'?{action:'Close current idle workspace (directory changed or panes changed): '+observed.directories.join(' | ')}:observed?.evidence?.some(p=>p[2]==='restore-placeholder')?{action:'close restored placeholder'}:{})},proof:reviewProof(record,observed),...(observed?.kind==='relocated-idle'?{allowRelocated:true}:{})};
 }
 async function closeOwnerWorkspace(owner,id,proof,authorize,options={}){
  return c.withState(async state=>{
