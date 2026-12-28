@@ -1,63 +1,92 @@
-# MultiVision
+<div align="center">
+  <img src="dashboard/favicon.svg" width="64" alt="MultiVision icon">
+  <h1>MultiVision</h1>
+  <p>Coordinate local coding-agent teams and follow their work in one dashboard.</p>
+  <a href="https://multivision.sdkonline.dev/">Website</a> · <a href="https://www.npmjs.com/package/multivision-agent-orchestrator">npm</a> · <a href="https://multivision.sdkonline.dev/docs">Documentation</a> · <a href="CONTRIBUTING.md">Contributing</a>
+</div>
 
-<img src="dashboard/favicon.svg" width="48" height="48" alt="MultiVision dashboard icon">
-
-Give a coding task to Codex, follow the specialists working on it, and review their reports in one local dashboard. MultiVision uses Herdr to manage agent sessions and checks workspace ownership before it lets you close them.
-
-**Windows-first · [npm 1.0.9](https://www.npmjs.com/package/multivision-agent-orchestrator/v/1.0.9) · [Changelog](CHANGELOG.md)**
-
-[Read the setup guide](https://multivision.sdkonline.dev/)
+<p align="center">
+  <a href="https://www.npmjs.com/package/multivision-agent-orchestrator"><img alt="npm version" src="https://img.shields.io/npm/v/multivision-agent-orchestrator"></a>
+  <a href="https://github.com/dananjaya2002/multivision-agent-orchestrator/actions/workflows/source-import-smoke.yml"><img alt="Windows and Ubuntu CI" src="https://github.com/dananjaya2002/multivision-agent-orchestrator/actions/workflows/source-import-smoke.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+  <a href="https://github.com/dananjaya2002/multivision-agent-orchestrator/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/dananjaya2002/multivision-agent-orchestrator"></a>
+</p>
 
 ![MultiVision team dashboard](https://multivision.sdkonline.dev/media/team.webp)
 
-## Start in PowerShell
+MultiVision is a Windows-first owner dashboard and CLI for local coding-agent work. A Codex coordinator delegates to specialists, tracks their progress and collects reports through [Herdr](https://github.com/herdrdev/herdr), the independently developed agent runtime.
 
-Use Node.js 20 or later (24 recommended) and a separately installed Codex CLI. Finish active work before replacing an installation. Use an owner terminal outside Herdr.
+- **Coordinate a team.** Use Codex as the general coordinator and add eligible Codex or OpenCode specialists.
+- **Follow the work.** Review tasks, reports, agents and workspace state from the local dashboard.
+- **Keep control.** Review project access and lifecycle actions. Native sandbox and approval rules remain in force.
+- **Check compatibility.** Run reviewed synthetic Read, Edit, fixed QA and Delegate tests in a disposable team. An OpenCode Delegate pass covers that strict test only and does not establish general coordinator support.
 
-```powershell
-npm.cmd install -g multivision-agent-orchestrator@1.0.9
-multivision.cmd --version
-multivision.cmd init
-```
+## Install
 
-Expect `MultiVision 1.0.9`. The wizard can offer to install Herdr if missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone leaves Codex unchanged. You can finish setup without registering a project.
+Use Node.js 20 or later (24 recommended), npm and a separately installed Codex CLI. Finish active work before replacing an installation. Run setup in an owner terminal outside Herdr.
 
-```powershell
-multivision.cmd doctor --text
-multivision.cmd preflight --text
-multivision.cmd
-```
+~~~powershell
+npm install -g multivision-agent-orchestrator@1.0.9
+multivision --version
+multivision init
+~~~
 
-The first two commands share read-only readiness checks. Preflight checks the roster without starting agents. Resolve any blockers before assigning work. The last command opens the owner dashboard. Keep the local dashboard URL private.
+The version command should print <code>MultiVision 1.0.9</code>. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
 
-## Try a small task
+If PowerShell blocks npm's script shims under your existing execution policy, use <code>npm.cmd</code> and <code>multivision.cmd</code> for these commands.
 
-1. In **Settings → Connections**, check the tools you intend to use. Use Codex as the general coordinator. You can add OpenCode specialists if you have OpenCode installed.
-2. Open a fresh connected Codex chat in a disposable folder with a README. Try “Use MultiVision to have a specialist read the README and report the first setup step. Leave all files unchanged.”
-3. Check the requested directory before approving it. Follow the assignment in **Tasks**, then compare the returned report with the file. Native sandbox and approval rules still apply.
+## Quick start
 
-For a named project, run `multivision.cmd project init demo "C:\Work\Demo"` with your own project key and path. **Settings → Get started** also supports registering an empty folder under your home directory.
+~~~powershell
+multivision doctor --text
+multivision preflight --text
+multivision
+~~~
 
-### What does a compatibility pass mean?
+Doctor and preflight provide read-only readiness checks. Preflight checks the roster without starting agents. Resolve reported blockers before assigning work. The last command opens the owner dashboard. Keep its local URL private.
 
-**Connections → Role Compatibility** runs Read, Edit, a fixed QA check and Delegate in a disposable team. Inspect each stage separately. An OpenCode Delegate pass covers only that strict synthetic test. General coordination still requires Codex. A QA pass grants no additional shell permissions, and testing leaves live teams unchanged.
+In **Settings → Connections**, check the tools you intend to use. Open a fresh connected Codex chat in a disposable folder and try:
 
-## Finish a session
+> Use MultiVision to have a specialist read the README and report the first setup step. Leave all files unchanged.
 
-In **Teams & folders**, refresh workspaces and review idle targets before closing them. Leave active or uncertain sessions alone. Archiving settled tasks keeps their reports.
+Review the requested directory before approving it. Follow the assignment in **Tasks** and compare its report with the file. For a named project, use <code>multivision project init demo "C:\Work\Demo"</code> with your own key and path.
 
-Press Ctrl+C in the bare launcher. Enter keeps Herdr running. Choosing N requests a stop only for the server this launch started, subject to idle and empty-workspace checks. The dashboard can retire overdue idle specialists while running. The npm package omits legacy Windows wrappers and scheduled cleanup.
+## Finish or remove
 
-## Update or remove
+Review idle targets in **Teams &amp; folders** before closing them. On Ctrl+C, the launcher defaults to keeping Herdr running. Choosing <code>N</code> requests a stop only for the server that launch started, subject to idle and empty-workspace checks.
 
-Finish active work before updating. Ordinary npm updates skip MultiVision’s active-work check. For a verified local archive, use `multivision.cmd update <local-package.tgz> --sha256 <release-checksum>`.
+Finish active work and close dashboards, parent sessions and agents before removal:
 
-Close dashboards, parent sessions and agents, then run `multivision.cmd remove` in an interactive Windows terminal. The wizard offers separate choices for owned Codex entries and eligible Herdr installations. Both default to keeping them. Keeping Codex references to this installation cancels removal. Only a verified MultiVision-installed Herdr package with no running Herdr processes is eligible. Independent installations, projects and history stay in place.
+~~~powershell
+multivision remove
+~~~
 
-Direct npm uninstall bypasses integration cleanup. To review the connection separately, use `multivision.cmd setup connect` or **Settings → Connections**. To remove owned Codex entries separately, run `multivision.cmd setup disconnect --apply`.
+The wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. Independent installations, projects and history remain in place. Direct npm uninstall bypasses integration cleanup.
 
-## Learn more
+Ordinary npm updates skip MultiVision's active-work check. For a verified local archive, use <code>multivision update &lt;local-package.tgz&gt; --sha256 &lt;release-checksum&gt;</code>. The npm package omits legacy Windows wrappers and scheduled cleanup.
 
-- [Architecture and recovery](docs/architecture.md) · [Agent guide](docs/AGENT-GUIDE.md) · [Evidence verification](docs/EVIDENCE-VERIFICATION.md)
-- [Contributing](CONTRIBUTING.md) · [Report a security issue privately](SECURITY.md) · [Release checklist](docs/release-checklist.md)
-- [Apache-2.0 for original MultiVision code](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
+## Documentation
+
+- [Setup and troubleshooting](https://multivision.sdkonline.dev/docs)
+- [Architecture and recovery](docs/architecture.md)
+- [Agent guide](docs/AGENT-GUIDE.md) and [evidence verification](docs/EVIDENCE-VERIFICATION.md)
+- [Changelog](CHANGELOG.md) and [release checklist](docs/release-checklist.md)
+
+Developed privately; public source starts at 1.0.9. Earlier milestones are in the changelog.
+
+## Development
+
+From a source checkout with Node.js 24 and npm:
+
+~~~powershell
+npm ci
+npm test
+~~~
+
+The source manifest intentionally retains <code>private: true</code>. The full suite includes platform-specific tests and uses pinned development dependencies. See [Contributing](CONTRIBUTING.md) for focused checks and review guidance.
+
+## Security and license
+
+Report security issues privately as described in [SECURITY.md](SECURITY.md). MultiVision's original code is licensed under [Apache-2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for independently licensed components.
+
+MultiVision builds on [Herdr](https://github.com/herdrdev/herdr) for agent sessions. Thank you to its maintainers.
