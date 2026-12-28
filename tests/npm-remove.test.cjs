@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {createHash}=require('node:crypto');
-const {guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle}=require('../src/setup/npm-remove.cjs');
+const {guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle,reviewIdleHerdrServer,stopIdleHerdrServer}=require('../src/setup/npm-remove.cjs');
 function fixture(t,replies){
  const base=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'mv-remove-fixture-')));
  const root=path.join(base,'node_modules','multivision-agent-orchestrator'), executable=path.join(root,'src','cli.cjs');
@@ -12,40 +12,45 @@ function fixture(t,replies){
  t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
  const calls=[];
  const opts={platform:'win32',input:{isTTY:true},output:{isTTY:true},env:{},root,prefix:()=>base,npm,write:x=>calls.push(x),
-  plan:()=>({root:'fixture',revision:'only-reviewed'}),reviewHerdrIdle:async()=>{},ask:async prompt=>{calls.push(prompt);return replies.shift();},
+  plan:()=>({root:'fixture',revision:'only-reviewed'}),reviewHerdrIdle:async()=>{},reviewHerdrStop:async()=>{throw Error('unverified fixture');},ask:async prompt=>{calls.push(prompt);return replies.shift();},
   lock:fn=>fn(),idle:async()=>calls.push('idle'),verifyCodex:async()=>true,
-  setup:async(...args)=>{calls.push(args);return {changed:false};},
+  previewCodex:async()=>({revision:'reviewed-codex',summary:{files:[{state:'absent'},{state:'absent'}]}}),
+  applyCodex:async revision=>{calls.push(['applyCodex',revision]);return {changed:false};},
   removeManaged:async review=>{calls.push(review);},
   run:async(bin,args)=>{calls.push(args.slice(1));fs.unlinkSync(executable);fs.unlinkSync(path.join(root,'package.json'));}
  };
  return {opts,calls,root,saved,base};
 }
 test('no optional cleanup or package changes without explicit approval',async t=>{
- const {opts,calls,root}=fixture(t,['','','']);
+ const {opts,calls,root}=fixture(t,['','']);
  assert.deepEqual(await guidedRemove([],opts),{cancelled:true});
- assert.equal(calls.length,4);
+ assert.ok(calls.some(x=>typeof x==='string'&&x.includes('MultiVision remove')));
  assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
 });
 test('unconnected Codex and default keep Herdr; npm uninstalls only the approved package',async t=>{
- const {opts,calls,saved}=fixture(t,['','','y']);
+ const {opts,calls,saved}=fixture(t,['','y']);
  assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:false});
  const argv=calls.find(Array.isArray);
  assert.deepEqual(argv.slice(0,6),['uninstall','--global','--prefix',opts.prefix(),'multivision-agent-orchestrator','--offline']);
  assert.ok(argv.includes('--ignore-scripts'));
+ assert.ok(!calls.some(x=>typeof x==='string'&&x.includes('Disconnect Codex')));
+ assert.ok(!calls.some(x=>Array.isArray(x)&&x[0]==='applyCodex'));
  assert.equal(fs.readFileSync(saved,'utf8'),'retain');
 });
 test('keeping a connected Codex cancels before touching Herdr or npm',async t=>{
  const {opts,calls,root}=fixture(t,['n']);
+ opts.previewCodex=async()=>({revision:'reviewed-codex',summary:{files:[{state:'owned'}]}});
  opts.verifyCodex=async()=>false;
  assert.deepEqual(await guidedRemove([],opts),{cancelled:true});
- assert.ok(calls.some(x=>typeof x==='string'&&x.includes('keeping this installation')));
+ assert.ok(calls.some(x=>typeof x==='string'&&x.includes('Disconnect it to uninstall')));
  assert.ok(!calls.some(Array.isArray));
- assert.ok(!calls.some(x=>typeof x==='string'&&x.includes('Herdr package')));
+ assert.ok(!calls.some(x=>typeof x==='string'&&x.includes('Remove Herdr')));
  assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
 });
 test('a connection or conflict discovered just before removal prevents npm and Herdr changes',async t=>{
- const {opts,calls,root}=fixture(t,['','y','y']);
+ const {opts,calls,root}=fixture(t,['n','y','y']);
  let checks=0;
+ opts.previewCodex=async()=>({revision:'reviewed-codex',summary:{files:[{state:'owned'}]}});
  opts.verifyCodex=async()=>++checks===1;
  await assert.rejects(guidedRemove([],opts),/still connected/);
  assert.equal(checks,2);
@@ -56,21 +61,23 @@ test('a connection or conflict discovered just before removal prevents npm and H
 test('separately approved removal delegates to reviewed Codex flow and Herdr ownership adapter',async t=>{
  const {opts,calls}=fixture(t,['yes','y','Y']);
  let connected=true;
+ opts.previewCodex=async()=>({revision:'reviewed-codex',summary:{files:[{state:'owned'}]}});
  opts.verifyCodex=async()=>!connected;
- opts.setup=async(...args)=>{calls.push(args);connected=false;return {changed:true,backup:'fixture'};};
+ opts.applyCodex=async revision=>{calls.push(['applyCodex',revision]);connected=false;return {changed:true};};
  assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:true});
- assert.deepEqual(calls.find(Array.isArray),['setup',['disconnect','--apply']]);
+ assert.deepEqual(calls.find(Array.isArray),['applyCodex','reviewed-codex']);
  assert.ok(calls.some(x=>x?.revision==='only-reviewed'));
 });
 test('active work, noninteractive calls, and rejected Codex consent do not invoke npm',async t=>{
  const {opts,calls}=fixture(t,['y','','y']);
+ opts.previewCodex=async()=>({revision:'reviewed-codex',summary:{files:[{state:'owned'}]}});
  await assert.rejects(guidedRemove([],{...opts,input:{isTTY:false}}),/interactive/);
  await assert.rejects(guidedRemove([],{...opts,idle:()=>{throw Error('busy');}}),/busy/);
- assert.deepEqual(await guidedRemove([],{...opts,setup:()=>({cancelled:true})}),{cancelled:true});
+ assert.deepEqual(await guidedRemove([],{...opts,applyCodex:()=>({cancelled:true})}),{cancelled:true});
  assert.ok(!calls.some(Array.isArray));
 });
 test('npm success without removal is reported as a failure',async t=>{
- const {opts}=fixture(t,['n','n','y']);
+ const {opts}=fixture(t,['n','y']);
  await assert.rejects(guidedRemove([],{...opts,run:async()=>{}}),/still present/);
 });
 test('Herdr removal rechecks receipt and runtime; unrelated files are retained',async t=>{
@@ -97,7 +104,7 @@ test('Herdr removal rechecks receipt and runtime; unrelated files are retained',
 
 test('Herdr removal is not offered for independent, uncertain, or running installations',async t=>{
  for(const mode of ['external','unknown','running']){
-  const {opts,calls,saved}=fixture(t,['n','y']);
+  const {opts,calls,saved}=fixture(t,['y']);
   if(mode==='external')opts.plan=()=>null;
   if(mode==='unknown')opts.plan=()=>{throw Error('ownership unknown');};
   if(mode==='running')opts.reviewHerdrIdle=async()=>{throw Error('Herdr is running');};
@@ -136,4 +143,88 @@ test('changed staged files after PATH removal are retained for manual review',as
  }}),/staged files changed/);
  assert.equal(fs.existsSync(root),false);
  assert.equal(fs.readFileSync(path.join(staged,'unexpected.txt'),'utf8'),'retain');
+});
+
+test('reviewed Codex revision is applied after consent and a changed plan aborts removal',async t=>{
+ const {opts,calls,root}=fixture(t,['y','n','y']);
+ let connected=true;
+ opts.verifyCodex=async()=>!connected;
+ opts.previewCodex=async()=>({revision:'reviewed-before-consent',summary:{files:[{state:'owned'},{state:'owned'}]}});
+ opts.applyCodex=async revision=>{assert.equal(revision,'reviewed-before-consent');throw Error('Setup changed after review. Preview a fresh plan.');};
+ await assert.rejects(guidedRemove([],opts),/changed after review/);
+ assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
+ assert.ok(!calls.some(Array.isArray));
+});
+test('noninteractive CLI entry refuses removal before inspecting or changing installation',()=>{
+ const cp=require('node:child_process');
+ const cli=path.join(__dirname,'..','src','cli.cjs');
+ const result=cp.spawnSync(process.execPath,[cli,'remove'],{encoding:'utf8',env:{...process.env,HERDR_ENV:'',HSO_DATA_DIR:path.join(os.tmpdir(),'unused-remove-cli-fixture')}});
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/interactive Windows owner terminal/);
+});
+
+test('verified empty server is stopped only after explicit consent and before package removal',async t=>{
+ const {opts,calls}=fixture(t,['y','y']);
+ const proof={revision:'server-proof',proof:{workspaceCount:0,idlePanes:[]}};
+ opts.reviewHerdrIdle=async()=>{throw Error('running');};
+ opts.reviewHerdrStop=async review=>{assert.equal(review.revision,'only-reviewed');return proof;};
+ opts.stopHerdr=async(review,found)=>{assert.equal(found,proof);calls.push('stopped');};
+ opts.removeManaged=async()=>{assert.ok(calls.includes('stopped'));calls.push('removed herdr');};
+ assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:true});
+ assert.ok(calls.some(x=>typeof x==='string'&&x.includes('Stop and remove Herdr?')));
+});
+test('declining verified server stop retains Herdr and an unverified stop aborts npm',async t=>{
+ for(const mode of ['decline','changed']){
+  const {opts,calls}=fixture(t,[mode==='decline'?'n':'y','y']);
+  opts.reviewHerdrIdle=async()=>{throw Error('running');};opts.reviewHerdrStop=async()=>({revision:'server-proof'});
+  opts.stopHerdr=async()=>{calls.push('stop');throw Error('changed');};
+  if(mode==='decline'){assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:false});assert.ok(!calls.includes('stop'));}
+  else{await assert.rejects(guidedRemove([],opts),/npm package was not removed/);assert.ok(calls.includes('stop'));assert.ok(!calls.some(Array.isArray));}
+ }
+});
+
+test('empty Herdr stop pins process count, receipt and native proof before and after consent',async()=>{
+ const expected={root:'C:/fixture',revision:'r1'},state={sessions:{}},env={LOCALAPPDATA:'C:/fixture-home'};
+ let count=1,revision='r1',spaces=0,apply=0,result='stopped',idle=0;
+ const proof={default:true,workspaceCount:0,idlePanes:[],stamp:'fixture'};
+ const finder={review:async(name,observed)=>{assert.equal(name,'default');assert.equal(observed,state);return {...proof,workspaceCount:spaces};},apply:async()=>{apply++;return {state:result};}};
+ const options={count:async()=>count,inspect:()=>({...expected,revision}),readState:()=>state,createFinder:()=>finder,idle:async()=>{idle++;}};
+ const reviewed=await reviewIdleHerdrServer(expected,env,options);
+ count=2;await assert.rejects(stopIdleHerdrServer(expected,reviewed,env,options),/changed/);assert.equal(apply,0);count=1;
+ revision='r2';await assert.rejects(stopIdleHerdrServer(expected,reviewed,env,options),/changed/);assert.equal(apply,0);revision='r1';
+ spaces=1;await assert.rejects(reviewIdleHerdrServer(expected,env,options),/workspace review/);spaces=0;
+ result='unverified';await assert.rejects(stopIdleHerdrServer(expected,reviewed,env,options),/not verified/);assert.equal(idle,0);
+ result='stopped';await stopIdleHerdrServer(expected,reviewed,env,options);assert.equal(idle,1);
+});
+
+test('verified idle native workspace is offered with explicit shell and layout consequences',async t=>{
+ const {opts,calls}=fixture(t,['y','y']);
+ const proof={proof:{default:true,workspaceCount:1,idlePanes:[['w26','w26:p1',null,'terminal','fixture',33,'hash']]}};
+ const messages=[];opts.write=line=>messages.push(line);
+ opts.reviewHerdrIdle=async()=>{throw Error('running');};
+ opts.reviewHerdrStop=async()=>proof;
+ opts.stopHerdr=async(_review,found)=>{assert.equal(found,proof);calls.push('stopped')};
+ opts.removeManaged=async()=>{assert.ok(calls.includes('stopped'));calls.push('removed herdr')};
+ assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:true});
+ assert.ok(calls.some(x=>typeof x==='string'&&x.includes('Stop and remove Herdr?')));
+ assert.ok(messages.some(x=>x.includes('1 idle terminal')&&x.includes('Unsaved terminal history may be lost')));
+});
+test('single idle workspace review can be used but malformed roster and changed proof are rejected',async()=>{
+ const expected={root:'C:/fixture',revision:'r1'}, state={sessions:{}}, env={LOCALAPPDATA:'C:/fixture-home'};
+ const proof={default:true,workspaceCount:1,idlePanes:[['w26','w26:p1',null,'terminal','fixture',33,'hash']]};
+ let apply=0;
+ const finder={review:async()=>proof,apply:async p=>{assert.equal(p,proof);apply++;return {state:'stopped'}}};
+ const opts={count:async()=>1,inspect:()=>expected,readState:()=>state,createFinder:()=>finder,idle:async()=>{}};
+ const result=await reviewIdleHerdrServer(expected,env,opts);
+ await stopIdleHerdrServer(expected,result,env,opts);assert.equal(apply,1);
+});
+
+test('a new Codex connection after an absent review blocks all removal',async t=>{
+ const {opts,calls,root}=fixture(t,['y','y']);
+ opts.verifyCodex=async()=>false;
+ await assert.rejects(guidedRemove([],opts),/still connected/);
+ assert.ok(!calls.some(x=>typeof x==='string'&&x.includes('Disconnect Codex')));
+ assert.ok(!calls.some(Array.isArray));
+ assert.ok(!calls.some(x=>x?.revision==='only-reviewed'));
+ assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
 });

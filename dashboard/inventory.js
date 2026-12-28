@@ -308,7 +308,7 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     item.dataset.key=key;
     item.open=open;
     const summary=node('summary'),copy=node('span','','resource-copy');
-    copy.append(node('strong',title));
+    copy.append(node('small',type,'resource-kind'),node('strong',title));
     if(origin)copy.append(node('small',origin,'resource-origin'));
     if(meta)copy.append(node('span',meta,'resource-caption'));
     summary.append(copy);item.append(summary);
@@ -317,8 +317,13 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
 
   function actions(parent,description,...buttons){
     const bar=node('div','','resource-actions');
+    const copy=parent.querySelector('.resource-copy');
+    bar.setAttribute('role','group');
+    bar.setAttribute('aria-label',copy.querySelector('strong').textContent+' actions');
     if(description)bar.append(node('span',description,'muted'));
-    bar.append(...buttons);parent.append(bar);
+    bar.append(...buttons);
+    for(const button of bar.querySelectorAll('button.management-icon-button'))button.setAttribute('aria-haspopup','dialog');
+    parent.append(bar);
   }
 
   function renderAgent(parent,agent,session,verified){
@@ -327,6 +332,7 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
       [team,agent.status||'Unknown'].filter(Boolean).join(' / '),agent.origin,false);
     const buttons=[];
     if(verified&&agentSafe(agent))buttons.push(nativeCleanupButton('Stop agent','native-agent',session.name,agent.pane,status));
+    if(buttons.length)buttons[0].dataset.action='stop-agent';
     actions(item,[agent.pane,agent.process,agent.reason].filter(Boolean).join(' / '),...buttons);
     parent.append(item);
   }
@@ -345,8 +351,9 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     const saved=agentsKnown&&!agents.length&&session.default===true&&session.name==='default'&&
       w.origin==='unverified'&&w.savedReviewAvailable===true&&typeof w.id==='string'&&!!w.id;
     const button=saved?iconManagementButton('Review saved workspace','close',()=>run(()=>performWorkspaceClose([w.id]))):
-      managed?iconManagementButton('Review close','close',()=>run(()=>performWorkspaceClose([w.id]))):
-      nativeCleanupButton('Review close','native-workspace',session.name,w.id,status,title);
+      managed?iconManagementButton('Close workspace','close',()=>run(()=>performWorkspaceClose([w.id]))):
+      nativeCleanupButton('Close workspace','native-workspace',session.name,w.id,status,title);
+    button.dataset.action=saved?'review-saved':managed?'close-managed':'close-native';
     if(saved)workspaceLabels.set(w.id,title);
     else if(!allowed)availability(button,reason||'Active or unverified workspace');
     else if(managed){workspaceIds.push(w.id);workspaceLabels.set(w.id,title);}
@@ -357,8 +364,10 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     }
     const identity=node('details','','resource-identity');
     identity.dataset.key='identity:'+w.key;
-    identity.append(node('summary','Details'),node('code',session.name+' / '+w.id));
-    actions(item,reason,identity,button);
+    identity.append(node('summary','Workspace ID'),node('code',session.name+' / '+w.id));
+    if(!allowed||reason)item.querySelector('.resource-copy').append(
+      node('small',saved?'Review required':allowed?'Check agents':'Protected','resource-flag'));
+    actions(item,reason||(!allowed&&!saved?button.title:''),identity,button);
     for(const agent of agents)renderAgent(item,agent,session,agentsKnown);
     parent.append(item);
   }
@@ -372,19 +381,32 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     const agents=spaces.flatMap(w=>w.agents||[]);
     const caption=[known?count(spaces.length,'workspace'):'Workspaces unverified',
       verified?count(agents.length,'agent'):'Agents unverified'].join(' / ');
-    const item=branch(session.key,'session',session.default?'Default session':session.name,caption,'',open);
+    const item=branch(session.key,'session',session.default?'Default':session.name,caption,'',open);
     const view=nativeViewButton(session.name,status);
-    const stop=nativeCleanupButton('Review stop',agents.length?'native-session':'session',session.name,null,status);
+    const stop=nativeCleanupButton('Stop session',agents.length?'native-session':'session',session.name,null,status);
+    view.dataset.action='view-session';
+    stop.dataset.action='stop-session';
     if(!verified){
       availability(view,'Session unverified');availability(stop,'Session unverified');
     }else{
       verifiedSessions.set(session.name,session);
-      if(agents.some(a=>a.origin==='unverified'||!canReviewAgent(a))||spaces.some(w=>w.origin==='unverified'))
+      const unverified=spaces.find(w=>w.origin==='unverified');
+      if(unverified)availability(stop,unverified.reason||unverified.managed?.reason||'Workspace ownership is unverified.');
+      else if(agents.some(a=>a.origin==='unverified'||!canReviewAgent(a)))
         availability(stop,'Active or unverified agents must stay open.');
     }
-    const buttons=[view,stop];
-    if(verified&&agents.length>1&&agents.every(agentSafe))buttons.push(nativeCleanupButton('Stop all agents','native-agents',session.name,null,status));
-    actions(item,verified?'':'Refresh to verify this session.',...buttons);
+    if(stop.disabled)item.querySelector('.resource-copy').append(
+      node('small',verified?'Protected':'Unverified','resource-flag'));
+    const buttons=[view];
+    if(verified&&agents.length>1&&agents.every(agentSafe)){
+      const options=node('details','','resource-stops');
+      options.dataset.key='stops:'+session.key;
+      const stopAll=nativeCleanupButton('Stop all agents','native-agents',session.name,null,status);
+      stopAll.dataset.action='stop-all-agents';
+      options.append(node('summary','Stop options'),stop,stopAll);
+      buttons.push(options);
+    }else buttons.push(stop);
+    actions(item,verified?(stop.disabled?stop.title:''):'Refresh to verify this session.',...buttons);
     for(const w of spaces)renderWorkspace(item,w,session,verified,teams);
     tree.append(item);
   }
@@ -394,7 +416,8 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     list.replaceChildren();teamRecoveryDetails.clear();
     teamIds=[];
     for(const item of teams.values()){
-      const button=iconManagementButton('Review team close','close',()=>run(()=>performTeamClose([item.team])));
+      const button=iconManagementButton('Review team','close',()=>run(()=>performTeamClose([item.team])));
+      button.dataset.action='review-team';
       button.disabled=!!(item.pending||item.reason);
       if(!button.disabled)teamIds.push(item.team);
       const title=displayLabel(item.folder)||'Managed team';
@@ -416,8 +439,10 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
 
   function renderSnapshot(data){
     const focus=document.activeElement;
-    const focused=focus?.closest?.('[data-key]');
-    const focusIndex=focused?[...focused.querySelectorAll('summary,button')].indexOf(focus):-1;
+    const resourceSelector='.resource-session,.resource-workspace,.resource-agent,li[data-key]';
+    const focused=focus?.closest?.(resourceSelector);
+    const action=focus?.dataset?.action;
+    const disclosure=focus?.matches?.('summary')?focus.closest('[data-key]')?.dataset.key:null;
     const expanded=new Map([...panel.querySelectorAll('details[data-key]')].map(d=>[d.dataset.key,d.open]));
     workspaceIds=[];nativeWorkspaceTargets=[];workspaceLabels.clear();verifiedSessions.clear();teamLabels.clear();
     tree.replaceChildren();
@@ -440,11 +465,20 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     box.querySelector('summary').textContent='Needs review ('+unresolved.length+')';
     box.querySelector('ul').replaceChildren(...unresolved.map(text=>node('li',text)));
     renderTeams(teams);
+    const rows=new Map();
     for(const d of panel.querySelectorAll('[data-key]')){
+      rows.set(d.dataset.key,d);
       if(expanded.has(d.dataset.key))d.open=expanded.get(d.dataset.key);
-      if(focused?.dataset.key===d.dataset.key)d.querySelectorAll('summary,button')[focusIndex]?.focus({preventScroll:true});
     }
-    if(focused&&!focus.isConnected&&document.activeElement===document.body)refreshButton.focus({preventScroll:true});
+    if(focused&&!focus.isConnected){
+      const row=rows.get(focused.dataset.key);
+      const target=action&&row?[...row.querySelectorAll('button[data-action]:enabled')].find(
+        button=>button.dataset.action===action&&button.closest(resourceSelector)===row
+      ):rows.get(disclosure)?.querySelector(':scope > summary');
+      const fallback=row?.querySelector(':scope > summary');
+      const next=[target,fallback,refreshButton].find(el=>el?.getClientRects().length);
+      next?.focus({preventScroll:true});
+    }
     const nativeLimit=nativeWorkspaceTargets.length>30;
     availability(managedButton,workspaceIds.length?'':'No eligible managed workspaces');
     availability(nativeButton,nativeLimit?'Review more than 30 individually':nativeWorkspaceTargets.length?'':'No eligible native workspaces');

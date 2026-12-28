@@ -1,9 +1,10 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {guidedSetup,inspect,select}=require('../src/setup/guided-wizard.cjs');
+const {guidedSetup:runWizard,inspect,select}=require('../src/setup/guided-wizard.cjs');
 const {setupOpenCode,localEndpoint,saveProfile}=require('../src/setup/opencode-demo.cjs');
 const {managedHerdrExecutable,addManagedHerdrToProcessPath}=require('../src/setup/herdr-path.cjs');
+const guidedSetup=(args,options)=>runWizard(args,{inspectConnection:async()=>({mcp:'absent',hooks:'absent'}),...options});
 const scripted=answers=>async()=>answers.shift()??null;
 const discovered=(codex='not installed',agents=0)=>({herdr:'herdr.exe',agents,providers:[
  {id:'codex',version:'0.174.0',supported:true,detected:true,integration:codex},
@@ -32,9 +33,9 @@ test('missing Herdr offers the official guide, then finishes setup without start
   run:()=>assert.fail('no integration changes without confirmation')
  });
  assert.deepEqual(events,['opened']);
- assert.match(output.join('\n'),/Open the official Herdr install guide/);
- assert.match(output.join('\n'),/Its server was not started/);
- assert.match(output.join('\n'),/Run multivision to open the dashboard/);
+ assert.match(output.join('\n'),/Open the official install guide/);
+ assert.match(output.join('\n'),/Server connection unverified/);
+ assert.match(output.join('\n'),/^MultiVision setup  \|  v\d+\.\d+\.\d+/);
  assert.doesNotMatch(output.join('\n'),/second PowerShell window/);
  assert.doesNotMatch(output.join('\n'),/OpenCode CLI|optional local|choose a project/i);
 });
@@ -46,14 +47,14 @@ test('missing Herdr can be deferred and read-only checks never open the guide',a
    ask:args.length?()=>assert.fail('unexpected prompt'):scripted(['0']),
    write:line=>output.push(line),openGuide:()=>assert.fail('unexpected browser'),
    run:()=>assert.fail('unexpected external change')});
-  assert.match(output.join('\n'),args.length?/"herdr_detected": false/:/Setup paused/);
+  assert.match(output.join('\n'),args.length?/"herdr_detected": false/:/Resume with multivision init/);
  }
 });
 
 test('verified Herdr install requires separate consent and does not wait for server startup',async()=>{
  for(const approval of ['n','y']){
   let installs=0;
-  const release={version:'0.9.5'}, output=[];
+  const release={version:'0.9.5',sha256:'a'.repeat(64)}, output=[];
   const options=approval==='y'?['1','y']:['1','n','0'];
   const ask=async()=>options.shift()??null;
   await guidedSetup([],{ask,write:line=>output.push(line),
@@ -61,8 +62,11 @@ test('verified Herdr install requires separate consent and does not wait for ser
    installRelease:async r=>{assert.equal(r,release);installs++;return {version:r.version,directory:'test-folder'};},
    inspectRuntime:async()=>({herdr:installs?'herdr.exe':null,agents:null,providers:[]}),
    run:()=>assert.fail('unexpected integration change')});
+  assert.ok(output.includes('  The archive checksum will be verified (SHA-256).'));
+  assert.match(output.join('\n'),/Herdr TUI 0.9.5.*Windows x64/);
+  if(approval==='y')assert.equal(output.filter(line=>line.startsWith('[OK] Herdr')).length,1);
   assert.equal(installs,approval==='y'?1:0);
-  assert.match(output.join('\n'),approval==='y'?/Its server was not started/:/Skipped Herdr installation/);
+  assert.match(output.join('\n'),approval==='y'?/Server connection unverified/:/Skipped.*Herdr installation/);
  }
 });
 
@@ -99,10 +103,10 @@ test('wizard offers Codex owner connection separately, even when Herdr is not ru
    write:line=>output.push(line),run:()=>assert.fail('should not start Herdr'),
    connectCodex:async()=>{calls.push('connect');return {changed:true};}
   });
-  assert.deepEqual(prompts,['Set up MultiVision MCP and session hooks in Codex? [y/N] ']);
+  assert.deepEqual(prompts,['Review MultiVision MCP and session hooks in Codex? [y/N] ']);
   assert.deepEqual(calls,consent==='y'?['connect']:[]);
   assert.doesNotMatch(output.join('\n'),/OpenCode|choosing a project/);
-  assert.match(output.join('\n'),/Run multivision/);
+  assert.match(output.join('\n'),/Codex CLI 0.174.0/);
  }
 });
 
@@ -177,4 +181,71 @@ test('default wizard connection resolves the real lifecycle module, not an injec
  });
  assert.deepEqual(calls,[['setup',['connect','--apply']]]);
  assert.match(output.join('\n'),/now registered in Codex/);
+});
+
+test('automatic guided setup distinguishes cancellation and a failed chosen connection',async()=>{
+ const fixture=()=>discovered('current',null);
+ const cancelled=await guidedSetup([],{openingDashboard:true,inspectRuntime:async()=>fixture(),ask:async()=>null,write:()=>{},connectCodex:()=>assert.fail('cancelled')});
+ assert.deepEqual(cancelled,{completed:false});
+ const failed=await guidedSetup([],{openingDashboard:true,inspectRuntime:async()=>fixture(),ask:async()=>'y',write:()=>{},connectCodex:async()=>{throw Error('fixture failure')}});
+ assert.deepEqual(failed,{completed:false});
+ const declined=await guidedSetup([],{openingDashboard:true,inspectRuntime:async()=>fixture(),ask:async()=>'n',write:()=>{},connectCodex:()=>assert.fail('declined')});
+ assert.deepEqual(declined,{completed:true});
+});
+
+test('init skips Codex review only when both owner records are current',async()=>{
+ for(const state of [{mcp:'owned',hooks:'owned'},{mcp:'outdated',hooks:'owned'},{mcp:'owned',hooks:'installed_copy'},null]){
+  const output=[],prompts=[];
+  const result=await guidedSetup([],{
+   inspectRuntime:async()=>discovered('current'),
+   inspectConnection:async()=>{if(!state)throw Error('unavailable');return state;},
+   ask:async prompt=>{prompts.push(prompt);return 'n';},write:text=>output.push(text),
+   connectCodex:()=>assert.fail('No approval')
+  });
+  const current=state?.mcp==='owned'&&state.hooks==='owned';
+  assert.equal(prompts.length,current?0:1);
+  assert.match(output.join('\n'),current?/hooks are current/:/Skipped.*Codex/);
+  assert.equal(result.completed,true);
+ }
+});
+
+test('OpenCode-only setup shows its version and preserves the integration opt-in',async()=>{
+ const output=[],prompts=[];
+ const provider={...discovered().providers[1],integration:'outdated'};
+ await guidedSetup([],{
+  inspectRuntime:async()=>({...discovered(),providers:[provider]}),
+  inspectConnection:()=>assert.fail('No Codex inspection'),
+  ask:async prompt=>{prompts.push(prompt);return '';},write:text=>output.push(text),
+  run:()=>assert.fail('No approval')
+ });
+ assert.equal(prompts.length,1);
+ assert.match(output.join('\n'),/OpenCode CLI 1.19.6 \(outdated\)/);
+ assert.doesNotMatch(output.join('\n'),/Codex|MM       MM/);
+});
+
+test('first-run transcript preserves release review and scopes later cancellation to Codex',async()=>{
+ const {runGuidedInit}=require('../src/setup/first-run.cjs');
+ const lines=[],release={version:'0.9.5',sha256:'b'.repeat(64)};
+ let installed=false;
+ const answers=['1','y','y'];
+ const completed=await runGuidedInit([],{
+  c:{config:()=>({projects:[]})},openingDashboard:true,write:text=>lines.push(text),
+  guidedSetup:args=>guidedSetup(args,{
+   inspectRuntime:async()=>installed?discovered('current',null):{herdr:null},
+   readRelease:async()=>release,installRelease:async r=>{assert.equal(r,release);installed=true;return r;},
+   write:text=>lines.push(text),ask:async prompt=>{lines.push(prompt);return answers.shift();},
+   connectCodex:async()=>({changed:false,cancelled:true})
+  })
+ });
+ assert.equal(completed,false);
+ assert.match(lines.join('\n'),/Windows x64.*\n  The archive checksum will be verified \(SHA-256\)[\s\S]*PATH[\s\S]*Download, verify and install Herdr\? \[y\/N\][\s\S]*0.9.5 installed[\s\S]*Codex settings were unchanged[\s\S]*Resume/);
+ assert.doesNotMatch(lines.join('\n'),/Nothing changed|Opening the dashboard|\[Ready\]/);
+});
+
+test('init --check is JSON only and never inspects owner connection settings',async()=>{
+ const lines=[];
+ await guidedSetup(['--check'],{inspectRuntime:async()=>discovered('current'),write:text=>lines.push(text),
+  ask:()=>assert.fail('Unexpected prompt'),inspectConnection:()=>assert.fail('Unexpected inspection')});
+ assert.equal(lines.length,1);
+ assert.deepEqual(JSON.parse(lines[0]),{herdr_detected:true,herdr_reachable:true,clis:discovered('current').providers});
 });

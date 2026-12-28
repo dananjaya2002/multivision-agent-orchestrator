@@ -12,15 +12,8 @@ const {readStableRelease,installHerdr}=require('./herdr-install.cjs');
 const {validVersion}=require('../runtimes/opencode.cjs');
 
 const {managedHerdrExecutable}=require('./herdr-path.cjs');
-const badge=[
- '  MM       MM  VV       VV',
- '  MMM     MMM  VV       VV',
- '  MM MM MM MM   VV     VV ',
- '  MM  MMM  MM    VV   VV  ',
- '  MM   M   MM     VV VV   ',
- '  MM       MM      VVV    ',
-].join('\n');
-
+const {versionText}=require('./version.cjs');
+const pauseMessage='[Paused] Resume with multivision init.';
 const cliNames={codex:'Codex CLI',opencode:'OpenCode CLI'};
 const herdrGuide='https://herdr.dev/tui/docs/install/';
 const usage='Usage: multivision init [--check]';
@@ -78,30 +71,32 @@ function openHerdrGuide(){
 }
 
 async function prepareHerdr({inspectRuntime,ask,write,openGuide,readRelease,installRelease}){
- let snapshot=await inspectRuntime();
+ let snapshot=await inspectRuntime(),installedVersion;
  while(!snapshot.herdr){
-  write('[Not installed] Herdr TUI runs the agent terminals. Install it here or finish setup later.');
-  write('  1. Install Herdr TUI (download the verified stable Windows release)');
-  write('  2. I installed Herdr; check again');
-  write('  3. Open the official Herdr install guide');
-  write('  0. Finish setup later (no changes)');
+  write('[Missing] Herdr runs your agent terminals.');
+  write('  1. Install Herdr TUI for Windows');
+  write('  2. Check again');
+  write('  3. Open the official install guide');
+  write('  0. Finish later (skip installation)');
   const answer=await ask('Choose an option [0]: ');
   if(answer==null||answer===''||answer==='0'){
-   write('Setup paused. Resume anytime with multivision init.');
+   write(pauseMessage);
    return null;
   }
   if(answer==='1'&&!snapshot.herdr){
    try{
     const release=await readRelease();
-    write('Herdr TUI '+release.version+' for Windows x64. Source: official Herdr release on GitHub.');
-    write('Installs for your Windows user and adds Herdr to your user PATH. No agents will start.');
-    const approved=await ask('Download, verify, and install this release? [y/N] ');
-    if(approved==null)return null;
-    if(approved.toLowerCase()!=='y'){write('Skipped Herdr installation.');continue;}
-    write('Downloading and checking the Herdr archive...');
+    write('\n  Herdr TUI '+release.version+'  |  Windows x64  |  Official GitHub release');
+    write('  The archive checksum will be verified (SHA-256).');
+    write('  Installs for this user and updates your PATH. No agents will start.');
+    const approved=await ask('Download, verify and install Herdr? [y/N] ');
+    if(approved==null){write(pauseMessage);return null;}
+    if(approved.toLowerCase()!=='y'){write('[Skipped] Herdr installation.');continue;}
+    write('[Working] Downloading and verifying Herdr...');
     const installed=await installRelease(release);
-    write('[OK] Installed Herdr TUI '+installed.version+'.');
+    installedVersion=installed.version;
     snapshot=await inspectRuntime();
+    if(!snapshot.herdr)write('[!] Installed Herdr '+installedVersion+', but detection failed. Check your PATH.');
    }catch(error){
     const help=/^An existing Herdr/.test(error.message)?' An existing Herdr install was left alone.':
      /checksum mismatch/.test(error.message)?' The archive failed its checksum check.':
@@ -120,6 +115,8 @@ async function prepareHerdr({inspectRuntime,ask,write,openGuide,readRelease,inst
   if(answer==='2'){snapshot=await inspectRuntime();continue;}
   write('Choose one of the options shown above.');
  }
+ const status=snapshot.agents===null?'Server connection unverified.':'Server reachable.';
+ write('[OK] Herdr TUI'+(installedVersion?' '+installedVersion+' installed':' detected')+'. '+status);
  return snapshot;
 }
 
@@ -133,6 +130,7 @@ function select(value,choices){
 async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.withStateLock,
  idle=()=>require('./setup-lifecycle.cjs').ensureIdle(),ask,write=console.log,openGuide=openHerdrGuide,
  readRelease=readStableRelease,installRelease=installHerdr,
+ inspectConnection=()=>require('./setup-lifecycle.cjs').inspectCodexConnection(),
  connectCodex=()=>require('./setup-lifecycle.cjs').run('setup',['connect','--apply'])}={}){
  if(args.length===1&&args[0]==='--help'){write(usage);return;}
  if(args.length===1&&args[0]==='--check'){
@@ -143,44 +141,63 @@ async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.
  }
  if(args.length)throw new Error(usage);
  ask ||= ownerPrompt();
- write('\n'+badge+'\n\n  MultiVision | Setup\n');
+ write('MultiVision setup  |  v'+versionText()+'  |  Windows\n\n1. Agent terminals');
 
  const snapshot=await prepareHerdr({inspectRuntime,ask,write,openGuide,readRelease,installRelease});
- if(!snapshot)return;
- write(snapshot.agents===null?'[OK] Herdr is installed. Its server was not started.':'[OK] Herdr server reachable.');
+ if(!snapshot)return {completed:false};
+ let failed=false;
+ const paused=()=>{write(pauseMessage);return {completed:false};};
  const choices=snapshot.agents===null?[]:snapshot.providers.filter(p=>p.supported&&['not installed','outdated'].includes(p.integration));
  if(choices.length){
-  write('Optional Herdr integrations:');
-  choices.forEach((p,i)=>write('  '+(i+1)+'. '+cliNames[p.id]+' ('+p.integration+')'));
+  write('\nOptional Herdr integrations');
+  choices.forEach((p,i)=>write('  '+(i+1)+'. '+cliNames[p.id]+' '+p.version+' ('+p.integration+')'));
  }
- const selected=choices.length?select(await ask('Choose numbers, or Enter to skip: '),choices):[];
+ const selection=choices.length?await ask('Select numbers separated by commas, or Enter to skip: '):'';
+ if(selection==null)return paused();
+ const selected=select(selection,choices);
  const planned=choices.filter(p=>selected.includes(p.id));
  if(planned.length){
   write('Herdr will install or update its own integration for: '+planned.map(p=>cliNames[p.id]).join(', ')+'.');
 
-  if((await ask('Apply those Herdr integration changes? [y/N] '))?.toLowerCase()!=='y'){
-   write('Skipped Herdr integration changes.');
+  const consent=await ask('Apply those Herdr integration changes? [y/N] ');
+  if(consent==null)return paused();
+  if(consent.toLowerCase()!=='y'){
+   write('[Skipped] Herdr integrations.');
   }else for(const entry of planned){
    try{
     await applyHerdrIntegration(snapshot.herdr,entry,{inspectRuntime,run,lock,idle});
     write('[OK] '+cliNames[entry.id]+' connected to Herdr.');
    }catch{
+    failed=true;
     write('[!] Could not verify '+cliNames[entry.id]+'. Check Herdr integration status and rerun setup. Continuing with other choices.');
    }
   }
  }
- if(snapshot.providers.some(p=>p.id==='codex'&&p.detected)){
-  const answer=await ask('Set up MultiVision MCP and session hooks in Codex? [y/N] ');
-  if(answer?.toLowerCase()==='y'){
-   try{
-    const result=await connectCodex();
-    write(require('./connect-output.cjs').formatResult(result));
-   }catch(error){
-    write('[!] Codex connection setup did not complete: '+error.message);
-   }
+ const codex=snapshot.providers.find(p=>p.id==='codex'&&p.detected);
+ if(codex){
+  write('\n2. Codex connection'+(codex.version?'  |  Codex CLI '+codex.version:''));
+  let current;
+  try{current=await inspectConnection();}catch{ /* Unverified connections still need review. */ }
+  if(current?.mcp==='owned'&&current.hooks==='owned'){
+   write('[OK] MultiVision MCP and session hooks are current.');
+  }else{
+   const answer=await ask('Review MultiVision MCP and session hooks in Codex? [y/N] ');
+   if(answer==null)return paused();
+   if(answer.toLowerCase()==='y'){
+    try{
+     const result=await connectCodex();
+     if(result?.cancelled){write('[Cancelled] Codex settings were unchanged.');return paused();}
+     write(result.changed?'[OK] MultiVision is now registered in Codex.':'[OK] Codex connection is current.');
+     if(result.changed)write('  Review new or updated hooks, then open a fresh Codex chat.');
+    }catch(error){
+     failed=true;
+     write('[!] Codex connection setup did not complete: '+error.message);
+    }
+   }else write('[Skipped] Codex connection.');
   }
  }
- write('Run multivision to open the dashboard.');
+ if(failed){write('Setup needs attention. Run multivision init to retry.');return {completed:false};}
+ return {completed:true};
 }
 
 async function applyHerdrIntegration(herdr,entry,{inspectRuntime=inspect,run=c.runCommand,

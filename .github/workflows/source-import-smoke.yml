@@ -36,7 +36,7 @@ jobs:
         run: node --test tests/release-package.test.cjs tests/packed-cli-smoke.test.cjs
       - name: Version, lifecycle, first-run hooks, package audit and workspace fixtures
         if: steps.scope.outputs.scope != 'docs'
-        run: node --test tests/setup-version.test.cjs tests/setup-lifecycle.test.cjs tests/preflight.test.cjs tests/preflight-output.test.cjs tests/hook-first-run.test.cjs tests/release-package.test.cjs tests/saved-role-session.test.cjs tests/team-layout.test.cjs tests/specialist-layout.test.cjs tests/workspace-lifecycle.test.cjs
+        run: node --test tests/setup-version.test.cjs tests/setup-lifecycle.test.cjs tests/preflight.test.cjs tests/preflight-output.test.cjs tests/hook-first-run.test.cjs tests/first-run-cli.test.cjs tests/release-package.test.cjs tests/saved-role-session.test.cjs tests/team-layout.test.cjs tests/specialist-layout.test.cjs tests/workspace-lifecycle.test.cjs
       - name: Setup wizard and current-folder MCP approvals
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/setup-wizard.test.cjs tests/mcp.test.cjs

@@ -5,7 +5,7 @@ const c=require('./common.cjs');
 const m=require('./manager.cjs');
 const runner=require('./runner.cjs');
 const usage=()=>`MultiVision for Windows (multivision)
-  multivision                         Start Herdr if needed and open the dashboard
+  multivision                         First-run setup, then open the dashboard
   help | --help
   --version [--json]                   Show the application version
 
@@ -95,7 +95,7 @@ async function main(){
  require('./setup/herdr-path.cjs').addManagedHerdrToProcessPath();
  if(op==='remove'){
   const removal=await require('./setup/npm-remove.cjs').guidedRemove(process.argv.slice(3));
-  console.log(removal.cancelled?'Removal cancelled.':'MultiVision npm package removed. Project data was kept.');
+  console.log(removal.cancelled?'\nRemoval cancelled.':'  [OK] MultiVision removed\n\nRemoval complete. Project data retained.');
   return;
  }
  if(op==='update'){
@@ -108,7 +108,7 @@ async function main(){
   return;
  }
  if((op==='setup'&&id==='wizard')||(op==='init'&&(id===undefined||id.startsWith('--')))){
-  await require('./setup/guided-wizard.cjs').guidedSetup(op==='init'?process.argv.slice(3):rest);
+  await require('./setup/first-run.cjs').runGuidedInit(op==='init'?process.argv.slice(3):rest);
   return;
  }
  if(op==='project'){
@@ -151,6 +151,10 @@ async function main(){
  }
  else if(op==='dashboard'||op==='connections'||op==='role-tests'||op===undefined){
   const owner=require('./setup/dashboard-owner.cjs');
+  if(op===undefined&&!await require('./setup/first-run.cjs').prepareFirstLaunch()){
+   console.log('Dashboard not started. Run multivision when setup is ready.');
+   return;
+  }
   const legacy=op==='dashboard'&&((!rest.length&&['--client','--allow-role-settings'].includes(id))||
    (!id&&!owner.isOwnerTerminal()&&process.env.HSO_CLIENT_CREDENTIAL_FILE));
   const shortcut=op==='connections'||op==='role-tests'?op:undefined;

@@ -103,7 +103,7 @@ test('Owner dashboard reviews bulk recovery and task archive before applying exa
   await el('toast').filter({hasText:'Preflight finished'}).waitFor();
   assert.equal(await el('diagnostics-status').innerText(),'Check project access.');
   assert.match(await el('checks').innerText(),/Available/);
-  await page.locator('[data-settings-view="teams"]').click();
+  await page.getByRole('button',{name:'Workspaces & sessions',exact:true}).click();
   const sessionRows=page.locator('.resource-session'),spaces=page.locator('.resource-workspace');
   const reload=async()=>{await click('refresh-team-recovery');await page.waitForFunction(()=>!document.querySelector('#refresh-team-recovery').hasAttribute('aria-busy'));};
   await sessionRows.first().getByRole('button',{name:'View Herdr session default'}).click();
@@ -160,7 +160,7 @@ test('Owner dashboard reviews bulk recovery and task archive before applying exa
   assert.deepEqual(calls.at(-1),['apply',{review:'review-2'}]);
   assert.match(await named.innerText(),/opencode.*idle/s);
   await click('close-all-teams');await el('shared-confirmation').waitFor();await click('shared-confirmation-accept');await el('toast').filter({hasText:'Waiting for team exit'}).waitFor();
-  await el('team-recovery-list').getByRole('button',{name:'Review team close',exact:true}).first().click();
+  await el('team-recovery-list').getByRole('button',{name:'Review team',exact:true}).first().click();
   await el('shared-confirmation').waitFor();await click('shared-confirmation-accept');
   await page.locator('#toast[data-tone=success][data-open]').filter({hasText:'Team released'}).waitFor();
   assert.equal(await el('toast').locator('span').textContent(),'demo');
@@ -175,10 +175,16 @@ test('Owner dashboard reviews bulk recovery and task archive before applying exa
   await el('resource-title').scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(require('node:os').tmpdir(),'mv-session-narrow.png')});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-  await sessionRows.nth(1).getByRole('button',{name:'Review stop'}).click();
+  const options=sessionRows.nth(1).locator('.resource-stops summary');
+  const beforeOptions=calls.length;
+  await options.press('Enter');
+  assert.equal(calls.length,beforeOptions);
+  assert.ok(await sessionRows.nth(1).getByRole('button',{name:'Stop all agents'}).isVisible());
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  await sessionRows.nth(1).getByRole('button',{name:'Stop session'}).click();
   await el('shared-confirmation').waitFor();assert.deepEqual(calls.at(-1),['review',{kind:'native-session',name:'demo'}]);
   assert.match(await el('shared-confirmation-message').textContent(),/unsent input/);await page.keyboard.press('Escape');await el('shared-confirmation').waitFor({state:'hidden'});
-  await sessionRows.nth(0).getByRole('button',{name:'Review stop'}).click();
+  await sessionRows.nth(0).getByRole('button',{name:'Stop session'}).click();
   await el('shared-confirmation').waitFor();
   assert.match(await el('shared-confirmation-message').textContent(),/Stop idle session; workspace layout retained/);
   await click('shared-confirmation-accept');
@@ -187,9 +193,13 @@ test('Owner dashboard reviews bulk recovery and task archive before applying exa
   assert.deepEqual(calls.at(-1),['review',{kind:'native-agent',name:'demo',target:'w1:p1'}]);await page.keyboard.press('Escape');await el('shared-confirmation').waitFor({state:'hidden'});
   await sessionRows.nth(1).getByRole('button',{name:'Stop all agents',exact:true}).click();await el('shared-confirmation').waitFor();
   assert.deepEqual(calls.at(-1),['review',{kind:'native-agents',name:'demo'}]);await page.keyboard.press('Escape');await el('shared-confirmation').waitFor({state:'hidden'});
-  await named.getByRole('button',{name:'Review close'}).click();await el('shared-confirmation').waitFor();
+  const closeWorkspace=named.getByRole('button',{name:'Close workspace'});
+  assert.equal(await closeWorkspace.getAttribute('aria-haspopup'),'dialog');
+  await page.waitForFunction(()=>!busy);
+  await closeWorkspace.press('Enter');await el('shared-confirmation').waitFor();
   assert.deepEqual(calls.at(-1),['review',{kind:'native-workspace',name:'demo',target:'w1'}]);await page.keyboard.press('Escape');await el('shared-confirmation').waitFor({state:'hidden'});
-  await named.getByRole('button',{name:'Review close'}).click();
+  assert.ok(await closeWorkspace.evaluate(button=>document.activeElement===button));
+  await closeWorkspace.click();
   await el('shared-confirmation').waitFor();
   await click('shared-confirmation-accept');
   await page.locator('#toast[data-tone=success][data-open]').filter({hasText:'Independent named'}).waitFor();
@@ -211,7 +221,7 @@ test('Owner dashboard reviews bulk recovery and task archive before applying exa
   assert.match(await el('workspace-outcomes').innerText(),/default \/ w99.*Busy/s);
   workspaceFailure=false;
   await reload();await spaces.first().locator(':scope > summary').click();
-  await spaces.first().getByRole('button',{name:'Review close'}).click();
+  await spaces.first().getByRole('button',{name:'Close workspace'}).click();
   await el('shared-confirmation').waitFor();
   assert.ok((await el('shared-confirmation-message').innerText()).includes('Close current idle workspace (directory changed): C:/Synthetic/Relocated project'));
   await capture('relocated-review');
@@ -350,9 +360,10 @@ test('Workspace dependencies require scoped stops, fresh reviews and independent
   await page.locator('nav a[href="#configuration"]').click();
   await page.locator('[data-settings-view="teams"]').click();
   const space=name=>page.locator('.resource-workspace').filter({has:page.getByText(name,{exact:true})});
-  const row=name=>space(name).getByRole('button',{name:'Review close'});
+  const row=name=>space(name).getByRole('button',{name:'Close workspace'});
   const reload=async()=>{await click('refresh-team-recovery');await page.waitForFunction(()=>!document.querySelector('#refresh-team-recovery').hasAttribute('aria-busy'));};
   await space('Release notes').locator(':scope > summary').click();
+  assert.match(await space('Active').locator(':scope > summary').innerText(),/Protected/);
   await space('Active').locator(':scope > summary').click();
   assert.ok(await row('Active').isDisabled());assert.match(await get('resource-unresolved').textContent(),/Ownership unverified/);
   await row('Release notes').click();await title('Agents need to exit');
@@ -396,7 +407,7 @@ test('Workspace dependencies require scoped stops, fresh reviews and independent
   stale=false;mixed=true;managed=true;native=true;
   await page.setViewportSize({width:1366,height:850});await page.emulateMedia({colorScheme:'light'});
   await reload();
-  const reviewStop=page.locator('.resource-session').first().getByRole('button',{name:'Review stop'});
+  const reviewStop=page.locator('.resource-session').first().getByRole('button',{name:'Stop session'});
   await reviewStop.click();
   await title('Agents need to exit');
   await get('shared-confirmation').screenshot({path:path.join(require('node:os').tmpdir(),'mv108-dependency-light.png')});
@@ -453,6 +464,7 @@ test('Resources share one visible owner snapshot, retain focus and reject stale 
     project.agents=[{...worker('w9:p1'),origin:'managed',team:'aaaaaaaaaa',runtime:'Codex'}];
     project.teams=[{team:'aaaaaaaaaa',folder:'Delivery',pending:false}];
     const home=session('default',[project,independent('w6','Documentation')]);
+    if(mode==='savedInstead')Object.assign(home.workspaces[1],{origin:'unverified',savedReviewAvailable:true,reason:'Ownership changed'});
     const studio=session('Studio',[independent('w9',mode==='late'?'Obsolete':mode==='changed'?'Updated workspace':'Product site',[worker('w9:p2')])]);
     const saved=Array.from({length:82},(_,i)=>({key:'saved'+i,name:'Historical session '+i,running:false,inspection:'saved',workspaces:[],unassignedAgents:[]}));
     data=fixtureSnapshot(mode==='historyOnly'?saved:[home,studio,...saved]);
@@ -503,6 +515,10 @@ test('Resources share one visible owner snapshot, retain focus and reject stale 
    await page.emulateMedia({colorScheme:scheme});
    for(const width of [1366,1024,390,320]){
     await page.setViewportSize({width,height:900});
+    assert.ok(await panel.locator('.resource-actions button:visible').evaluateAll(nodes=>nodes.every(node=>{
+      const rect=node.getBoundingClientRect();
+      return rect.height>=44&&rect.left>=0&&rect.right<=innerWidth;
+    })),scheme+' controls '+width);
     await panel.screenshot({path:path.join(require('node:os').tmpdir(),'mv109-resources-'+width+'-'+scheme+'.png')});
     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&document.documentElement.scrollWidth<=innerWidth),scheme+' '+width);
    }
@@ -514,12 +530,21 @@ test('Resources share one visible owner snapshot, retain focus and reject stale 
   assert.equal(calls.length,2);
   mode='delay';await refresh.click();await refresh.click();
   assert.equal(calls.length,3);release();await loaded();
+  const docs=panel.locator('.resource-workspace').filter({hasText:'Documentation'});
+  const docsSummary=docs.locator(':scope > summary');
+  await docsSummary.press('Enter');
+  await docs.getByRole('button',{name:'Close workspace'}).focus();
+  mode='savedInstead';await page.clock.fastForward(15500);
+  await docs.getByRole('button',{name:'Review saved workspace'}).waitFor();
+  assert.ok(await docsSummary.evaluate(el=>document.activeElement===el));
+  await loaded();
   const last=await id('resource-time').innerText();
   mode='ambiguous';await reload();
   assert.match(await id('resource-state').innerText(),/Partial inventory.*unverified/i);
   assert.match(await panel.innerText(),/folder-129c6a667f.*3 panes.*0 agents/s);
   assert.ok(await id('bulk-review').isDisabled());
-  assert.equal(await panel.getByRole('button',{name:'Review stop',disabled:true}).count(),1);
+  assert.equal(await panel.getByRole('button',{name:'Stop session',disabled:true}).count(),1);
+  assert.equal(await panel.getByRole('button',{name:'Stop session'}).getAttribute('aria-description'),'Workspace ownership is ambiguous.');
   await panel.locator('.resource-workspace > summary').click();
   await panel.getByRole('button',{name:'Review saved workspace'}).click();
   await id('shared-confirmation').waitFor();

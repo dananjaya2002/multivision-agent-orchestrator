@@ -31,7 +31,7 @@ multivision --version
 multivision init
 ~~~
 
-The version command should print <code>MultiVision 1.0.9</code>. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
+For the published 1.0.9 package, the version command prints <code>MultiVision 1.0.9</code>. This source branch also contains an unreleased 1.0.10 candidate. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
 
 If PowerShell blocks npm's script shims under your existing execution policy, use <code>npm.cmd</code> and <code>multivision.cmd</code> for these commands.
 
@@ -43,7 +43,7 @@ multivision preflight --text
 multivision
 ~~~
 
-Doctor and preflight provide read-only readiness checks. Preflight checks the roster without starting agents. Resolve reported blockers before assigning work. The last command opens the owner dashboard. Keep its local URL private.
+Doctor and preflight provide read-only readiness checks. Preflight checks the roster without starting agents. Resolve reported blockers before assigning work. On a fresh installation, the last command runs the guided setup first and opens the owner dashboard only after it completes. Existing installations open directly. Keep its local URL private.
 
 In **Settings → Connections**, check the tools you intend to use. Open a fresh connected Codex chat in a disposable folder and try:
 
@@ -53,7 +53,7 @@ Review the requested directory before approving it. Follow the assignment in **T
 
 ## Finish or remove
 
-Review idle targets in **Teams &amp; folders** before closing them. On Ctrl+C, the launcher defaults to keeping Herdr running. Choosing <code>N</code> requests a stop only for the server that launch started, subject to idle and empty-workspace checks.
+Review idle targets in **Workspaces &amp; sessions** before closing them. On Ctrl+C, the launcher defaults to keeping Herdr running. Choosing <code>N</code> requests a stop only for the server that launch started, subject to idle and empty-workspace checks.
 
 Finish active work and close dashboards, parent sessions and agents before removal:
 
@@ -61,7 +61,7 @@ Finish active work and close dashboards, parent sessions and agents before remov
 multivision remove
 ~~~
 
-The wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. Independent installations, projects and history remain in place. Direct npm uninstall bypasses integration cleanup.
+In the unreleased 1.0.10 candidate, the wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects and history remain in place. Direct npm uninstall bypasses integration cleanup.
 
 Ordinary npm updates skip MultiVision's active-work check. For a verified local archive, use <code>multivision update &lt;local-package.tgz&gt; --sha256 &lt;release-checksum&gt;</code>. The npm package omits legacy Windows wrappers and scheduled cleanup.
 

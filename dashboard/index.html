@@ -49,7 +49,7 @@
     </header>
     <div class="overview-actions" role="group" aria-label="Quick actions">
       <button id="overview-refresh" type="button">Refresh connections</button>
-      <button id="overview-teams" type="button" hidden>Sessions and workspaces</button>
+      <button id="overview-teams" type="button" hidden>Workspaces &amp; sessions</button>
       <a href="#configuration" id="overview-routine">Routine workflow · Not checked</a>
     </div>
     <p id="dashboard-herdr-feedback" class="muted workflow-feedback" role="status"></p>
@@ -224,7 +224,7 @@
     </div>
     <div class="settings-switch" role="group" aria-label="Settings sections">
       <button type="button" data-settings-view="connections" aria-pressed="true">Connections</button>
-      <button type="button" data-settings-view="teams" aria-pressed="false">Teams &amp; folders</button>
+      <button type="button" data-settings-view="teams" aria-pressed="false">Workspaces &amp; sessions</button>
       <button type="button" data-settings-view="preferences" aria-pressed="false">Preferences</button>
       <button type="button" data-settings-view="diagnostics" aria-pressed="false">Diagnostics</button>
     </div>
@@ -317,7 +317,7 @@
       </section>
     </section>
     <section id="resource-panel" class="card diagnostics-card" data-settings-panel="teams" hidden aria-labelledby="resource-title">
-      <div class="bar"><h2 id="resource-title">Herdr sessions</h2>
+      <div class="bar"><h2 id="resource-title">Workspaces &amp; sessions</h2>
         <div class="tabs workspace-tools">
           <button id="refresh-team-recovery" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"/></svg> Refresh</button>
           <button class="primary" type="button" id="bulk-review" aria-haspopup="dialog" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h10M3 18h10m3-4 5 5m0-5-5 5"/></svg> Bulk close</button>
@@ -325,9 +325,10 @@
       </div>
       <div class="resource-meta"><span id="resource-state" role="status"></span><span id="resource-time" class="muted"></span></div>
       <p id="workspaces-status" role="status"></p>
-      <details id="workspace-outcomes" hidden><summary>Workspace details</summary><ul></ul></details>
-      <details id="team-outcomes" hidden><summary>Team details</summary><ul></ul></details>
-      <details id="session-outcomes" hidden><summary>Session details</summary><ul></ul></details>
+      <details id="workspace-outcomes" hidden><summary>Workspace outcomes</summary><ul></ul></details>
+      <details id="team-outcomes" hidden><summary>Team outcomes</summary><ul></ul></details>
+      <details id="session-outcomes" hidden><summary>Session outcomes</summary><ul></ul></details>
+      <p class="resource-guide muted">Expand rows for actions. Stops and closures require confirmation.</p>
       <div id="resource-tree"></div>
       <details id="resource-unresolved" hidden><summary>Needs review</summary><ul></ul></details>
       <div id="resource-teams" hidden>

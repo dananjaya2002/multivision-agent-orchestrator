@@ -5,12 +5,12 @@ const {emitKeypressEvents} = require('node:readline');
 function formatPlan(summary, {applying=false}={}) {
   const [hooks,mcp] = summary.files;
   const lines = [
-    'MultiVision connection setup',
+    applying?'Codex changes':'MultiVision connection setup',
     '',
     '  '+(mcp.action==='update'?'[Update] Rename the existing connection to MultiVision.':
-      mcp.action==='none'?'[OK] MultiVision is already registered in Codex.':'[Add] Register MultiVision in Codex.'),
+      mcp.action==='none'?'[OK] MultiVision is already registered in Codex.':'[Add] Register the MultiVision MCP server.'),
     '  '+(hooks.action==='none'?'[OK] Codex session hooks are already set up.':
-      hooks.action==='update'?'[Update] Refresh the MultiVision session hooks in Codex.':'[Add] Set up the MultiVision session hooks in Codex.'),
+      hooks.action==='update'?'[Update] Refresh the MultiVision session hooks in Codex.':'[Add] Add MultiVision session hooks.'),
     '',
     'CEO settings and running agents are unchanged.'
   ];

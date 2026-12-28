@@ -25,6 +25,25 @@ function incompleteLayoutPins(layout,observed){
   observed.every(p=>typeof p.terminal==='string'&&p.terminal)&&saved.some(p=>!p.terminalId)&&saved.some(p=>p.terminalId)&&
   saved.every(p=>typeof p.paneId==='string'&&observed.some(q=>q.pane===p.paneId&&(!p.terminalId||q.terminal===p.terminalId)));
 }
+function anchoredLayoutDrift(layout,observed){
+ const saved=layout?.panes;
+ return Array.isArray(saved)&&saved.length>0&&Array.isArray(observed)&&observed.length>0&&observed.length<=32&&
+  unique(saved.map(p=>p.paneId))&&unique(observed.map(p=>p.pane))&&unique(observed.map(p=>p.terminal))&&
+  observed.every(p=>typeof p.pane==='string'&&typeof p.terminal==='string'&&p.terminal)&&
+  (saved.length!==observed.length||observed.some(q=>!saved.some(p=>p.paneId===q.pane)))&&
+  saved.some(p=>p.terminalId&&observed.some(q=>q.pane===p.paneId&&q.terminal===p.terminalId));
+}
+// Retired layouts may retain pane IDs but have new terminal identities after
+// a native restore. Offer only an individual review, never mark them managed.
+function regeneratedTerminalPins(layout,observed){
+ const saved=layout?.panes;
+ return !!layout?.retiredAt&&Array.isArray(saved)&&saved.length>0&&
+  Array.isArray(observed)&&observed.length===saved.length&&observed.length<=32&&
+  unique(saved.map(p=>p.paneId))&&unique(observed.map(p=>p.pane))&&unique(observed.map(p=>p.terminal))&&
+  observed.every(q=>typeof q.pane==='string'&&typeof q.terminal==='string'&&q.terminal)&&
+  saved.every(p=>typeof p.paneId==='string'&&observed.some(q=>q.pane===p.paneId))&&
+  saved.some(p=>p.terminalId&&observed.some(q=>q.pane===p.paneId&&q.terminal!==p.terminalId));
+}
 function collectClaims(state){
  const layouts=new Map(),records=[];
  for(const session of Object.values(state.sessions||{})){
@@ -84,10 +103,10 @@ function projectResourceInventory(state,owner,native,{now=c.ISO}={}){
     !claim.layout.closedAt&&claim.layout.ownerId===claim.session.id&&claim.layout.workspaceId===w.id&&
     !activeClaims.length&&row.agentInspection==='verified'&&Array.isArray(row.agents)&&
     row.agents.every(a=>typeof a.workspaceId==='string'&&a.workspaceId!==w.id)&&
-    incompleteLayoutPins(claim.layout,w.paneIdentity);
+    (incompleteLayoutPins(claim.layout,w.paneIdentity)||anchoredLayoutDrift(claim.layout,w.paneIdentity)||regeneratedTerminalPins(claim.layout,w.paneIdentity));
    const workspace={key:key('workspace',row.name,w.id),id:w.id,label:w.label,paneCount:w.paneCount,origin,
     agentInspection:session.agentInspection,teams:[],agents:[],...(savedReviewAvailable?{savedReviewAvailable:true}:{}),
-    ...(origin==='managed'?{managed:{...ownerRow,presence:'open'}}:origin==='unverified'?{reason:'Recorded workspace ownership does not match verified current panes. Review the saved record separately.'}:{})};
+    ...(origin==='managed'?{managed:{...ownerRow,presence:'open'}}:origin==='unverified'?{reason:'Saved ownership differs from current panes. Review the workspace individually.'}:{})};
    if(origin==='managed')attachedWorkspaces.add(w.id);
    session.workspaces.push(workspace);
   }

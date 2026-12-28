@@ -668,6 +668,10 @@ async function previewCodexDisconnection(context=nativeContext()) {
   return {summary,revision};
 }
 
+async function previewCodexDisconnectionForPackageRemoval(context=nativeContext({allowMissingCodex:true})) {
+  return previewCodexDisconnection(context);
+}
+
 async function verifyCodexReadyForPackageRemoval(context=nativeContext({allowMissingCodex:true})) {
   const {summary}=await previewCodexDisconnection(context);
   return summary.files.every(file=>file.state==='absent');
@@ -721,4 +725,4 @@ async function inspectCodexConnection(context) {
   return {hooks,mcp,source};
 }
 module.exports = {run,schedulerAvailable,prepareDashboardConfig,prepareProjectlessDashboardConfig,ensureIdle,formatFolderRegistration,inspectCodexConnection,previewCodexConnection,applyCodexConnection,
-  previewCodexDisconnection,applyCodexDisconnection,verifyCodexReadyForPackageRemoval,previewFolderRegistration,applyFolderRegistration};
+  previewCodexDisconnection,previewCodexDisconnectionForPackageRemoval,applyCodexDisconnection,verifyCodexReadyForPackageRemoval,previewFolderRegistration,applyFolderRegistration};
