@@ -9,20 +9,21 @@ test('runtime policy distinguishes required, recommended, supported, and unverif
  const cases=[
   ['v18.20.8','required',false,true],['v21.7.3','required',false,true],
   ['v22.14.0','recommended',true,true],['v22.24.0','recommended',true,true],
-  ['v24.16.0','recommended',true,true],['v24.24.0','supported',true,false],
+  ['v24.16.0','supported',true,false],['v24.24.0','supported',true,false],
   ['v24.25.0','supported',true,false],['v24.24.0-rc.1','unverified',true,false],
-  ['v23.0.0','unverified',true,true],['v25.1.0','unverified',true,false],
-  ['v26.15.1','unverified',true,false],['not a version','required',false,true]
+  ['v23.0.0','recommended',true,true],['v25.1.0','supported',true,false],
+  ['v26.15.1','supported',true,false],['not a version','required',false,true]
  ];
  for(const [v,status,can_continue,offer_update] of cases){
   const policy=assess(v); assert.deepEqual([policy.status,policy.can_continue,policy.offer_update],[status,can_continue,offer_update],v);
  }
  assert.match(assess('22.14.0').message,/older than v22\.24\.0/);
- assert.match(assess('24.16.0').message,/newer Node\.js 24 LTS/);
+ assert.match(assess('24.16.0').message,/24 or later/);
+ assert.doesNotMatch(assess('24.16.0').message,/update|newer/i);
 });
 
 test('setup offers a one-time explicit upgrade review, decline continues only when supported',async()=>{
- for(const [version,answer,continuing,opens] of [['v22.14.0','n',true,0],['v22.14.0','',true,0],['v24.16.0','y',false,1],['v22.14.0',null,false,0],['v20.20.2','n',false,0],['v20.20.2','y',false,1]]){
+ for(const [version,answer,continuing,opens] of [['v22.14.0','n',true,0],['v22.14.0','',true,0],['v23.0.0','y',false,1],['v22.14.0',null,false,0],['v20.20.2','n',false,0],['v20.20.2','y',false,1]]){
   let prompts=0,browsers=0;const lines=[];
   const result=await review({version,ask:async text=>{assert.equal(text,'Update Node.js? [y/N] ');prompts++;return answer;},openDownload:async()=>browsers++,write:line=>lines.push(line)});
   assert.equal(result,continuing);assert.equal(prompts,1);assert.equal(browsers,opens);
@@ -30,7 +31,15 @@ test('setup offers a one-time explicit upgrade review, decline continues only wh
  }
 });
 
-test('noninteractive diagnostics and newer unverified versions never launch an update',async()=>{
+test('Node 24 or newer stable setup accepts the current version without prompting',async()=>{
+ for(const version of ['v24.16.0','v24.24.0','v25.1.0','v26.15.1']){
+  const lines=[];
+  assert.equal(await review({version,ask:()=>assert.fail('must not ask to update'),openDownload:()=>assert.fail('must not open installer'),write:line=>lines.push(line)}),true);
+  assert.ok(lines[0].startsWith('[OK] Node.js '+version));
+ }
+});
+
+test('noninteractive diagnostics and newer versions never launch an update',async()=>{
  for(const [version,canContinue] of [['v26.15.1',true],['v24.24.0',true],['v20.20.2',false]]){
   assert.equal(await review({version,write:()=>{},openDownload:()=>assert.fail('must not open installer')}),canContinue);
  }

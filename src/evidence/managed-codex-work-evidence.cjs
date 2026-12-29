@@ -41,7 +41,7 @@ function samePath(given,expected,{fixtureRelative=false}={}){
  const native=s=>process.platform==='win32'?s.replace(/\//g,'\\').toLowerCase():s;
  return native(actual)===native(expected);
 }
-function turns(rows,context,role,{managedFixed=false,managedEdit=false}={}){
+function boundTurn(rows,context,role){
  if(!Array.isArray(rows)||rows.length>maxRows||!UUID.test(context.sessionId||'')||
     !assignment.test(context.assignmentId||'')||!HASH.test(context.promptSha256||'')||
     typeof context.initializationToken!=='string'||!/^ROLE_READY_[a-f0-9]{12}$/i.test(context.initializationToken)||
@@ -61,15 +61,32 @@ function turns(rows,context,role,{managedFixed=false,managedEdit=false}={}){
     Date.parse(rows[start].timestamp)<context.dispatchedNotBefore||rows.slice(start+1,ix).some(user))return null;
  const end=rows.findIndex((r,i)=>i>ix&&(user(r)||startTypes.has(tasks(r)?.type)||endTypes.has(tasks(r)?.type)));
  const ended=tasks(rows[end]);
- if(!endTypes.has(ended?.type)||ended.type==='turn_aborted'||ended.turn_id!==id||ended.error)return null;
- const beforePrompt=rows.slice(start+1,ix),range=rows.slice(start+1,end),segment=rows.slice(ix+1,end);
+ if(end!==-1&&(!endTypes.has(ended?.type)||ended.turn_id!==id))return null;
+ const beforePrompt=rows.slice(start+1,ix),range=rows.slice(start+1,end===-1?rows.length:end);
+ const modelRows=range.filter(r=>r?.type==='turn_context');
+ if(!modelRows.length||modelRows.some(r=>r.payload?.turn_id!==id||r.payload.model!==context.model||!samePath(r.payload.cwd,context.cwd)))return null;
+ return {start,ix,end,id,ended,beforePrompt};
+}
+// A Herdr prompt error or an idle snapshot does not prove that a native
+// assignment was never delivered. Only the pinned transcript's terminal turn
+// event establishes settlement; an interrupted turn is never a receipt.
+function turnState(rows,context={}){
+ const role=context.operation==='edit'?'engineer':context.operation==='test'?'fixed-qa':null;
+ const bound=role&&boundTurn(rows,context,role);
+ if(!bound)return 'unverified';
+ if(bound.end===-1)return 'pending';
+ if(rows.slice(bound.end+1).some(r=>user(r)||startTypes.has(tasks(r)?.type)||endTypes.has(tasks(r)?.type)))return 'unverified';
+ return bound.ended.type==='turn_aborted'?'interrupted':'complete';
+}
+function turns(rows,context,role,{managedFixed=false,managedEdit=false}={}){
+ const bound=boundTurn(rows,context,role);
+ if(!bound||bound.end===-1||bound.ended.type==='turn_aborted'||bound.ended.error)return null;
+ const {start,ix,end,id,beforePrompt}=bound,segment=rows.slice(ix+1,end);
  const beforeTools=beforePrompt.some(r=>r?.type==='response_item'&&
     !['message','reasoning','additional_tools'].includes(r.payload?.type)||r?.type==='event_msg'&&
     (unsafeEvents.test(r.payload?.type||'')||
      ['item_started','item_completed'].includes(r.payload?.type)&&!benignItems.has(r.payload?.item?.type)));
  if(beforeTools)return null;
- const modelRows=range.filter(r=>r?.type==='turn_context');
- if(!modelRows.length||modelRows.some(r=>r.payload?.turn_id!==id||r.payload.model!==context.model||!samePath(r.payload.cwd,context.cwd)))return null;
  const finals=segment.map((r,i)=>assistant(r)&&r.payload.phase==='final_answer'?i:-1).filter(i=>i>=0);
  if(finals.length!==1)return null;
  const final=getText(segment[finals[0]]),reported=parseReport(final,context.assignmentId,role);
@@ -190,4 +207,4 @@ function observeFixed(rows,ctx={}){
  return {stage:'native-receipt',receipt:{version:VERSION,operation:'test',model:ctx.model,sessionId:ctx.sessionId,
   assignmentId:ctx.assignmentId,turnId:x.id,proofSha256:sha(JSON.stringify([ctx.sessionId,ctx.assignmentId,ctx.promptSha256,x.id,x.call,receipt.hash,x.final]))}};
 }
-module.exports={VERSION,observe,observeFixed};
+module.exports={VERSION,observe,observeFixed,turnState};

@@ -171,6 +171,18 @@ test('isolated shutdown tolerates no-response, never reissues stop, and requires
   {processExited:()=>false,delay:async()=>{}}),e=>e.code==='native_server_exit_unverified');
 });
 
+test('isolated shutdown retains an unresolved native assignment instead of killing its owned endpoint',async()=>{
+ const {verifyBatchShutdown}=require('../src/setup/compatibility-codex-batch.cjs');
+ let stopped=0,statusReads=0;
+ const status=()=>{statusReads++;return 'status: running exact';},owns=x=>x.endsWith(' exact');
+ await assert.rejects(()=>verifyBatchShutdown(status,owns,()=>{stopped++;},
+  {workSettled:()=>false,processExited:()=>false,delay:async()=>{}}),e=>e.code==='native_work_exit_unverified');
+ assert.equal(statusReads,0);assert.equal(stopped,0);
+ let checks=0;
+ await assert.rejects(()=>verifyBatchShutdown(status,owns,()=>{stopped++;},
+  {workSettled:()=>++checks===1,processExited:()=>false,delay:async()=>{}}),e=>e.code==='native_work_exit_unverified');
+ assert.equal(statusReads,1);assert.equal(stopped,0);
+});
 test('shared catalog grammar accepts fifth Luna metadata shapes and rejects any tool call, property breakout or unbound identifier',()=>{
  const {passiveCatalog}=require('../src/evidence/codex-code-mode-proof.cjs');
  const x=input=>({type:'custom_tool_call',name:'exec',input});

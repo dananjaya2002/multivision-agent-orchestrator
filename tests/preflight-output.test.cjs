@@ -1,14 +1,16 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),{spawnSync}=require('node:child_process');
-const {formatPreflight}=require('../src/setup/preflight-output.cjs');
+const {formatPreflight,formatDoctor}=require('../src/setup/preflight-output.cjs');
+const {assessNodeVersion}=require('../src/setup/node-version-policy.cjs');
 
 const report={
- node:'v24.16.0',config:'C:\\Work\\Demo\\organization.json',role_count:2,specialist_limit:2,
+ node:'v24.16.0',node_compatibility:assessNodeVersion('v24.16.0'),config:'C:\\Work\\Demo\\organization.json',role_count:3,specialist_limit:2,
  projects:[{key:'demo',exists:true}],
  roles:[
   {role:'ceo',instructions:'valid',model:'configured-model',harness:'codex',entitlement:'not_verified'},
-  {role:'notetaker',instructions:'valid',model:'local-model',harness:'opencode',entitlement:'not_verified'}
+  {role:'notetaker',instructions:'valid',model:'local-model',harness:'opencode',entitlement:'not_verified'},
+  {role:'qa',instructions:'valid',model:'choose-with-codex',harness:'codex',entitlement:'not_verified'}
  ],
  agent_adapters:[{harness:'codex',launch:true}],
  harness_binaries:[{harness:'codex',binary_present:true},{harness:'opencode',binary_present:true}],
@@ -19,9 +21,27 @@ const report={
 test('preflight report leads with status and separates configured models from verified checks',()=>{
  const out=formatPreflight(report);
  for(const label of ['Status: Basic checks passed','Herdr server: reachable','Project folders: 1/1 found',
-  'Role instructions: 2/2 valid','CEO: Codex / configured-model','Note-taker: OpenCode / local-model',
-  'Configured roles (model access not verified)','Still to verify live','Live CEO and specialist delegation'])assert.ok(out.includes(label),label);
- assert.doesNotMatch(out,/What to check next|agent_adapters/);
+  'Role instructions: 3/3 valid','CEO: Codex / configured-model','Note-taker: OpenCode / local-model',
+  'QA: Codex / Choose a model','Configured roles (model access not verified)'])assert.ok(out.includes(label),label);
+ assert.match(out,/\[OK\] Node\.js: v24\.16\.0/);
+ assert.doesNotMatch(out,/What to check next|agent_adapters|Still to verify live|Live CEO and specialist delegation|choose-with-codex|newer Node\.js/);
+});
+
+test('both text diagnostics suppress optional warnings on Node 24 and newer, retaining old or unknown version cautions',()=>{
+ for(const format of [formatPreflight,formatDoctor]){
+  for(const config_status of [undefined,'not_initialized']){
+   for(const [node,warning] of [
+    ['v24.16.0',false],['v24.24.0',false],['v25.1.0',false],['v26.15.1',false],
+    ['v24.24.0-rc.1',true],['v22.14.0',true],['v23.0.0',true],['v20.20.2',true],['not a version',true]
+   ]){
+    const policy=assessNodeVersion(node);
+    const text=format({...report,config_status,node,node_compatibility:policy,readiness:policy.can_continue?'basic_checks_pass':'attention_required'});
+    assert.ok(text.includes((warning?'[!]  ':'[OK] ')+'Node.js: '+node),node);
+    assert.equal(text.includes(policy.message),warning,node);
+    if(!policy.can_continue&&config_status!=='not_initialized')assert.match(text,/Run multivision init in a fresh terminal after updating Node\.js/);
+   }
+  }
+ }
 });
 
 test('preflight reports failures and next steps without terminal control sequences',()=>{
@@ -74,7 +94,7 @@ test('doctor terminal presents configured checks and build identity; pipe and --
  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
  const preload=path.join(tmp,'preload.cjs'),cli=require.resolve('../src/cli.cjs');
  const doctor=require.resolve('../src/setup/doctor.cjs'),version=require.resolve('../src/setup/version.cjs');
- const legacy={node:report.node,config:report.config,data:'C:/Demo/data',projects:report.projects,models:[],maxSpecialists:2,herdr_server:'reachable'};
+ const legacy={node:report.node,node_compatibility:report.node_compatibility,config:report.config,data:'C:/Demo/data',projects:report.projects,models:report.roles.map(({role,model})=>({role,model})),maxSpecialists:2,herdr_server:'reachable'};
  const build={version:'1.0.9',setupId:'testsetup',revision:'a'.repeat(40)};
  fs.writeFileSync(preload,
   'require('+JSON.stringify(doctor)+').check=async(options)=>JSON.parse(options?.text?process.env.MV_DOCTOR_TEXT:process.env.MV_DOCTOR_JSON);'+
@@ -88,8 +108,9 @@ test('doctor terminal presents configured checks and build identity; pipe and --
  const out=invoke(true);
  assert.equal(out.status,0,out.stderr);
  assert.match(out.stdout,/^MultiVision doctor/);
- for(const text of ['Status: Basic checks passed','Version: 1.0.9','Setup ID: testsetup','Source revision:', 'Herdr server: reachable','Data: C:/Demo/data','Still to verify live'])assert.ok(out.stdout.includes(text),text);
+ for(const text of ['Status: Basic checks passed','Version: 1.0.9','Setup ID: testsetup','Source revision:', 'Herdr server: reachable','Data: C:/Demo/data','QA: Codex / Choose a model','Configured roles (model access not verified)'])assert.ok(out.stdout.includes(text),text);
  assert.match(out.stdout,/\x1b\[32m\[OK\]/);
+ assert.doesNotMatch(out.stdout,/Still to verify live|Live CEO and specialist delegation|choose-with-codex|newer Node\.js/);
  const plain=invoke(false,{},'--text');
  assert.equal(plain.status,0,plain.stderr);
  assert.doesNotMatch(plain.stdout,/\x1b/);

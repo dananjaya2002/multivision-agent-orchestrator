@@ -40,7 +40,7 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
  selectMcp=(cwd,args,selection)=>require('../runtimes/codex-cli.cjs').verifiedMcpSelection(cwd,selection,args),
  ack=(rec,live)=>require('../sessions/role-acknowledgment.cjs').transcriptAcknowledgment(rec,rec.initializationToken,live,home)
 }={}){
- let active;
+ let active,pendingShutdownReview=false;
  const rootId=ROOT.test(path.basename(base||''))&&ids.samePath(fs.realpathSync.native(base),base)&&ids.directory(base);
  if(routineScope!==require('./compatibility-codex-binding.cjs').ROUTINE_SCOPE||!rootId||!STAMP.test(ownerId||'')||!BATCH.test(batchId||'')||selection?.runtime!=='codex'||
     !require('../runtimes/codex-direct-text.cjs').validModel(selection.model)||!STAMP.test(selection.fingerprint||'')||
@@ -113,11 +113,12 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   }
   await waitReady(b,15000);
   b.initializationToken=initializationToken;b.initializationAttemptedAt=new Date(now()).toISOString();
+  pendingShutdownReview=true;
   await h(['agent','prompt',b.name,'Initialization only. Do not use tools. Reply with exactly this token, without punctuation:\n'+initializationToken,'--wait','--timeout','20000'],24000);
   await waitReady(b,22000);
   const acknowledged=await live(b),fresh=ack(b,acknowledged);
   if(!UUID.test(fresh||''))throw fail('native_proof_missing');
-  b.codexSessionId=fresh;
+  b.codexSessionId=fresh;pendingShutdownReview=false;
   return {b,baseline,assignmentId,qa:input};
  }
  async function waitReady(b,budget){
@@ -128,10 +129,10 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   }while(now()<until);
   throw fail('generation_blocked');
  }
- async function exit(b){
+ async function exit(b,settled=()=>true){
   try{
    if(await shell(b)===b.shellPid&&b.shellPid){active=null;return {when:now(),shell:b.shellPid};}
-   if(!ready(await live(b)))return null;
+   if(!ready(await live(b))||!settled())return null;
    // /exit goes only to the exact verified idle native worker, never to a prompt.
    await h(['agent','prompt',b.name,'/exit'],8000);
   }catch{}
@@ -145,28 +146,48 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
  async function run(op){
   if(active)return stage('blocked','generation_blocked');
   let launched,receipt=null,inventory=null,code=op==='edit'?'native_patch_receipt_missing':'native_fixed_receipt_missing',anchor=null;
+  let dispatched=false,settled=()=>true;
   try{
    launched=await launch(op);
    const {b,assignmentId,baseline,qa}=launched,prompt=instructions(op,batchId,assignmentId),sent=now();
    if(qa)anchor=check.arm(qa,b,baseline,sent);
    if(!await eligibleAfterLaunch(b))throw fail('native_pane_identity_mismatch');
-   await h(['agent','prompt',b.name,prompt,'--wait','--timeout','35000'],40000);
-   await waitReady(b,17000);
-   const until=now()+6000;
+   const context={operation:op,sessionId:b.codexSessionId,assignmentId,promptSha256:hash(prompt),
+    initializationToken:b.initializationToken,dispatchedNotBefore:sent,model:b.model,cwd:b.cwd,
+    taskId:batchId,projectKey:'codex-probe'};
+   const state=rows=>observed.turnState(rows,context);
+   const isSettled=x=>x==='complete'||x==='interrupted';
+   dispatched=true;pendingShutdownReview=true;
+   settled=()=>isSettled(state(transcriptRows(b,home)));
+   // A failed prompt response can still deliver a queued assignment later.
+   // Never send it twice, and never issue /exit based on stale idle alone.
+   try{await h(['agent','prompt',b.name,prompt,'--wait','--timeout','35000'],40000);}catch{}
+   const until=now()+23000;
+   let completed=false;
    do{
-    const rows=transcriptRows(b,home);
-    const fixed=qa&&check.readReceipt(qa,anchor);
-    const final=(qa?'CHECK: '+(fixed?.marker||''):'EDIT: ready')+'\n'+footer(assignmentId);
-    const values={operation:op,sessionId:b.codexSessionId,assignmentId,promptSha256:hash(prompt),
-     initializationToken:b.initializationToken,dispatchedNotBefore:sent,model:b.model,cwd:b.cwd,
-     taskId:batchId,projectKey:'codex-probe',final,...(qa?{receipt:fixed}:{})};
-    if(rows)receipt=(qa?observed.observeFixed(rows,values):observed.observe(rows,values)).receipt;
-    if(receipt)break;await delay(400);
+    if(cancelled())throw fail('generation_blocked');
+    const v=await live(b);
+    if(v.agent_status==='blocked')throw fail('native_owner_action');
+    const rows=transcriptRows(b,home),turn=state(rows);
+    if(ready(v)&&isSettled(turn)){
+     if(turn==='interrupted'){code='native_turn_interrupted';break;}
+     completed=true;
+     const fixed=qa&&check.readReceipt(qa,anchor);
+     const final=(qa?'CHECK: '+(fixed?.marker||''):'EDIT: ready')+'\n'+footer(assignmentId);
+     const values={...context,final,...(qa?{receipt:fixed}:{})};
+     receipt=(qa?observed.observeFixed(rows,values):observed.observe(rows,values)).receipt;
+     if(receipt)break;
+    }
+    await delay(400);
    }while(now()<until);
-   inventory=check.inventory(b.cwd,check.READY,baseline);
-   if(!inventory||qa&&JSON.stringify(inventory.fileIdentity)!==JSON.stringify(baseline.fileIdentity))code='fixture_unverified';
+   if(!settled())code='generation_blocked';
+   else if(completed){
+    inventory=check.inventory(b.cwd,check.READY,baseline);
+    if(!inventory||qa&&JSON.stringify(inventory.fileIdentity)!==JSON.stringify(baseline.fileIdentity))code='fixture_unverified';
+   }
   }catch(error){if(error?.code)code=error.code;}
-  const b=launched?.b||active,end=b&&await exit(b);
+  const b=launched?.b||active,end=b&&(!pendingShutdownReview||dispatched&&settled())&&await exit(b,settled);
+  if(end)pendingShutdownReview=false;
   if(!receipt||!inventory||!end||!await still())return stage('blocked',end||!b?code:
    ['native_owner_action','native_shell_not_ready','native_pane_identity_mismatch','runtime_unverified'].includes(code)?code:'generation_blocked');
   const after=check.inventory(b.cwd,check.READY,launched.baseline);
@@ -179,6 +200,6 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   return ready(await live(coordinatorRecord))&&r.length===2&&r.every(a=>
    a.name===b.name&&a.pane_id===b.paneId||a.name===coordinatorRecord.name&&a.pane_id===coordinatorRecord.paneId)&&ready(await live(b));
  }
- return {run,owned};
+ return {run,owned,requiresCleanupReview:()=>pendingShutdownReview};
 }
 module.exports={create,instructions,footer,transcript};

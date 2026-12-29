@@ -13,6 +13,7 @@ const reasons=Object.freeze({
  native_duplicate_tool_calls:'The selected model repeated the one-time native request. No duplicate action was accepted.',
  native_output_truncated:'The selected model reached its output limit before producing valid native evidence.',
  native_patch_receipt_missing:'The exact native Codex patch receipt could not be verified.',
+ native_turn_interrupted:'The exact native Codex turn was interrupted. No capability pass was inferred.',
  native_fixed_receipt_missing:'The exact native Codex fixed check receipt could not be verified.' ,
  scoped_lane_unavailable:'This managed capability is not yet available for the selected runtime.',
  cleanup_unverified:'Disposable cleanup could not be verified. Nothing outside the owned scratch was changed.',
@@ -34,6 +35,7 @@ const reason=code=>reasons[code]||moreReasons[code];
 const statuses=['passed','failed','blocked','unavailable'];
 const cleanupDetails=Object.freeze({
  native_shutdown_unverified:'The exact named Herdr endpoint could not be confirmed stopped.',
+ native_work_exit_unverified:'The isolated native assignment may still be running. Review its retained test session before another run.',
  native_server_exit_unverified:'The named endpoint stopped, but its owned native server process exit was not confirmed.',
  native_runner_exit_unverified:'The isolated task runner exit was not confirmed.',
  scratch_owner_unverified:'The disposable scratch ownership or inventory could not be verified.',
