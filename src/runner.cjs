@@ -632,12 +632,17 @@ async function runTask(sid,taskId) {
  if(!pending.length)break;
  for(const role of pending){
   const record=s.workers[role],assignmentId=task.assignmentIds[role],resources=require('./lifecycle/resource-lifecycle.cjs');
+  const compatibilityContext={ticket:process.env.HSO_COMPAT_BATCH_TICKET,secret:process.env.HSO_COMPAT_BATCH_SECRET,
+   data:c.DATA_DIR,configPath:c.CONFIG_PATH,endpoint:process.env.HERDR_SOCKET_PATH};
+  const batchBinding=(ss,tt,worker)=>require('./setup/compatibility-codex-binding.cjs').activeReadBinding(worker,tt,ss,compatibilityContext);
+  const syntheticRead=compatibilityContext.ticket||compatibilityContext.secret?batchBinding(s,task,record):null;
   const currentWorker=async()=>{
    const {ss,tt}=await currentTask(),worker=ss.workers[role];
    if(tt.assignmentIds?.[role]!==assignmentId||!resources.sameWorker(worker,record)||!resources.assignmentWorkerMatches(tt,role,worker)||
       worker.phase!=='ready'||worker.exitRequestedAt)throw Error('Specialist assignment changed while awaiting native approval');
    projects.assertWorker(tt,worker);
-   return {worker,tt};
+   if(syntheticRead&&JSON.stringify(batchBinding(ss,tt,worker))!==JSON.stringify(syntheticRead))throw Error('The isolated compatibility read scope changed.');
+   return {worker,tt,ss};
   };
   try{
    await currentWorker();
@@ -646,11 +651,17 @@ async function runTask(sid,taskId) {
     active:async()=>{await currentWorker();return true;},
     observe:async()=>{const {worker}=await currentWorker();return owned.observe(worker);},
     terminalFailure:async()=>{const {worker,tt}=await currentWorker();return adapter.id==='opencode'&&!!await adapter.assignmentFailure?.(worker,tt,role);},
+    ...(syntheticRead?{settled:async()=>{const {ss,tt}=await currentWorker();
+     return !!require('./evidence/managed-codex-proof.cjs').currentReadReport(ss,tt,undefined,syntheticRead);}}:{}),
     update:async status=>{await c.withState(st=>{
      const ss=st.sessions[sid],tt=ss?.tasks.find(t=>t.id===taskId),worker=ss?.workers[role];
      if(!tt||ss.endRequestedAt||tt.cancelRequestedAt||tt.assignmentIds?.[role]!==assignmentId||!resources.assignmentWorkerMatches(tt,role,worker))
       throw Error('Specialist assignment changed while recording approval status');
-     tt.state='awaiting_report';tt.ceoStatus=result.agent.agent_status;tt.delegations[role]=status;
+     tt.state='awaiting_report';tt.ceoStatus=result.agent.agent_status;
+     // The private one-time read remains armed for the same exact pending
+     // assignment; a stale initialization idle/done snapshot cannot disarm it.
+     if(syntheticRead&&JSON.stringify(batchBinding(ss,tt,worker))!==JSON.stringify(syntheticRead))throw Error('The isolated compatibility read scope changed.');
+     tt.delegations[role]=syntheticRead?(status==='blocked'?'blocked':'dispatch_uncertain'):status;
     });}
    });
   }catch(error){error.workerApprovalUnverified=true;throw error;}

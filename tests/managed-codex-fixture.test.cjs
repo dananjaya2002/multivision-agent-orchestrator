@@ -131,3 +131,17 @@ test('managed fixed read refuses changed assignment state and invalid startup lo
  assert.ok(x.call(request).error);
  assert.equal(fs.existsSync(x.receiptFile),false);
 });
+
+test('only the exact pending one-use synthetic assignment is armed after a transport ambiguity',t=>{
+ const x=managedFixture(t),{task,worker,id}=x.arm(),tool=x.makeTool();
+ task.delegations.notetaker='dispatch_uncertain';x.save();
+ assert.match(x.call(tool).error.message,/not armed/);
+ task.assignmentWorkers.notetaker.promptHash='a'.repeat(64);task.assignmentWorkers.notetaker.dispatchedNotBefore=Date.now();
+ for(const state of ['queued','done','reported','completed']){
+  task.state=state;x.save();assert.match(x.call(tool).error.message,/not armed/);
+ }
+ task.state='running';task.cancelRequestedAt='cancelled';x.save();assert.match(x.call(tool).error.message,/not armed/);
+ delete task.cancelRequestedAt;task.assignmentWorkers.notetaker.assignmentId='b'.repeat(24);x.save();assert.match(x.call(tool).error.message,/not armed/);
+ task.assignmentWorkers.notetaker.assignmentId=id;worker.exitRequestedAt='retiring';x.save();assert.match(x.call(tool).error.message,/not armed/);
+ delete worker.exitRequestedAt;x.save();assert.deepEqual(x.call(tool).result.content,[{type:'text',text:x.marker}]);assert.ok(x.call(tool).error);
+});

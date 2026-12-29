@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.0.12 (unreleased)
+## 1.0.13 (unreleased)
+
+- Recover the exact isolated Read and Delegate assignment after ambiguous native dispatch; require a verified worker completion and actual fixture receipt before collection, with no duplicate assignment.
+- Open the normal dashboard on Overview, including without a configured project, preserving explicit task navigation.
+
+- Allow a bounded 30-second Windows owner-only credential creation attempt; preserve independent ACL verification and fail closed without retry on uncertain creation.
+
+- Simplify Doctor and Preflight: show stable Node.js 24 and newer as OK, retain actionable older-version warnings and optional update review below 24, use the neutral “Choose a model” label, and omit the verbose live-verification checklist from text output.
+- Address the delayed native dispatch race in synthetic Codex compatibility checks without weakening exact assignment, native capability and exit evidence requirements.
+
+## 1.0.12
 
 - Verify full-width file identities consistently across Windows Node.js 22 and 24. When the path reports an unspecified device, require a second independent handle to confirm the actual volume and file ID. Preserve strict checks for changed, redirected, or linked files.
 - Use the same verification in synthetic workspaces, fixed QA checks, managed receipts and report readers. Keep earlier approved fixtures and ownership receipts protected, and support bounded append-only coordinator transcript recovery. Resolve native owned transcript and report paths even when the configured Windows base is an alias; do not traverse junctions or linked directories during transcript discovery.

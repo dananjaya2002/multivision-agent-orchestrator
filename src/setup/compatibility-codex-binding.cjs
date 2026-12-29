@@ -43,8 +43,19 @@ function launchArgs(record,task,context={}){
   if(scope?.required_roles?.join(',')!=='notetaker'||scope?.testing!==false)throw Error();
   const settings={command:process.execPath,args:[require.resolve('./managed-codex-fixture.cjs'),cwd,v.fixtureHash,p.join(data,'state.json'),v.nonce],
    cwd,enabled:true,required:true,enabled_tools:['read_fixture'],'tools.read_fixture.approval_mode':'approve',tool_timeout_sec:25};
-  return {before:args,after:Object.entries(settings).flatMap(([k,x])=>['-c','mcp_servers.mvread.'+k+'='+JSON.stringify(x)]),expectedMcp:'mvread'};
+  return {before:args,after:Object.entries(settings).flatMap(([k,x])=>['-c','mcp_servers.mvread.'+k+'='+JSON.stringify(x)]),expectedMcp:'mvread',readBinding:Object.freeze({sessionId:v.sessionId,taskId:task.id,directory:cwd,
+    statePath:p.join(data,'state.json'),nonce:v.nonce,expectedHash:v.fixtureHash,selectedModel:v.model})};
  }catch{throw Error('The isolated compatibility Codex launch was not verified.');}
+}
+// Reuse the same private launch attestation for broker observation, never a
+// project-name heuristic. The normal broker has no private batch ticket.
+function activeReadBinding(record,task,session,context={}){
+ if(!context.ticket&&!context.secret)return null;
+ const lane=launchArgs(record,task,context)?.readBinding;
+ if(!lane||lane.sessionId!==session?.id||!['running','awaiting_report'].includes(task?.state)||
+    task.cancelRequestedAt||session.endRequestedAt)
+  throw Error('The isolated compatibility read assignment was not verified.');
+ return lane;
 }
 function runnerOptions(record,task,env=process.env){
  // Only this one native compatibility launch lane needs the task variable
@@ -53,4 +64,4 @@ function runnerOptions(record,task,env=process.env){
  if(!task?.id||task.projectKey!==KEY)throw Error('The isolated compatibility Codex launch task is unavailable.');
  return {task};
 }
-module.exports={KEY,ROUTINE_SCOPE,launchArgs,runnerOptions};
+module.exports={KEY,ROUTINE_SCOPE,launchArgs,runnerOptions,activeReadBinding};

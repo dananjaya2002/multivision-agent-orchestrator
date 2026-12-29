@@ -37,7 +37,7 @@ async function followWorker(options){
    throw Object.assign(new Error('Specialist identity changed while awaiting approval; inspect original pane'),{workerApprovalUnverified:true});
   const status=live.agent_status;
   if(status!==previous){await options.update(status);previous=status;}
-  if(['idle','done'].includes(status)&&live.interactive_ready)return {status,terminalFailure:false};
+  if(['idle','done'].includes(status)&&live.interactive_ready&&(!options.settled||await options.settled(live)))return {status,terminalFailure:false};
   if(status==='blocked'&&await options.terminalFailure?.())return {status,terminalFailure:true};
   if(!['blocked','working','idle','done'].includes(status))
    throw Object.assign(new Error('Specialist readiness uncertain while awaiting approval; inspect original pane'),{workerApprovalUnverified:true});

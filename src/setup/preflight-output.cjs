@@ -6,6 +6,19 @@ const runtimeName=id=>({codex:'Codex',opencode:'OpenCode',copilot:'Copilot'})[id
 const roleName=id=>({ceo:'CEO',cto:'CTO',qa:'QA',devops:'DevOps',notetaker:'Note-taker'})[id]||
  singleLine(id).replace(/^[a-z]/,first=>first.toUpperCase());
 
+const checkLine=(ok,label,color)=>{
+ const badge=ok?'[OK]':'[!]';
+ const mark=color?(ok?'\x1b[32m':'\x1b[33m')+badge+'\x1b[0m':badge;
+ return '  '+mark+(ok?' ':'  ')+label;
+};
+const nodeLines=(report,color)=>{
+ const label='Node.js: '+singleLine(report.node),policy=report.node_compatibility;
+ if(!policy)return ['  '+label];
+ if(policy.status==='supported')return [checkLine(true,label,color)];
+ return [checkLine(false,label,color),'       '+singleLine(policy.message)];
+};
+const modelName=id=>id==='choose-with-codex'?'Choose a model':singleLine(id)||'runtime default';
+
 const serverLabel=report=>report.herdr_server==='reachable'?'reachable':
  report.server_error_category==='permission_boundary'?'unreachable (permission boundary)':'unreachable';
 
@@ -16,8 +29,7 @@ function formatHeading(title,status,section){
 function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  if(report.config_status==='not_initialized')return [
   ...formatHeading(title,'Not initialized','Runtime'),
-  '  Node.js: '+singleLine(report.node),
-  ...(report.node_compatibility&&report.node_compatibility.status!=='supported'?['  [!] '+singleLine(report.node_compatibility.message)]:[]),
+  ...nodeLines(report,color),
   '  Herdr CLI: '+(report.herdr_binary_present?'found':'not found'),
   ...report.harness_binaries.map(runtime=>'  '+runtimeName(runtime.harness)+' CLI: '+(runtime.binary_present?'found':'not found')),
   '  Herdr server: '+serverLabel(report),'',singleLine(report.next_step)
@@ -25,17 +37,11 @@ function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  const passed=report.readiness==='basic_checks_pass';
  const issues=[];
  const lines=formatHeading(title,passed?'Basic checks passed':'Attention required','Runtime');
- const check=(ok,label)=>{
-  const badge=ok?'[OK]':'[!]';
-  const mark=color?(ok?'\x1b[32m':'\x1b[33m')+badge+'\x1b[0m':badge;
-  lines.push('  '+mark+(ok?' ':'  ')+label);
- };
+ const check=(ok,label)=>lines.push(checkLine(ok,label,color));
 
- lines.push('  Node.js: '+singleLine(report.node));
- if(report.node_compatibility&&report.node_compatibility.status!=='supported'){
-  check(false,singleLine(report.node_compatibility.message));
-  if(!report.node_compatibility.can_continue)issues.push('Run multivision init in a fresh terminal after updating Node.js.');
- }
+ lines.push(...nodeLines(report,color));
+ if(report.node_compatibility&&!report.node_compatibility.can_continue)
+  issues.push('Run multivision init in a fresh terminal after updating Node.js.');
  check(report.herdr_binary_present,'Herdr CLI: '+(report.herdr_binary_present?'found':'not found'));
  if(!report.herdr_binary_present)issues.push('Install Herdr or check that its launcher is on PATH.');
  const reachable=report.herdr_server==='reachable',permission=report.server_error_category==='permission_boundary';
@@ -58,10 +64,9 @@ function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  if(invalid.length)issues.push('Review the role instructions for: '+invalid.map(role=>roleName(role.role)).join(', ')+'.');
  lines.push('  Specialist limit: '+singleLine(report.specialist_limit),'','Configured roles (model access not verified)');
  for(const role of report.roles){
-  lines.push('  '+roleName(role.role)+': '+(role.harness?runtimeName(role.harness)+' / ':'')+(singleLine(role.model)||'runtime default'));
+  lines.push('  '+roleName(role.role)+': '+(role.harness?runtimeName(role.harness)+' / ':'')+modelName(role.model));
  }
  if(issues.length)lines.push('','What to check next',...issues.map(item=>'  - '+item));
- if(report.unverified.length)lines.push('','Still to verify live',...report.unverified.map(item=>'  - '+singleLine(item)));
  return lines.join('\n');
 }
 

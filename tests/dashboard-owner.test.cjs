@@ -782,7 +782,8 @@ test('normal dashboard checks an existing worktree and provisions a new one only
  assert.deepEqual(fs.readFileSync(fixture),original);
 });
 
-test('private launch initializes navigation without reloading the browser',async()=>{
+test('private launch defaults to Overview and preserves an explicit Tasks route',async()=>{
+ for(const initialRoute of ['', '#workflow']){
  const source=fs.readFileSync(require.resolve('../dashboard/app.js'),'utf8');
  const markup=fs.readFileSync(require.resolve('../dashboard/index.html'),'utf8');
  const node=()=>({children:[],contains(){return false},addEventListener(){},replaceChildren(...items){this.children=items;},append(...items){this.children.push(...items);},setAttribute(){},removeAttribute(){},querySelectorAll(){return []},querySelector(){return node()},classList:{toggle(){}},dataset:{},hidden:true});
@@ -793,10 +794,10 @@ test('private launch initializes navigation without reloading the browser',async
  const nav=[...primaryNav.matchAll(/<a href="#([^"]+)">/g)].map(([,id])=>({
   hash:'#'+id,setAttribute(key,value){this[key]=value;},removeAttribute(key){delete this[key];}
  }));
- const location={hash:'#k='+'a'.repeat(22),pathname:'/',search:''};
- const endpoints=[],events=new Map(),storage=new Map();
+ const token='a'.repeat(22),location={hash:initialRoute||('#k='+token),pathname:'/',search:''};
+ const endpoints=[],events=new Map(),storage=new Map(initialRoute?[['multivision-owner',token]]:[]);
  const context=vm.createContext({
-  location,history:{replaceState(){location.hash='';}},
+  location,history:{replaceState(_data,_title,url){location.hash=new URL(url,'http://fixture.invalid').hash;}},
   addEventListener:(type,callback)=>events.set(type,callback),
   sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
   document:{getElementById:id=>nodes.get(id),querySelectorAll:selector=>selector==='nav a'?nav:[],querySelector:node,createElement:node,createElementNS:node},
@@ -804,7 +805,7 @@ test('private launch initializes navigation without reloading the browser',async
   fetch:async(url,{headers})=>{
    assert.equal(headers['X-MultiVision-Owner'],'a'.repeat(22));
    endpoints.push(url);
-   return {ok:true,json:async()=>url==='/api/config'?{project:'demo',roles:[]}:
+   return {ok:true,json:async()=>url==='/api/config'?{project:null,projectless:true,historyOnly:true,roles:[]}:
     url==='/api/tasks'?{tasks:[]}:{agents:[]}};
   }
  });
@@ -812,9 +813,13 @@ test('private launch initializes navigation without reloading the browser',async
  vm.runInContext(source,context);
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
  await tick();
- assert.equal(location.hash,'');
+ assert.equal(location.hash,initialRoute);
+ assert.equal(storage.get('multivision-owner'),token);
  assert.deepEqual(endpoints,['/api/config','/api/capability-approvals','/api/ai-connections?cached=1','/api/tasks']);
- assert.equal(nodes.get('dashboard').hidden,false);
+ assert.equal(nodes.get('dashboard').hidden,!!initialRoute);
+ assert.equal(nodes.get('workflow').hidden,!initialRoute);
+ assert.equal(nodes.get('projectless-next').hidden,false,'Projectless setup help remains available on Tasks');
+ assert.deepEqual(nav.filter(link=>link['aria-current']==='page').map(link=>link.hash),[initialRoute||'#dashboard']);
  for(const id of ['ai-connections','agents','configuration','workflow','dashboard']){
   location.hash='#'+id;
   events.get('hashchange')();
@@ -824,6 +829,7 @@ test('private launch initializes navigation without reloading the browser',async
  await tick();
  assert.ok(endpoints.includes('/api/roles'));
  assert.equal(nodes.get('message').textContent,'');
+ }
 });
 
 test('dashboard takes the browser key from the private fragment and removes it from the address bar',async()=>{

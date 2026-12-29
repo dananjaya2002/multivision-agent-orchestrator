@@ -14,9 +14,9 @@ function copy(t){
  const base=p.join(parent,'mv-managed-ceo-'+'e'.repeat(24));fs.mkdirSync(base);
  const c=p.join(base,'ceo');fs.mkdirSync(c);return {base,c};
 }
-function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEdit=false,extraEffectiveTool=false,noQaNative=false,wrongQaMarker=false,inlineQaMarker=false}={}){
- const {base,c}=copy(t),panes=new Map(),agents=new Map(),rows=new Map(),started=[],ownerActions=[],launched=new Map();
- let tick=Date.parse('2026-12-23T16:00:00Z'),idx=10,alive=true;
+function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEdit=false,extraEffectiveTool=false,noQaNative=false,wrongQaMarker=false,inlineQaMarker=false,lateEdit=false,interruptedEdit=false,neverDeliveredEdit=false,pendingEdit=false,ambiguousEdit=false}={}){
+ const {base,c}=copy(t),panes=new Map(),agents=new Map(),rows=new Map(),started=[],ownerActions=[],launched=new Map(),assignments=[];
+ let tick=Date.parse('2026-12-23T16:00:00Z'),idx=10,alive=true,delayed;
  const ceo={name:'owned-ceo',workspaceId:'group-1',paneId:'ceo-pane',allocationTerminalId:'ceo-terminal',harness:'codex',model,checkoutIdentity:ids.directory(c)};
  const response=result=>({result}),asLive=(pane,name,status='done')=>({...pane,name,agent:'codex',interactive_ready:true,agent_status:status});
  const first={workspace_id:'group-1',pane_id:'ceo-pane',terminal_id:'ceo-terminal',cwd:c};
@@ -60,8 +60,19 @@ function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEd
     common=[{...event('task_started',{turn_id:turn}),timestamp:new Date(tick).toISOString()},
      {type:'turn_context',payload:{turn_id:turn,cwd:rec.cwd,model}},msg('user',prompt)];
    let actual,called,done,output,catalog=[];
-   if(p.basename(pane.cwd)==='batch-editor'){
-    if(!invalidEdit)fs.writeFileSync(p.join(rec.cwd,'probe.txt'),tool.READY);
+   const edit=p.basename(pane.cwd)==='batch-editor';
+   assignments.push(edit?'edit':'test');
+   if(edit&&neverDeliveredEdit)throw Error('Native prompt request errored without transcript evidence');
+   if(edit&&pendingEdit){
+    rows.get(i).push(...common);rec.agent_status='working';return response({agent:rec});
+   }
+   if(edit&&(interruptedEdit||ambiguousEdit)){
+    rows.get(i).push(...common,event('turn_aborted',{turn_id:turn,reason:'interrupted'}));
+    if(ambiguousEdit)rows.get(i).push(event('task_started',{turn_id:'another-turn'}),msg('user','another prompt'));
+    return response({agent:rec});
+   }
+   if(edit){
+    if(!invalidEdit&&!lateEdit)fs.writeFileSync(p.join(rec.cwd,'probe.txt'),tool.READY);
     actual='EDIT: ready';
     called=opCall('custom_tool_call',{name:'apply_patch',call_id:'call-edit',input:patch});
     done=event('item_completed',{turn_id:turn,item:{type:'FileChange',id:'call-edit',status:invalidEdit?'failed':'completed',
@@ -82,15 +93,22 @@ function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEd
     done=event('item_completed',{turn_id:turn,item:{type:'McpToolCall',id:'call-test',status:'completed',server:'mvcheck',tool:'check_ready_fixture'}});
     output=opCall('custom_tool_call_output',{call_id:'call-test',output:JSON.stringify(result)});
    }
-   rows.get(i).push(...common,...catalog,called,...(noQaNative&&catalog.length?[]:[done]),output,msg('assistant',actual+'\n'+work.footer(id),'final_answer'),event('task_complete',{turn_id:turn}));
-   return response({agent:rec});
+   const complete=()=>rows.get(i).push(...common,...catalog,called,...(noQaNative&&catalog.length?[]:[done]),output,msg('assistant',actual+'\n'+work.footer(id),'final_answer'),event('task_complete',{turn_id:turn}));
+   if(edit&&lateEdit){
+    // Real-world failure: Herdr returned an error, then the queued dispatch
+    // appeared in the native transcript seconds later. The old idle state
+    // is intentionally left visible until the delayed native completion.
+    delayed={at:tick+2400,run:()=>{fs.writeFileSync(p.join(rec.cwd,'probe.txt'),tool.READY);complete();}};
+    throw Error('Native prompt response errored before queued dispatch');
+   }
+   complete();return response({agent:rec});
   }
   throw Error('Unapproved command '+argv.slice(0,2));
  }
  const ready=a=>['idle','done'].includes(a.agent_status)&&a.interactive_ready;
  const transport=work.create({base,ownerId,batchId,routineScope:ROUTINE_SCOPE,selection:{runtime:'codex',model,fingerprint},coordinator:ceo,
   verifyEndpoint:async()=>alive,h:async args=>native(args),fixtureCurrent:()=>true,
-  home:base,now:()=>tick,delay:async ms=>{tick+=ms;},
+  home:base,now:()=>tick,delay:async ms=>{tick+=ms;if(delayed&&tick>=delayed.at){const d=delayed;delayed=null;d.run();}},
   ack:()=>nativeId,selectMcp:(cwd,args,requested)=>require('../src/runtimes/codex-cli.cjs').verifiedMcpSelection(cwd,requested,args,async(_cwd,{launchFlags})=>{
     const qa=p.basename(cwd)==='batch-fixed-qa';assert.deepEqual(requested,qa?{mvcheck:true}:{});
     if(qa)assert.ok(launchFlags.includes('mcp_servers.mvcheck.tools.check_ready_fixture.approval_mode="approve"'));
@@ -98,7 +116,7 @@ function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEd
      ...(qa?[{name:'mvcheck',enabled:true}]:[])];
   }),
   transcriptRows:b=>rows.get(b.name)||[]});
- return {transport,started,ownerActions,stopEndpoint:()=>{alive=false;}};
+ return {transport,started,ownerActions,assignments,stopEndpoint:()=>{alive=false;}};
 }
 test('one verified shared Herdr group runs exact Editor and QA assignments serially, posting neither shell work nor native approvals',async t=>{
  const {transport,started,ownerActions}=mock(t);
@@ -107,6 +125,34 @@ test('one verified shared Herdr group runs exact Editor and QA assignments seria
  assert.deepEqual(started,['edit','test']);
  assert.deepEqual(ownerActions,['mvc'+batchId+'e:exit','mvc'+batchId+'q:exit']);
  assert.equal(transport.owned.length,2);
+});
+test('a failed Herdr prompt response waits for delayed native edit evidence without exiting or dispatching twice',async t=>{
+ const m=mock(t,{lateEdit:true});
+ const edit=await m.transport.run('edit');
+ assert.equal(edit.code,'verified_native_edit');
+ assert.deepEqual(m.assignments,['edit']);
+ assert.equal(m.transport.requiresCleanupReview(),false);
+ assert.deepEqual(m.ownerActions,['mvc'+batchId+'e:exit']);
+ assert.equal((await m.transport.run('test')).code,'verified_native_fixed_check');
+});
+test('an exact interrupted edit is reported without a retry or inferred pass',async t=>{
+ const m=mock(t,{interruptedEdit:true});
+ const edit=await m.transport.run('edit');
+ assert.deepEqual(edit,{status:'blocked',code:'native_turn_interrupted'});
+ assert.deepEqual(m.assignments,['edit']);
+ assert.deepEqual(m.ownerActions,['mvc'+batchId+'e:exit']);
+ assert.equal((await m.transport.run('test')).code,'verified_native_fixed_check');
+});
+test('pending, undelivered or ambiguous assignments are never exited or followed by QA on the old idle snapshot',async t=>{
+ for(const options of [{neverDeliveredEdit:true},{pendingEdit:true},{ambiguousEdit:true}]){
+  const m=mock(t,options),edit=await m.transport.run('edit');
+  assert.equal(edit.code,'generation_blocked');
+  assert.deepEqual(m.assignments,['edit']);
+  assert.deepEqual(m.ownerActions,[]);
+  assert.equal(m.transport.requiresCleanupReview(),true);
+  assert.equal((await m.transport.run('test')).status,'blocked');
+  assert.deepEqual(m.started,['edit']);
+ }
 });
 test('QA can verify its independent fixture after a failed editor only if editor exit was verified',async t=>{
  const failed=mock(t,{invalidEdit:true});assert.equal((await failed.transport.run('edit')).status,'blocked');

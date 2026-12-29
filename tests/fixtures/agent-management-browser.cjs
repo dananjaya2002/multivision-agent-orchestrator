@@ -52,7 +52,12 @@ async function exercise({executable,origin,key,dir,captureDir,taskId,editFixture
   await cmd('Page.navigate',{url:origin+'/#k='+key});
   await until(()=>evaluate("document.readyState==='complete' && !!document.querySelector('nav a[href=\"#agents\"]')"),'Dashboard did not load');
   if(workflowOnly){
-   await until(()=>evaluate("location.hash==='#workflow' && !document.querySelector('#projectless-next').hidden"),'First launch guidance missing');
+   await until(()=>evaluate("location.hash==='' && !document.querySelector('#dashboard').hidden && !document.querySelector('#projectless-next').hidden"),'Projectless private launch did not retain Overview');
+   assert.equal(await evaluate("document.querySelector('nav a[aria-current=page]').hash"),'#dashboard');
+   await evaluate("document.querySelector('nav a[href=\"#workflow\"]').click()");
+   await until(()=>evaluate("location.hash==='#workflow' && !document.querySelector('#workflow').hidden && !document.querySelector('#projectless-next').hidden"),'First launch guidance missing');
+   await cmd('Page.reload');
+   await until(()=>evaluate("document.readyState==='complete' && location.hash==='#workflow' && !document.querySelector('#workflow').hidden && !document.querySelector('#projectless-next').hidden"),'Explicit Tasks route was not preserved on reload');
    await evaluate("location.hash='#agents'");
    await until(()=>evaluate("document.querySelector('#role-settings-mode').hidden && document.querySelector('#role').options.length>0"),'Agent access missing');
    await evaluate(`location.hash='#configuration';const original=window.fetch;
@@ -125,7 +130,7 @@ async function exercise({executable,origin,key,dir,captureDir,taskId,editFixture
    return;
   }
   if(readinessOnly){
-   await until(()=>evaluate("location.hash==='#workflow' && !document.querySelector('#settings-check-herdr').disabled"),'Project-free configuration did not load');
+   await until(()=>evaluate("location.hash==='' && !document.querySelector('#dashboard').hidden && !document.querySelector('#settings-check-herdr').disabled"),'Project-free Overview configuration did not load');
    await evaluate(`location.hash='#configuration';
     const original=window.fetch;
     window.fetch=(input,options)=>String(input)==='/api/diagnostics?check=preflight'

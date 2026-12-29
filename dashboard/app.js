@@ -1211,7 +1211,6 @@ async function configuration() {
     showHerdrAvailability();
     await loadCapabilityApprovals();
     get('profile').textContent = settings.historyOnly ? 'Private owner dashboard' : settings.project + (settings.canSubmit ? ' · Can submit tasks' : ' · View only');
-    if(settings.projectless&&!location.hash){window.history.replaceState(null,'','#workflow');route();}
     get('workspace').textContent = settings.projectless
       ? 'All projects and folders'
       : settings.historyOnly

@@ -58,8 +58,9 @@ async function retryOwnedScratch(token,expected,{attempt=removeOwnedScratchAttem
 }
 // Only the exact isolated endpoint receives a stop request, once. The status
 // CLI may fail transiently while the Windows process and socket are released.
-async function verifyBatchShutdown(status,owns,requestStop,{processExited,delay=sleep}={}){
+async function verifyBatchShutdown(status,owns,requestStop,{processExited,workSettled=()=>true,delay=sleep}={}){
  const failure=code=>Object.assign(Error('Isolated diagnostic shutdown could not be verified.'),{code});
+ if(!workSettled())throw failure('native_work_exit_unverified');
  const read=()=>{let view;try{view=status();}catch{return null;}
   if(!owns(view))throw failure('native_shutdown_unverified');
   if(/status: not running/.test(view))return 'stopped';
@@ -69,6 +70,7 @@ async function verifyBatchShutdown(status,owns,requestStop,{processExited,delay=
  let current;
  for(const ms of [0,150,400]){if(ms)await delay(ms);current=read();if(current)break;}
  if(!current)throw failure('native_shutdown_unverified');
+ if(!workSettled())throw failure('native_work_exit_unverified');
  if(current==='running')try{requestStop();}catch{}
  let seenStopped=false;
  for(const ms of [0,200,400,750,1200,2000,2700]){
@@ -110,7 +112,7 @@ async function childMain(input,cancelled,notify=()=>{}){
  const label='mv-codex-batch-'+token;
  let rootIdentity=null,server,started=false,verified=false,common,history,sessionId,taskId,b,last,teamState,
   result=only('runtime_unverified','verified').stages;
- let status,endpoint,cleanupReason='native_shutdown_unverified';
+ let status,endpoint,nativeWork,cleanupReason='native_shutdown_unverified';
  const extraOwned=[];
  try{
   // Preflight loads common.cjs synchronously. Select the private child
@@ -218,7 +220,7 @@ async function childMain(input,cancelled,notify=()=>{}){
   const head=teamState?.ceo,reader=teamState?.workers?.notetaker;
   if(!cancelled()&&fixtureCurrent()&&head&&['reported','completed','incomplete','needs_attention','failed'].includes(last?.state)&&
      (!reader||reader.phase==='exited'&&Number.isSafeInteger(reader.exitShellPid)&&reader.exitShellPid>0)){
-   const work=require('./compatibility-codex-native-work.cjs').create({
+   const work=nativeWork=require('./compatibility-codex-native-work.cjs').create({
     base:root,batchId:input.batchId,ownerId,selection,coordinator:head,routineScope:ROUTINE_SCOPE,owned:extraOwned,fixtureCurrent,cancelled,
     home:env.CODEX_HOME||p.join(os.homedir(),'.codex'),h:(args,opts)=>common.herdr(args,opts),
     verifyEndpoint:()=>{
@@ -240,6 +242,9 @@ async function childMain(input,cancelled,notify=()=>{}){
   if(!started)verified=true;
   else try{
    const own=require('./managed-opencode-rehearsal.cjs'),owned=x=>own.ownerSocket(x,label)?.replace(/^socket:\s*/i,'')===endpoint;
+   if(nativeWork?.requiresCleanupReview()) {
+    cleanupReason='native_work_exit_unverified';throw Error('Isolated native work may still be running');
+   }
    // Check the exact endpoint before both listing and shutdown. No stop is
    // issued if another service or an unknown pane is observed.
    if(taskId&&['queued','starting','running','awaiting_report'].includes(common.readState().sessions[sessionId]?.tasks.find(t=>t.id===taskId)?.state))
@@ -252,7 +257,7 @@ async function childMain(input,cancelled,notify=()=>{}){
       r.paneId===a.pane_id&&r.workspaceId===a.workspace_id&&(!r.terminalId||r.terminalId===a.terminal_id))))throw Error('Unexpected agent in isolated test endpoint');
    }
    await verifyBatchShutdown(status,owned,()=>available(env.HSO_HERDR_BIN,['--session',label,'server','stop'],root,env),
-    {processExited:()=>!!server&&(Number.isInteger(server.exitCode)||typeof server.signalCode==='string')});
+    {workSettled:()=>!nativeWork?.requiresCleanupReview(),processExited:()=>!!server&&(Number.isInteger(server.exitCode)||typeof server.signalCode==='string')});
    cleanupReason='native_runner_exit_unverified';
    if(sessionId&&common){
     const active=()=>{const s=common.readState().sessions[sessionId];return s&&(s.runnerPid===-1||common.runnerActive(s.runnerPid));};
@@ -260,7 +265,7 @@ async function childMain(input,cancelled,notify=()=>{}){
     if(active())throw Error('Owned task runner did not exit');
    }
    verified=true;
-  }catch(error){if(error?.code==='native_server_exit_unverified')cleanupReason=error.code;verified=false;}
+  }catch(error){if(['native_server_exit_unverified','native_work_exit_unverified'].includes(error?.code))cleanupReason=error.code;verified=false;}
  }
  return {stages:result,cleanup:verified?'verified':'retained',rootIdentity,...(verified?{}:{cleanupReason})};
 }

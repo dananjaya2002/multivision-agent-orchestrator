@@ -1,6 +1,6 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),crypto=require('node:crypto');
-const {observe,VERSION}=require('../src/evidence/managed-codex-work-evidence.cjs');
+const {observe,VERSION,turnState}=require('../src/evidence/managed-codex-work-evidence.cjs');
 const sha=v=>crypto.createHash('sha256').update(v).digest('hex');
 const reply=(role,text,phase)=>({type:'response_item',payload:{type:'message',role,phase,content:[{text}]}});
 const event=(type,value={})=>({type:'event_msg',payload:{type,...value}});
@@ -85,6 +85,18 @@ test('rejects stale/mismatched model, task, exact prompt, session, turn, role, f
   r=>{r.splice(6,1);},
   r=>{r[9]=event('turn_aborted',{turn_id:turnId});}
  ])rejected('edit',mutate);
+});
+test('settlement requires the exact pinned assignment and terminal event, never an old idle or another turn',()=>{
+ const x=ctx();assert.equal(turnState(x.rows,x.input),'complete');
+ const early=x.rows.slice(0,5);
+ assert.equal(turnState(early,x.input),'pending');
+ const aborted=[...early,event('turn_aborted',{turn_id:turnId,reason:'interrupted'})];
+ assert.equal(turnState(aborted,x.input),'interrupted');
+ assert.equal(observe(aborted,x.input).receipt,null);
+ assert.equal(turnState([...aborted,event('task_started',{turn_id:'new'})],x.input),'unverified');
+ assert.equal(turnState([...early,event('task_complete',{turn_id:'wrong-turn'})],x.input),'unverified');
+ assert.equal(turnState(aborted,{...x.input,model:'wrong-model'}),'unverified');
+ assert.equal(turnState(aborted,{...x.input,promptSha256:'0'.repeat(64)}),'unverified');
 });
 test('does not mistake failed, renamed, extra, wrapped, or direct edits for exact managed native proof',()=>{
  for(const mutate of [

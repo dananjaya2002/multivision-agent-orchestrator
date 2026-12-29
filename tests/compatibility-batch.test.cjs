@@ -62,6 +62,22 @@ test('malformed provider proof cannot leak output or score as passed; unknown cl
  assert.equal(c.api.listing(owner)[0].cleanup,'retained');assert.equal(busy(c.s),true);
  await assert.rejects(()=>c.api.action(owner,review),/needs cleanup review/);
 });
+test('an interrupted native turn retains a fixed blocked reason and never exposes raw error text',()=>{
+ const x=normalize({edit:{status:'blocked',code:'native_turn_interrupted'}});
+ assert.equal(x.edit.status,'blocked');
+ assert.match(x.edit.reason,/interrupted/);
+ assert.equal(normalize({edit:{status:'passed',code:'native_turn_interrupted',proofSha256:a}}).edit.status,'failed');
+ assert.equal(normalize({edit:{status:'blocked',code:'native_turn_interrupted',error:'private output'}}).edit.status,'failed');
+});
+test('retained native work awaiting verified exit is visible without exposing the private pane',async()=>{
+ const c=context({run:async()=>({stages:{...stages,edit:{status:'blocked',code:'generation_blocked'}},cleanup:'retained',cleanupReason:'native_work_exit_unverified'})});
+ const r=(await c.api.action(owner,review)).review;
+ await c.api.action(owner,{action:'run',reviewId:r.id});await c.job();
+ const result=c.api.listing(owner)[0];
+ assert.equal(result.cleanup,'retained');assert.equal(result.cleanupReason,'native_work_exit_unverified');
+ assert.match(result.cleanupDetail,/may still be running/);
+ assert.equal(busy(c.s),true);
+});
 test('compact receipt exposes only the fixed native pane identity diagnostic',async()=>{
  const blocked={status:'blocked',code:'native_pane_identity_mismatch',identityReason:'shell_pid_changed'};
  const c=context({run:async()=>({stages:{...stages,delegate:blocked},cleanup:'verified'})});

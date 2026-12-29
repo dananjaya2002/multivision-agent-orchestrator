@@ -94,7 +94,11 @@ function assignmentGate(directory,statePath,expectedHash){
   const tasks=s.tasks.filter(t=>['running','awaiting_report'].includes(t.state));
   if(tasks.length!==1)return null;
   const t=tasks[0],r=s.workers?.notetaker;
-  if(t.cancelRequestedAt||r?.phase!=='ready'||r.exitRequestedAt||t.delegations?.notetaker!=='running')return null;
+  const state=t.delegations?.notetaker,assignment=t.assignmentWorkers?.notetaker;
+  if(t.cancelRequestedAt||r?.phase!=='ready'||r.exitRequestedAt||!['running','dispatch_uncertain'].includes(state))return null;
+  // A transport error can precede delivery of this already-approved one-time
+  // assignment. Never arm arbitrary, settled, canceled or unbound uncertainty.
+  if(state==='dispatch_uncertain'&&(!hex(assignment?.promptHash,HASH)||!Number.isSafeInteger(assignment?.dispatchedNotBefore)))return null;
   return assignmentBinding(sessionId,t,r,directory,expectedHash);
  };
 }

@@ -20,17 +20,16 @@ function assessNodeVersion(version=process.version){
   return info('required',false,true,'Node.js version could not be verified. MultiVision requires Node.js 22 or later.');
  if(major<MINIMUM_MAJOR)
   return info('required',false,true,'MultiVision requires Node.js 22 or later. Update before using setup or the dashboard.');
- if(match[4]?.startsWith('-')||![22,24].includes(major))
+ if(match[4]?.startsWith('-'))
   return info('unverified',true,major<RECOMMENDED_MAJOR,'This Node.js release is not verified by MultiVision. Node.js 24 LTS is recommended.');
  if(major===22){
   const [,latestMinor,latestPatch]=NODE22_RELEASE.split('.').map(Number);
   const outdated=minor<latestMinor||minor===latestMinor&&patch<latestPatch;
   return info('recommended',true,true,'Node.js 22 is supported. '+(outdated?'This version is older than v'+NODE22_RELEASE+'. ':'')+'Node.js 24 LTS is recommended for new installations.');
  }
- const [,recommendedMinor,recommendedPatch]=RECOMMENDED_VERSION.split('.').map(Number);
- if(minor<recommendedMinor||minor===recommendedMinor&&patch<recommendedPatch)
-  return info('recommended',true,true,'A newer Node.js 24 LTS release is available (at least v'+RECOMMENDED_VERSION+'). Updating is optional.');
- return info('supported',true,false,'Node.js 24 LTS is supported.');
+ if(major<RECOMMENDED_MAJOR)
+  return info('recommended',true,true,'Node.js '+major+' meets the minimum requirement. Node.js 24 LTS is recommended for new installations.');
+ return info('supported',true,false,'This Node.js version meets MultiVision\'s recommended version requirement (24 or later).');
 }
 
 // Never replace the running Node executable, change PATH, elevate privileges,
