@@ -686,7 +686,7 @@ async function currentFolderCases(soloOnly){
  const team='a'.repeat(16),lead='b'.repeat(16),writer='c'.repeat(16),checker='d'.repeat(16);
  const fixtureState=JSON.parse(fs.readFileSync(statefile,'utf8')),owner=fixtureState.sessions[teamAuth.session_id].ownerId;
  fixtureState.dashboardAgentPlans={[owner]:{agents:[
-  {id:lead,name:'Studio Lead',instructions:'Coordinate the team',runtime:'codex',model:'gpt-6.1-sol',requiredCapabilities:['delegate'],legacyRole:'ceo'},
+  {id:lead,name:'Studio Lead',instructions:'Coordinate the team',runtime:'codex',model:'gpt-6.1-sol',requiredCapabilities:['read'],legacyRole:'devops'},
   {id:writer,name:'QA',instructions:'Edit website source',runtime:'codex',model:'gpt-6.1-sol',requiredCapabilities:['read','edit'],legacyRole:'cto'},
   {id:checker,name:'Independent Checker',instructions:'Verify the checkout',runtime:'codex',model:'gpt-6.1-sol',requiredCapabilities:['test'],legacyRole:'security'}
  ],teams:[{id:team,name:'Studio Team',mode:'delegating',agents:[lead,writer,checker],coordinator:lead}]}};
@@ -702,12 +702,13 @@ async function currentFolderCases(soloOnly){
   const saved=JSON.parse(fs.readFileSync(statefile,'utf8')).sessions[teamAuth.session_id].tasks[0];
   assert.equal(saved.checkoutMode,'in_place');assert.equal(saved.directoryWork,true);assert.equal(saved.gitCheckpoint.head,gitHead);
   assert.equal(saved.directoryTeamId,team);
+  assert.equal(saved.directoryCoordinatorRole,'devops');assert.equal(saved.directoryAgentPlan.ceo.id,lead);assert.equal(saved.directoryAgentPlan.ceo.name,'Studio Lead');assert.deepEqual(saved.directoryAgentPlan.ceo.capabilities,['delegate']);
   assert.deepEqual(Object.keys(saved.directoryAgentPlan).sort(),['ceo','cto','security']);
   assert.equal(saved.directoryAgentPlan.cto.id,writer);assert.equal(saved.directoryAgentPlan.cto.name,'QA');
   assert.equal(saved.taskScope.testing_role,'security');
   assert.equal(require('../src/tasks/task-scope.cjs').allowed(saved,'engineer'),false);
   assert.equal(cp.execFileSync('git',['-C',root,'status','--porcelain'],{encoding:'utf8'}).trim(),'');
-  const proof=cp.spawnSync(process.execPath,['-e',`const c=require('./src/common.cjs'),w=require('./src/tasks/task-workspace.cjs');(async()=>{const t=c.readState().sessions.thr_native_approval_selected_team_git.tasks[0];w.resolve(t);require('node:assert/strict').equal((await w.capture(t)).fingerprint,t.gitCheckpoint.fingerprint)})().catch(e=>{console.error(e);process.exitCode=1});`],{cwd:path.resolve(__dirname,'..'),env:fixtureEnv(),encoding:'utf8'});
+  const proof=cp.spawnSync(process.execPath,['-e',`const c=require('./src/common.cjs'),w=require('./src/tasks/task-workspace.cjs');(async()=>{const t=c.readState().sessions.thr_native_approval_selected_team_git.tasks[0];w.resolve(t);const a=require('node:assert/strict');a.equal((await w.capture(t)).fingerprint,t.gitCheckpoint.fingerprint);a.equal(c.roleForName('ceo').coordinatorSourceRole,undefined);await c.withTaskCoordinator(t,async()=>{const selected=c.roleForName('ceo');a.equal(selected.coordinatorSourceRole,'devops');a.equal(selected.model,t.directoryAgentPlan.ceo.model);a.deepEqual(require('./src/config/permission-profiles.cjs').capabilitiesFor(selected),['delegate']);a.equal(selected.appsEnabled,false);});a.equal(c.roleForName('ceo').coordinatorSourceRole,undefined)})().catch(e=>{console.error(e);process.exitCode=1});`],{cwd:path.resolve(__dirname,'..'),env:fixtureEnv(),encoding:'utf8'});
   assert.equal(proof.status,0,proof.stderr);
  }finally{fs.writeFileSync(file,permanent);}
  fs.writeFileSync(mockPath,JSON.stringify(directoryMockBefore));

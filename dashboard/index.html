@@ -76,7 +76,7 @@
         <h2 id="home-links-title">Workspace tools</h2>
         <a href="#ai-connections"><strong>AI Connections</strong><span>Check runtimes and discover models.</span></a>
         <a href="#agents"><strong>Agents</strong><span>Assign and check models.</span></a>
-        <a href="#configuration"><strong>Settings</strong><span>Preferences and diagnostics.</span></a>
+        <a href="#configuration"><strong>Settings</strong><span>Preferences, diagnostics &amp; maintenance.</span></a>
       </section>
     </div>
   </section>
@@ -226,10 +226,10 @@
       <button type="button" data-settings-view="connections" aria-pressed="true">Connections</button>
       <button type="button" data-settings-view="teams" aria-pressed="false">Workspaces &amp; sessions</button>
       <button type="button" data-settings-view="preferences" aria-pressed="false">Preferences</button>
-      <button type="button" data-settings-view="diagnostics" aria-pressed="false">Diagnostics</button>
+      <button type="button" data-settings-view="diagnostics" aria-pressed="false">Diagnostics &amp; maintenance</button>
     </div>
     <section class="card diagnostics-card" data-settings-panel="diagnostics" hidden aria-labelledby="diagnostics-title">
-      <h2 id="diagnostics-title">Diagnostics</h2>
+      <h2 id="diagnostics-title">Diagnostics &amp; maintenance</h2>
       <p class="muted">Doctor checks the local setup. Preflight checks the tools, projects, and role instructions.</p>
       <div class="config-actions">
         <button id="run-doctor" type="button" disabled>Run Doctor</button>
@@ -237,12 +237,58 @@
       </div>
       <p id="diagnostics-status" role="status"></p>
       <div id="checks"></div>
+      <details id="model-history" class="advanced-compatibility"><summary>Individual diagnostic history</summary>
+        <label for="history-model">Runtime and model</label>
+        <div class="compat-actions">
+          <select id="history-model" disabled></select>
+          <button type="button" id="history-refresh">Refresh results</button>
+          <a href="#ai-connections">AI Connections</a>
+        </div>
+      <p id="role-compatibility-status" class="muted" role="status">Refresh connections to discover models.</p>
+
+      <p id="role-test-results-status" class="muted" role="status"></p>
+      <dialog id="role-test-dialog" aria-labelledby="role-test-title" aria-describedby="role-test-review role-test-scope">
+        <form id="role-test-form">
+          <h2 id="role-test-title">Review capability check</h2>
+          <p id="role-test-review"></p>
+          <p id="role-test-scope" class="muted">Review where the check runs and what it uses before starting.</p>
+          <p id="role-test-feedback" role="status"></p>
+          <div class="tabs">
+            <button id="role-test-cancel" type="button">Cancel</button>
+            <button id="role-test-submit" type="submit" class="primary">Run approved diagnostic</button>
+          </div>
+        </form>
+      </dialog>
+      <div class="role-compatibility-table" role="region" aria-label="Managed compatibility results" tabindex="0" hidden id="role-compatibility-table">
+        <table role="table">
+          <caption class="muted">Managed compatibility results for the selected model.</caption>
+          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Capability</th><th role="columnheader" scope="col">Execution path</th><th role="columnheader" scope="col">What the test checks</th><th role="columnheader" scope="col">Result</th><th role="columnheader" scope="col">Action</th></tr></thead>
+          <tbody role="rowgroup" id="role-compatibility-rows"></tbody>
+        </table>
+      </div>
+      <details id="advanced-compatibility" class="advanced-compatibility" hidden>
+        <summary>Advanced Diagnostics</summary>
+        <p class="muted">These checks run directly in the selected runtime, without Herdr. A direct pass does not verify a managed workflow.</p>
+        <div class="role-compatibility-table" role="region" aria-label="Direct diagnostic results" tabindex="0">
+          <table role="table">
+            <caption class="muted">Direct diagnostics for the selected model.</caption>
+            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Capability</th><th role="columnheader" scope="col">Execution path</th><th role="columnheader" scope="col">What the test checks</th><th role="columnheader" scope="col">Result</th><th role="columnheader" scope="col">Action</th></tr></thead>
+            <tbody role="rowgroup" id="direct-compatibility-rows"></tbody>
+          </table>
+        </div>
+      </details>
+      </details>
       <details><summary>Run a sample task</summary>
       <p class="muted">Try a read-only handoff with a compatible Codex role. The sample asks for a short reply and no project inspection, edits, or tests.</p>
       <label for="sample-role">Sample role</label>
       <select id="sample-role" disabled></select>
       <button id="run-sample" type="button" disabled>Run sample task</button>
       <p id="sample-status" role="status"></p></details>
+      <section id="application-reset" hidden aria-labelledby="reset-title">
+        <h3 id="reset-title">Application reset</h3>
+        <p id="reset-impact">Review the backup before resetting selected settings and data.</p>
+        <button type="button" id="reset-review" aria-haspopup="dialog" aria-describedby="reset-impact">Reset MultiVision</button>
+      </section>
     </section>
     <section class="card diagnostics-card" data-settings-panel="preferences" hidden aria-labelledby="mv-settings-title">
       <div id="ceo-broker-settings" hidden>
@@ -413,18 +459,23 @@
     <section id="role-compatibility" class="ai-group" aria-label="Model compatibility" hidden>
       <h2>Model compatibility</h2>
       <p>One temporary team runs four checks on synthetic files. Assignments stay unchanged.</p>
+      <section id="live-test" aria-labelledby="live-test-target" hidden>
+        <div class="bar">
+          <h3 id="live-test-target"></h3>
+          <button type="button" id="view-live-test" class="primary" aria-describedby="live-test-target live-test-note" disabled>View live test</button>
+        </div>
+        <p id="live-test-note" role="status"></p>
+        <ol id="live-test-activity" class="batch-activity" aria-label="Recent test activity"></ol>
+      </section>
       <label for="role-compatibility-model">Runtime and model</label>
-      <select id="role-compatibility-model" disabled></select>
+      <select id="role-compatibility-model" disabled><option value="">Refresh all to discover models</option></select>
       <div id="capability-batch-panel" aria-label="One model compatibility test">
         <p id="batch-target"></p>
-        <div class="tabs">
-          <button id="capability-batch-review" type="button" class="primary" disabled>Review compatibility test</button>
-          <button id="role-tests-refresh" type="button" disabled>Refresh results</button>
+        <div class="compat-actions">
+          <button id="capability-batch-review" aria-describedby="capability-batch-state" type="button" class="primary" disabled>Review compatibility test</button>
+          <button id="role-tests-refresh" aria-describedby="capability-batch-state" type="button" disabled>Refresh results</button>
         </div>
-        <p id="batch-error" role="alert"></p>
         <p id="capability-batch-state" role="status" class="muted"></p>
-        <ul id="capability-batch-stages"></ul>
-        <details id="batch-details" hidden><summary>Result details</summary><div id="batch-notes"></div></details>
         <dialog id="capability-batch-dialog" aria-describedby="capability-batch-plan" aria-labelledby="capability-batch-title">
           <form id="capability-batch-form">
             <h2 id="capability-batch-title">Review temporary test team</h2>
@@ -438,25 +489,27 @@
       </div>
       <details class="test-workspace" aria-labelledby="test-workspace-title">
         <summary><strong id="test-workspace-title">Test workspace</strong> <span id="test-workspace-status" role="status">Workspace status is not checked.</span></summary>
-        <p class="muted">Native prompts require your approval.</p>
+        <p id="test-workspace-prompt" class="muted">Native prompts require your approval.</p>
         <p id="test-workspace-path" class="test-workspace-path" hidden></p>
         <p id="test-workspace-reason" class="muted" hidden></p>
-        <div class="tabs">
-          <button id="test-workspace-create" type="button" hidden>Create test workspace</button>
+        <div class="compat-actions">
+          <button id="test-workspace-create" class="primary" type="button" hidden>Create test workspace</button>
           <button id="test-workspace-reset" type="button" hidden>Reset test workspace</button>
-          <label for="test-workspace-runtime" id="test-workspace-runtime-label" hidden>Native review runtime</label>
-          <select id="test-workspace-runtime" hidden><option value="">Choose a runtime</option><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
-          <button id="test-workspace-native-review" type="button" aria-describedby="test-workspace-native-note" hidden>Open native review terminal</button>
           <button id="test-workspace-terminal" type="button" hidden>Go to terminal</button>
-          <button id="test-workspace-managed-terminal" type="button" hidden>Open test terminal</button>
-          <button id="test-workspace-refresh" type="button">Check workspace status</button>
+          <button id="test-workspace-managed-terminal" type="button" hidden>Open individual test terminal</button>
+          <button id="test-workspace-refresh" aria-describedby="test-workspace-status" type="button">Refresh status</button>
         </div>
-        <p id="test-workspace-native-note" class="muted" hidden>Opens the chosen CLI in the approved test workspace. It does not run a managed check or approve any prompt.</p>
-        <p id="test-workspace-feedback" role="status"></p>
-        <p id="test-workspace-native-feedback" role="status"></p>
-        <p id="test-workspace-managed-terminal-feedback" role="status"></p>
         <pre id="test-workspace-managed-terminal-command" aria-label="Client-only command for the active test" tabindex="0" hidden></pre>
-        <pre id="test-workspace-manual-command" aria-label="Manual native review command" tabindex="0" hidden></pre>
+        <details id="workspace-troubleshooting" hidden>
+          <summary>Troubleshoot native approval</summary>
+          <p id="test-workspace-native-note" class="muted"></p>
+          <div class="compat-actions">
+            <label for="test-workspace-runtime" id="test-workspace-runtime-label" hidden>Native review runtime</label>
+            <select id="test-workspace-runtime" hidden><option value="">Choose a runtime</option><option value="codex">Codex</option><option value="opencode">OpenCode</option></select>
+            <button id="test-workspace-native-review" type="button" aria-describedby="test-workspace-native-note" hidden>Review native approval</button>
+          </div>
+          <pre id="test-workspace-manual-command" aria-label="Manual native review command" tabindex="0" hidden></pre>
+        </details>
         <dialog id="test-workspace-dialog" aria-labelledby="test-workspace-review-title" aria-describedby="test-workspace-review-reason">
           <form id="test-workspace-form">
             <h2 id="test-workspace-review-title">Review test workspace</h2>
@@ -464,49 +517,16 @@
             <p><strong>Folder:</strong> <span id="test-workspace-review-path" class="test-workspace-path"></span></p>
             <p><strong>Files in this review:</strong></p>
             <ul id="test-workspace-review-files" class="test-workspace-path"></ul>
-            <p id="test-workspace-review-feedback" role="status"></p>
-            <div class="tabs">
+            <div class="compat-actions">
               <button id="test-workspace-cancel" type="button">Cancel</button>
               <button id="test-workspace-submit" class="primary" type="submit">Create approved workspace</button>
             </div>
           </form>
         </dialog>
       </details>
-      <details class="advanced-compatibility"><summary>Individual diagnostic history</summary>
-      <p id="role-compatibility-status" class="muted" role="status">Refresh connections to discover models.</p>
-
-      <p id="role-test-results-status" class="muted" role="status"></p>
-      <dialog id="role-test-dialog" aria-labelledby="role-test-title" aria-describedby="role-test-review role-test-scope">
-        <form id="role-test-form">
-          <h2 id="role-test-title">Review capability check</h2>
-          <p id="role-test-review"></p>
-          <p id="role-test-scope" class="muted">Review where the check runs and what it uses before starting.</p>
-          <p id="role-test-feedback" role="status"></p>
-          <div class="tabs">
-            <button id="role-test-cancel" type="button">Cancel</button>
-            <button id="role-test-submit" type="submit" class="primary">Run approved diagnostic</button>
-          </div>
-        </form>
-      </dialog>
-      <div class="role-compatibility-table" role="region" aria-label="Managed compatibility results" tabindex="0" hidden id="role-compatibility-table">
-        <table role="table">
-          <caption class="muted">Managed compatibility results for the selected model.</caption>
-          <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Capability</th><th role="columnheader" scope="col">Execution path</th><th role="columnheader" scope="col">What the test checks</th><th role="columnheader" scope="col">Result</th><th role="columnheader" scope="col">Action</th></tr></thead>
-          <tbody role="rowgroup" id="role-compatibility-rows"></tbody>
-        </table>
-      </div>
-      <details id="advanced-compatibility" class="advanced-compatibility" hidden>
-        <summary>Advanced Diagnostics</summary>
-        <p class="muted">These checks run directly in the selected runtime, without Herdr. A direct pass does not verify a managed workflow.</p>
-        <div class="role-compatibility-table" role="region" aria-label="Direct diagnostic results" tabindex="0">
-          <table role="table">
-            <caption class="muted">Direct diagnostics for the selected model.</caption>
-            <thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col">Capability</th><th role="columnheader" scope="col">Execution path</th><th role="columnheader" scope="col">What the test checks</th><th role="columnheader" scope="col">Result</th><th role="columnheader" scope="col">Action</th></tr></thead>
-            <tbody role="rowgroup" id="direct-compatibility-rows"></tbody>
-          </table>
-        </div>
-      </details>
-      </details>
+      <ul id="capability-batch-stages"></ul>
+      <details id="batch-details" hidden><summary>Result details</summary><div id="batch-notes"></div></details>
+      <a href="#configuration" id="open-model-history">View history in Diagnostics &amp; maintenance</a>
     </section>
     <div id="connection-inventory">
     <p id="ai-cache-notice" class="muted ai-cache-notice" hidden>Saved availability. Refresh before assigning or testing models.</p>
@@ -550,9 +570,7 @@
             <label><input type="checkbox" value="edit"> Edit files</label>
             <label><input type="checkbox" value="test"> Run checks</label>
           </fieldset>
-          <label for="new-profile">Permission profile</label>
-          <select id="new-profile" disabled aria-describedby="new-profile-help"></select>
-          <p class="muted" id="new-profile-help">Based on capabilities. Native approvals still apply.</p>
+          <p class="muted">Native approvals still apply.</p>
           <label><input type="checkbox" id="new-solo" disabled aria-describedby="new-solo-help"> Allow solo requests</label>
           <p id="new-solo-help" class="muted"></p>
           <div class="bar"><button id="add-agent" class="primary" type="submit">Review and add</button><button id="new-agent-cancel" type="button">Cancel</button></div>
@@ -567,12 +585,18 @@
             <input id="planned-team-name" placeholder="Website team" maxlength="60" required>
             <fieldset>
               <legend>Members</legend>
-              <div id="planned-team-members"></div>
+              <div id="planned-team-members" role="list" aria-label="Selected members"></div>
+              <details id="team-picker">
+                <summary>Add existing agent</summary>
+                <input id="team-search" type="search" placeholder="Search by name or model" aria-label="Search existing agents" autocomplete="off">
+                <div id="team-options"></div>
+              </details>
+              <button type="button" id="team-new-agent">New agent</button>
             </fieldset>
             <div id="planned-team-coordinator-field">
               <label for="planned-team-coordinator">Coordinator</label>
               <select id="planned-team-coordinator" required aria-describedby="planned-team-coordinator-help"></select>
-              <p id="planned-team-coordinator-help" class="muted">Choose a selected member with Delegate and collect.</p>
+              <p id="planned-team-coordinator-help" class="muted">Add a Codex member to coordinate.</p>
             </div>
             <div class="bar"><button id="planned-team-save" class="primary" type="submit">Save team</button>
             <button id="planned-team-cancel" type="button" hidden>Cancel</button></div>
@@ -583,11 +607,11 @@
       <div class="default-folder">
       <details id="default-team" class="team-folder" open>
         <summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h7l2 2h9v11H3V7Z"/></svg><span><span id="default-team-name">Default Team</span> <span id="default-team-disabled" hidden>Disabled</span></span><span id="default-team-count" class="muted"></span></summary>
-        <button type="button" id="default-team-toggle" hidden>Disable Default Team</button>
+
         <ul id="agent-roster" class="agent-roster"></ul>
       </details>
-      <button type="button" class="team-icon-button agent-remove" disabled aria-label="Remove Default Team (unavailable). The built-in team cannot be removed." title="The built-in Default Team cannot be removed.">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+      <button type="button" class="team-icon-button" id="default-team-toggle" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6 5.5a9 9 0 1 0 12 0"/></svg>
       </button>
       </div>
       <ul id="planned-team-list" class="team-tree"></ul>
@@ -617,7 +641,7 @@
           <button type="button" id="discard-guidance" hidden>Discard draft</button>
           <span id="guidance-count" class="muted"></span>
         </div>
-        <p class="muted" id="guidance-help">Applies on the next launch. Capabilities and permissions stay the same.</p>
+        <p class="muted" id="guidance-help">Applies at next launch. Permissions stay unchanged.</p>
         <p id="guidance-status" class="agent-feedback" role="status"></p>
         <button type="button" id="reload-guidance" hidden>Reload agent settings</button>
         <details id="core-guidance">
@@ -636,19 +660,17 @@
         <input id="model" type="hidden">
         <p id="model-source" class="muted" role="status"></p>
         <p id="model-help" class="muted"></p>
+        <fieldset id="agent-capability-fieldset" class="agent-capability-options">
+          <legend>Capabilities</legend>
+          <div id="agent-capabilities"></div>
+          <p class="muted" id="agent-capability-help">For approved directory tasks. Native prompts still apply.</p>
+        </fieldset>
+        <label for="effort">Reasoning effort</label>
+        <select id="effort"></select>
         <details class="agent-advanced">
-          <summary>Permissions and advanced settings</summary>
+          <summary>Native permissions and MCP servers</summary>
           <div class="agent-advanced-content">
-            <label for="permission-profile">Permission profile</label>
-            <select id="permission-profile" aria-describedby="permission-summary"></select>
             <p id="permission-summary" class="muted"></p>
-            <fieldset id="agent-capability-fieldset" class="agent-capability-options">
-              <legend>Capabilities</legend>
-              <div id="agent-capabilities"></div>
-              <p class="muted" id="agent-capability-help">Additional capabilities apply to approved directory tasks. Native prompts still apply.</p>
-            </fieldset>
-            <label for="effort">Reasoning effort</label>
-            <select id="effort"></select>
             <fieldset>
               <legend>MCP servers</legend>
               <button id="refresh-mcp" type="button">Refresh MCP servers</button>
@@ -732,9 +754,16 @@
   <dl id="agent-info-fields"></dl>
   <form method="dialog"><button autofocus type="submit">Close</button></form>
 </dialog>
+<dialog id="reset-complete" aria-labelledby="reset-result">
+  <h2 id="reset-result" tabindex="-1" autofocus>MultiVision reset complete</h2>
+  <p>The dashboard server closes automatically. Your private backup is saved here.</p>
+  <code id="reset-backup" tabindex="0"></code>
+  <p id="reset-next-step" tabindex="0">Run multivision to reopen the dashboard.</p>
+</dialog>
 <dialog id="shared-confirmation" aria-labelledby="shared-confirmation-title" aria-describedby="shared-confirmation-message">
   <h2 id="shared-confirmation-title">Review and confirm</h2>
   <div id="shared-confirmation-message"></div>
+  <fieldset id="reset-scope" hidden></fieldset>
   <fieldset id="workspace-scope" hidden>
     <legend>Include in review</legend>
     <label><input type="checkbox" id="close-all-workspaces"><span>Managed<small id="managed-count"></small></span></label>

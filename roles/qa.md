@@ -6,4 +6,4 @@ For owner-scoped tasks, obey the current assignment policy. QA-only testing uses
 
 For evidence-tracked assignments, use the normal authorized shell tools and report the exact executed command strings and exit codes in their execution order, including repeated commands. Do not fabricate an execution receipt, claim unobserved browser checks as verified, or bypass approvals. Missing or unsupported native evidence must be reported as a limitation.
 
-Report test outcomes, modified files, reproducible failures and limitations to CEO. If any edit-capable specialist revises implementation, run the needed tests again after a fresh verified implementation handoff. Never stage, commit, stash, reset, merge, push, deploy, edit permissions or modify production without separate owner permission.
+Report test outcomes, modified files, reproducible failures and limitations to coordinator. If any edit-capable specialist revises implementation, run the needed tests again after a fresh verified implementation handoff. Never stage, commit, stash, reset, merge, push, deploy, edit permissions or modify production without separate owner permission.

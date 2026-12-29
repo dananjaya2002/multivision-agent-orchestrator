@@ -47,10 +47,10 @@ async function preview(action,selection){
  const id=action.slice(6);
  const snapshot=await herdr.inspect();
  const entry=snapshot.providers.find(p=>p.id===id);
- if(!snapshot.herdr||!entry?.supported||!['outdated','not installed','current'].includes(entry.integration))
+ if(!snapshot.herdr||!herdr.integrationEligible(entry)||!['outdated','not installed','current'].includes(entry.integration))
   throw new Error('Cannot verify a supported CLI and its Herdr integration. Check the setup wizard.');
  if(entry.integration==='current')return {steps:[]};
- if(snapshot.agents!==0)throw new Error('Herdr must be running with no open agents before connecting a CLI.');
+ if(!herdr.canConfigureIntegrations(snapshot))throw new Error('Close active Herdr agents or verify that Herdr sessions are stopped before connecting a CLI.');
  return {proof:{action,herdr:snapshot.herdr,entry},
   steps:[{name:id==='codex'?'Herdr hooks for Codex':'Herdr plugin for OpenCode',
    action:entry.integration==='outdated'?'update':'install'}]};

@@ -247,7 +247,7 @@ test('fresh dashboard opens without a project, stays owner-only, and filters com
   const saved=await (await get('/api/roles')).json();
   assert.equal(saved.agents.find(agent=>agent.role==='ceo').model,'gpt-fixture');
   assert.equal((await post('/api/agent-roster',{action:'remove',role:'ceo',revision:saved.revision})).status,403);
-  const added=await post('/api/agent-roster',{action:'add',role:'reviewer',model:'gpt-fixture',revision:saved.revision});
+  const added=await post('/api/agent-roster',{action:'add',role:'reviewer',model:'gpt-fixture',revision:saved.revision,agentOptions:{name:'Reviewer',guidance:'Review approved material.',profile:'note-taker',capabilities:['read'],solo:false}});
   assert.equal(added.status,200,await added.clone().text());
   const list=await (await get('/api/roles')).json();
   const removed=await post('/api/agent-roster',{action:'remove',role:'reviewer',revision:list.revision});

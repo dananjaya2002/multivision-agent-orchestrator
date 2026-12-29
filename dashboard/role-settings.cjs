@@ -315,6 +315,7 @@ function applyRoster(file,body,{models=[],openCodeModels=[],state}){
   }
  }else if(body.action==='remove'){
   if(!role)throw failure(404,'This agent is no longer on the team.');
+  if(role.directoryOnly!==true)throw failure(403,'Default Team agents cannot be removed. Disable the Default Team instead.');
   config.agents=config.agents.filter(a=>a!==role);
  }else if(body.action==='add-local'){
   if(role||config.agents.length>=24||['ceo','engineer','qa'].includes(body.role))throw failure(409,'Choose a distinct read-only agent name.');

@@ -55,6 +55,7 @@ test('owner dashboard starts without prompts, reuses access and protects browser
  if(note){
   Object.assign(note,{harness:'opencode',model:'localtrial/qwen3-instruct-4b',appsEnabled:false,opencodeReviewed:true,mcpServers:{}});
   delete note.permissionProfile;
+  delete note.capabilities; // Explicitly exercise the legacy read-only OpenCode fixture, not fresh Codex writer defaults.
  }
  else fixture.agents.push({role:'notetaker',instructions:'notetaker.md',effort:'medium',harness:'opencode',model:'localtrial/qwen3-instruct-4b',appsEnabled:false,opencodeReviewed:true});
  fs.writeFileSync(config,JSON.stringify(fixture));
@@ -264,10 +265,10 @@ test('owner dashboard starts without prompts, reuses access and protects browser
  assert.equal((await roster({action:'add',role:'researcher',model:'gpt-fixture',revision:await rev()},false)).status,403);
  assert.equal((await roster({action:'add',role:'constructor',model:'gpt-fixture',revision:await rev()})).status,400);
  assert.equal((await roster({action:'add',role:'researcher',model:'gpt-unknown',revision:await rev()})).status,422);
- const addAgent=await roster({action:'add',role:'researcher',model:'gpt-fixture',revision:await rev()});
+ const addAgent=await roster({action:'add',role:'researcher',model:'gpt-fixture',revision:await rev(),agentOptions:{name:'Researcher',guidance:'Read approved material.',profile:'note-taker',capabilities:['read'],solo:false}});
  assert.equal(addAgent.status,200,await addAgent.clone().text());
  const added=JSON.parse(fs.readFileSync(config,'utf8')).agents.find(a=>a.role==='researcher');
- assert.deepEqual(added,{role:'researcher',harness:'codex',model:'gpt-fixture',effort:'low',instructions:'notetaker.md',appsEnabled:false,mcpServers:{},mcpSelectionOnly:true});
+ assert.deepEqual(added,{role:'researcher',harness:'codex',model:'gpt-fixture',effort:'low',instructions:'notetaker.md',appsEnabled:false,mcpServers:{},mcpSelectionOnly:true,displayName:'Researcher',guidance:'Read approved material.',directoryOnly:true,soloEnabled:false,permissionProfile:'note-taker',capability:'read',capabilities:['read']});
  assert.equal((await roster({action:'remove',role:'researcher',revision:'0'.repeat(64)})).status,409);
  assert.equal((await roster({action:'remove',role:'researcher',revision:await rev()})).status,200);
  assert.deepEqual(JSON.parse(fs.readFileSync(config,'utf8')),fixture);

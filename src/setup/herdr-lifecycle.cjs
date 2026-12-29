@@ -42,7 +42,8 @@ function ready(child,socket,timeout=12000){
 
 function createHerdrLifecycle({platform=process.platform,env=process.env,find=binary,run=runCommand,launch=spawn,waitReady=ready,
  lock=fn=>require('../common.cjs').withStateLock(fn),
- ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle()}={}){
+ ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
+ createFinder=options=>require('../../dashboard/herdr-sessions.cjs').createSessionFinder(options)}={}){
  let pending,ownership,closing=false;
  const available=platform==='win32';
  const invoke=(exe,args,environment)=>run(exe,args,{env:environment,cwd:os.homedir(),timeoutMs:4000});
@@ -110,8 +111,31 @@ function createHerdrLifecycle({platform=process.platform,env=process.env,find=bi
     ?{action:'stopped'}:{action:'unverified',reason:'Herdr did not confirm shutdown.'};
   });
  }
+ // Reset uses the same strong native shell review as Workspaces & sessions,
+ // not a process-name kill. This launcher must still own the exact server.
+ const sameSocket=(a,b)=>typeof a==='string'&&typeof b==='string'&&path.win32.normalize(a).toLowerCase()===path.win32.normalize(b).toLowerCase();
+ const ownsProof=(owned,proof)=>!!owned&&ownership===owned&&!closing&&alive(owned.child)&&
+  Number.isSafeInteger(owned.child.pid)&&owned.child.pid>0&&proof?.name==='default'&&proof.default===true&&
+  sameSocket(proof.socket,owned.socket)&&String(proof.stamp).split(':')[0]===String(owned.child.pid)&&
+  Number.isSafeInteger(proof.workspaceCount)&&proof.workspaceCount>=0&&Array.isArray(proof.idlePanes);
+ async function reviewOwnedReset(state){
+  const owned=ownership;
+  if(!owned||!alive(owned.child)||closing)throw Error('This dashboard did not start the verified running Herdr session. Stop it separately in Workspaces & sessions.');
+  const finder=createFinder({env:{...env,HSO_HERDR_BIN:owned.exe}});
+  const proof=await finder.review('default',state);
+  if(!ownsProof(owned,proof))throw Error('The launcher-owned Herdr session could not be verified.');
+  return {owned,finder,proof};
+ }
+ // Called only with the reset state lock already held.
+ async function applyOwnedReset(review,state,verifyOwner=()=>{}){
+  if(!review||!ownsProof(review.owned,review.proof))throw Error('Herdr session ownership changed. Review reset again.');
+  verifyOwner();
+  const result=await review.finder.apply(review.proof,state);
+  if(result.state!=='stopped')throw Error('Herdr shutdown was not verified. Settings were not reset.');
+  return result;
+ }
  function close(){closing=true;}
- return {available,start,close,stopOwnedIdle};
+ return {available,start,close,stopOwnedIdle,reviewOwnedReset,applyOwnedReset};
 }
 
 module.exports={createHerdrLifecycle};

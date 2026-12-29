@@ -58,6 +58,13 @@ test('read and delegation are scored independently, with other Codex managed cap
  assert.equal(scores({read:a,delegate:a},{ceoStatus:'working'},false).read.status,'blocked');
 });
 
+test('compatibility startup budget leaves pending work blocked rather than claiming a failed native capability',()=>{
+ const {READ_DELEGATE_BUDGET_MS,BATCH_BUDGET_MS}=require('../src/setup/compatibility-codex-batch.cjs');
+ assert.ok(READ_DELEGATE_BUDGET_MS>=240000&&BATCH_BUDGET_MS>READ_DELEGATE_BUDGET_MS+240000);
+ const pending=scores({read:a},{ceoStatus:'working'},true,true);
+ assert.equal(pending.read.status,'passed');assert.equal(pending.delegate.status,'blocked');
+ assert.equal(pending.delegate.code,'generation_blocked');
+});
 test('Codex 0.180 ChatGPT login status is read from stderr without matching warnings or other credentials',()=>{
  assert.equal(confirmsChatGpt({status:0,stdout:'',stderr:'Logged in using ChatGPT\r\n'}),true);
  assert.equal(confirmsChatGpt({status:1,stderr:'Logged in using ChatGPT'}),false);

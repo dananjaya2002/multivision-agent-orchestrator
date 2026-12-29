@@ -60,3 +60,17 @@ test('existing foreign location cannot be adopted after review',t=>{
  assert.throws(()=>w.apply({...args,plan}),/permissions changed|not verified|Unowned/);
  assert.equal(fs.readFileSync(path.join(path.dirname(plan.workspacePath),'foreign.txt'),'utf8'),'keep');
 });
+
+test('failed first creation does not poison the canonical workspace or prevent a review retry',t=>{
+ const args=make(t),plan=w.review({...args,action:'create'}),write=fs.writeFileSync;
+ const failure=t.mock.method(fs,'writeFileSync',(file,...rest)=>{
+  if(path.basename(file)==='probe.txt')throw Object.assign(Error('synthetic disk failure'),{code:'ENOSPC'});
+  return write(file,...rest);
+ });
+ assert.throws(()=>w.apply({...args,plan}),/Test workspace creation/);
+ failure.mock.restore();
+ assert.equal(fs.existsSync(path.dirname(plan.workspacePath)),false);
+ assert.equal(w.status(args).canCreate,true);
+ const retry=w.review({...args,action:'create'});
+ assert.equal(w.apply({...args,plan:retry}).state,'ready');
+});

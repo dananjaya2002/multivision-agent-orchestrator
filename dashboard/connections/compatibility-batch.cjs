@@ -69,20 +69,22 @@ function view(state,ownerId,match=()=>true){
  return records(state).filter(r=>r.ownerId===ownerId&&r.contract===VERSION&&ID.test(r.batchId||'')).map(r=>({
   batchId:r.batchId,contract:r.contract,selection:r.selection,createdAt:r.createdAt,finishedAt:r.finishedAt??null,
   status:r.status,cleanup:r.cleanup,stale:!match(r.selection),
+  ...(Array.isArray(r.activity)?{activity:r.activity.filter(x=>phases.includes(x?.phase)&&Number.isFinite(x.at)).slice(-7).map(({phase,at})=>({phase,at}))}:{}),
   ...(r.cleanup==='retained'&&own(cleanupDetails,r.cleanupReason)?{cleanupReason:r.cleanupReason,cleanupDetail:cleanupDetails[r.cleanupReason]}:{}),
   ...(r.stages?{stages:r.stages}:{})
  }));
 }
 const problem=(message,status=409)=>Object.assign(Error(message),{status});
 const REVIEW_MS=120000;
+const phases=['starting','session_ready','read_delegate','edit','test','cleanup','finished'];
 function create({data,readState,withState,binding,afterBinding=binding,workspace,providers,now=Date.now,
  random=crypto.randomBytes,conflicting=(s,t)=>s.dashboardCapabilityChecks?.some(r=>!r.latest?.finishedAt&&r.latest?.deadline>t)||
   s.dashboardDirectRoleTests?.some(r=>!r.finishedAt&&r.deadline>t),
- observe=promise=>{void promise.catch(()=>undefined);}
+ observe=promise=>{void promise.catch(()=>undefined);},liveViewer=require('../../src/setup/compatibility-live-view.cjs')
  }={}){
  // Scalar synchronous selectors re-check inside the state lock; actual runtime
  // discovery is supplied by the owner route before/after a run.
- let pending;
+ let pending,active,opening=false;
  const fixtureOf=(ownerId,revision)=>{
   const w=workspace(ownerId);
   if(!w?.approved||w.mode!=='fixture'||!['ready','edited'].includes(w.state)||w.revision!==revision||
@@ -92,9 +94,22 @@ function create({data,readState,withState,binding,afterBinding=binding,workspace
  };
  const selectionOf=x=>Object.freeze({runtime:x.runtime,model:x.model,fingerprint:x.fingerprint});
  const lookup=selection=>modelKey(selection)&&binding(selection.runtime,selection.model)===selection.fingerprint;
- const listing=ownerId=>view(readState(),ownerId,lookup);
+ const listing=ownerId=>view(readState(),ownerId,lookup).map(row=>{
+  const current=active?.ownerId===ownerId&&active.batchId===row.batchId?active:null;
+  return {...row,liveAvailable:row.status==='running'&&!!current?.binding,
+   activity:current?.activity.slice()||row.activity||[]};
+ });
  async function action(ownerId,body,verify=()=>true){
   if(typeof ownerId!=='string'||!ownerId||!verify(readState()))throw problem('Dashboard owner could not be verified.',403);
+  if(body?.action==='open-live'){
+   if(!exact(body,'action,batchId')||!ID.test(body.batchId||''))throw problem('Choose one exact running compatibility test.',400);
+   const selected=active,binding=selected?.binding;
+   const still=()=>active===selected&&selected?.ownerId===ownerId&&selected.batchId===body.batchId&&!!binding&&selected.binding===binding&&
+    records(readState()).some(r=>r.ownerId===ownerId&&r.batchId===body.batchId&&r.status==='running')&&verify(readState());
+   if(opening||!still())return {opened:false,reason:'The running test session is not ready or has finished. Refresh results.'};
+   opening=true;
+   try{return await liveViewer.open(binding,still);}finally{opening=false;}
+  }
   if(body?.action==='review'){
    if(!exact(body,'action,fingerprint,model,runtime,workspaceRevision')||!modelKey(body)||!HASH.test(body.workspaceRevision||''))
     throw problem('Choose one reviewed model and synthetic workspace. Extra options are not accepted.',400);
@@ -133,7 +148,22 @@ function create({data,readState,withState,binding,afterBinding=binding,workspace
    r.selection.runtime===selection.runtime&&r.selection.model===selection.model&&r.selection.fingerprint===selection.fingerprint&&r.fixtureRevision===fixture.revision);
   const finish=async()=>{
    let output,afterValid=false;
-   try{output=await provider.run({data,selection,fixture,batchId,ownerId});}catch{output=null;}
+   const current={ownerId,batchId,binding:null,closed:false,activity:[{phase:'starting',at:now()}]};
+   active=current;
+   const live=()=>active===current&&find(readState())?.status==='running';
+   const reportPhase=phase=>{
+    if(!live()||!phases.includes(phase)||current.activity.some(r=>r.phase===phase))return;
+    current.activity.push({phase,at:now()});
+   };
+   const publishLive=value=>{
+    if(!live())return;
+    if(value===null){current.binding=null;current.closed=true;return;}
+    if(current.closed||current.binding)return;
+    try{current.binding=liveViewer.bind(value,{runtime:selection.runtime,batchId,data});}catch{return;}
+    if(current.binding)reportPhase('session_ready');
+   };
+   try{output=await provider.run({data,selection,fixture,batchId,ownerId,publishLive,reportPhase});}catch{output=null;}
+   publishLive(null);reportPhase('cleanup');
    try{afterValid=lookup(selection)&&await afterBinding(selection.runtime,selection.model)===selection.fingerprint;}catch{}
    let stages=normalize(output?.stages);
    if(!output)stages=Object.fromEntries(CAPABILITIES.map(k=>[k,failure('blocked','unexpected_failure')]));
@@ -141,7 +171,7 @@ function create({data,readState,withState,binding,afterBinding=binding,workspace
    await withState(state=>{
     const record=find(state);
     if(!record||record.status!=='running'||record.cleanup!=='pending')throw problem('The compatibility run identity changed.');
-    Object.assign(record,{stages,status:'finished',finishedAt:now()});
+    Object.assign(record,{stages,status:'finished',finishedAt:now(),activity:current.activity.slice()});
    });
    // Verified resource shutdown precedes this function; only the provider may
    // remove its exact scratch. The compact receipt is already committed.
@@ -157,9 +187,11 @@ function create({data,readState,withState,binding,afterBinding=binding,workspace
     const record=find(state);
     if(record?.status==='finished'&&record.cleanup==='pending'){
      record.cleanup=clean?'verified':'retained';
+     current.activity.push({phase:'finished',at:now()});record.activity=current.activity.slice();
      if(!clean&&own(cleanupDetails,cleanupReason))record.cleanupReason=cleanupReason;
     }
    });
+   if(active===current)active=null;
   };
   observe(Promise.resolve().then(finish));
   return {batchId};

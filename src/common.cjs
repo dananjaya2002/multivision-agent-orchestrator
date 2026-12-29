@@ -21,9 +21,12 @@ function assertSessionId(id) { if (typeof id !== 'string' || !/^[A-Za-z0-9_:.\-]
 function assertRole(role) {if (!config().agents.some(a=>a.role===role)) throw new Error('Invalid role: ' + role);}
 const {createOrganizationConfig}=require('./config/organization-config.cjs');
 let organization=createOrganizationConfig(CONFIG_PATH);
-const config=()=>organization.config();
+const coordinatorContext=new (require('node:async_hooks').AsyncLocalStorage)();
+const config=()=>{const raw=organization.config(),task=coordinatorContext.getStore();return task?require('./config/task-coordinator.cjs').forTask(raw,task):raw;};
+const withTaskCoordinator=(task,fn)=>task?.directoryCoordinatorRole?coordinatorContext.run(task,fn):fn();
+const isTaskCoordinatorBound=task=>coordinatorContext.getStore()?.id===task?.id;
 const projectForKey=key=>organization.projectForKey(key);
-const roleForName=role=>organization.roleForName(role);
+const roleForName=role=>{const a=config().agents.find(x=>x.role===role);if(!a)throw Error('Missing role config: '+role);return a;};
 function selectPrivateConfig(){
  if(process.env.HSO_CONFIG)throw new Error('An explicit organization override is already selected.');
  const next=createOrganizationConfig(LOCAL_CONFIG_PATH);
@@ -195,4 +198,4 @@ function verifyCapability(sessionId, token) {
 }
 
 function shortSafe(text,max=600){return String(text||'').replace(/\u0000/g,'').slice(0,max);}
-module.exports={ROOT,DATA_DIR,LOCAL_CONFIG_PATH,get CONFIG_PATH(){return CONFIG_PATH;},selectPrivateConfig,STATE_PATH,ISO,sleep,sessionTag,assertSessionId,assertRole,config,projectForKey,roleForName,readState,withState,withStateLock,runCommand,herdr,decodeHerdrResponse,readHerdrAgent,readHerdrPane,modelArgs,roleText,roleInstructionParts,ownerGuidanceText,interactiveBlocker,appendLog,runnerActive,spawnRunner,capabilityToken,verifyCapability,localOwnerId,shortSafe,pendingEndPath};
+module.exports={ROOT,DATA_DIR,LOCAL_CONFIG_PATH,get CONFIG_PATH(){return CONFIG_PATH;},selectPrivateConfig,withTaskCoordinator,isTaskCoordinatorBound,STATE_PATH,ISO,sleep,sessionTag,assertSessionId,assertRole,config,projectForKey,roleForName,readState,withState,withStateLock,runCommand,herdr,decodeHerdrResponse,readHerdrAgent,readHerdrPane,modelArgs,roleText,roleInstructionParts,ownerGuidanceText,interactiveBlocker,appendLog,runnerActive,spawnRunner,capabilityToken,verifyCapability,localOwnerId,shortSafe,pendingEndPath};

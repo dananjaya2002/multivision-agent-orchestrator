@@ -138,7 +138,7 @@ test('history joins only identical pending scope reads, and invalidation fences 
  const source=section('async function read(url, options)','let rolesLoadPending')+
    section('let historyRequest=','async function loadTaskHistory')+
    '\n({read,readHistory,invalidateTaskHistory})';
- const api=vm.runInNewContext(source,{URLSearchParams,ownerKey:'fixture',
+ const api=vm.runInNewContext(source,{URLSearchParams,ownerKey:'fixture',resetComplete:false,
    fetch:(url,options)=>new Promise(finish=>calls.push({url,options,reply:value=>finish({ok:true,json:async()=>value})}))});
  const a=api.readHistory(false,''),archived=api.readHistory(true,''),folder=api.readHistory(false,'a / b');
  assert.equal(api.readHistory(false,''),a);

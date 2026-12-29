@@ -34,7 +34,27 @@ function ownerPrompt(input=process.stdin,output=process.stdout){
  });
 }
 
-async function inspect({find=findExecutable,codex=codexExecutable,openCode=findOpenCode,run=c.runCommand}={}){
+const integrationEligible=provider=>provider?.supported===true||provider?.integrationSupported===true;
+function canConfigureIntegrations(snapshot){
+ return snapshot.agents===0||snapshot.agents===null&&snapshot.offlineIdle===true;
+}
+
+// A failed agent-list call is not proof that Herdr is stopped. Only accept a
+// confirmed local stopped default endpoint and an entirely stopped session list.
+function verifiedOffline(statusText,sessionsText,env){
+ if(['HERDR_SESSION','HERDR_SOCKET_PATH','HERDR_CLIENT_SOCKET_PATH','HERDR_ENV','HERDR_PANE_ID','HERDR_TAB_ID','HERDR_WORKSPACE_ID'].some(key=>env[key]))return false;
+ try{
+  const status=JSON.parse(statusText),rows=JSON.parse(sessionsText).sessions;
+  const local=p=>typeof p==='string'&&/^[A-Za-z]:[\\/]/.test(p)&&!/[\x00-\x1f]/.test(p);
+  if(status?.status!=='not_running'||status.running!==false||!local(status.socket)||
+     !Array.isArray(rows)||!rows.every(row=>row&&typeof row.name==='string'&&typeof row.default==='boolean'&&row.running===false&&local(row.socket_path)))return false;
+  if(new Set(rows.map(row=>row.name.toLowerCase())).size!==rows.length)return false;
+  const defaults=rows.filter(row=>row.default);
+  return defaults.length===1&&defaults[0].name==='default'&&path.win32.normalize(defaults[0].socket_path).toLowerCase()===path.win32.normalize(status.socket).toLowerCase();
+ }catch{return false;}
+}
+
+async function inspect({find=findExecutable,codex=codexExecutable,openCode=findOpenCode,run=c.runCommand,env=process.env}={}){
  const detected=find(['herdr.exe']);
  const herdr=detected||managedHerdrExecutable();
  const codexBin=codex(),openCodeBin=openCode()?.path;
@@ -56,9 +76,14 @@ async function inspect({find=findExecutable,codex=codexExecutable,openCode=findO
  const openCodeVersion=parseOpenCodeVersion(ov);
  const providers=[
   {id:'codex',detected:!!codexBin,version:codexVersion||null,supported:!!codexVersion},
-  {id:'opencode',detected:!!openCodeBin,version:openCodeVersion,supported:validVersion(openCodeVersion)}
+  {id:'opencode',detected:!!openCodeBin,version:openCodeVersion,supported:validVersion(openCodeVersion),integrationSupported:validVersion(openCodeVersion)||openCodeVersion==='2.5.0'}
  ].map(provider=>({...provider,integration:integrationStatus(status,provider.id)}));
- return {herdr,agents,providers};
+ let offlineIdle=false;
+ if(herdr&&agents===null&&providers.some(p=>integrationEligible(p)&&['not installed','outdated'].includes(p.integration))){
+  const [server,sessions]=await Promise.all([read(herdr,['status','server','--json']),read(herdr,['session','list','--json'])]);
+  offlineIdle=verifiedOffline(server,sessions,env);
+ }
+ return {herdr,agents,providers,offlineIdle};
 }
 
 function openHerdrGuide(){
@@ -115,7 +140,7 @@ async function prepareHerdr({inspectRuntime,ask,write,openGuide,readRelease,inst
   if(answer==='2'){snapshot=await inspectRuntime();continue;}
   write('Choose one of the options shown above.');
  }
- const status=snapshot.agents===null?'Server connection unverified.':'Server reachable.';
+ const status=snapshot.agents===null?(snapshot.offlineIdle===true?'Server stopped.':'Server connection unverified.'):'Server reachable.';
  write('[OK] Herdr TUI'+(installedVersion?' '+installedVersion+' installed':' detected')+'. '+status);
  return snapshot;
 }
@@ -147,7 +172,10 @@ async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.
  if(!snapshot)return {completed:false};
  let failed=false;
  const paused=()=>{write(pauseMessage);return {completed:false};};
- const choices=snapshot.agents===null?[]:snapshot.providers.filter(p=>p.supported&&['not installed','outdated'].includes(p.integration));
+ const eligible=snapshot.providers.filter(p=>integrationEligible(p)&&['not installed','outdated'].includes(p.integration));
+ const choices=canConfigureIntegrations(snapshot)?eligible:[];
+ if(eligible.length&&!choices.length)
+  write('[!] Herdr integrations deferred: close active agents or start Herdr to verify its status, then run multivision init again.');
  if(choices.length){
   write('\nOptional Herdr integrations');
   choices.forEach((p,i)=>write('  '+(i+1)+'. '+cliNames[p.id]+' '+p.version+' ('+p.integration+')'));
@@ -158,6 +186,7 @@ async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.
  const planned=choices.filter(p=>selected.includes(p.id));
  if(planned.length){
   write('Herdr will install or update its own integration for: '+planned.map(p=>cliNames[p.id]).join(', ')+'.');
+  write('  Close any running sessions of these CLI tools before applying. No agents will start.');
 
   const consent=await ask('Apply those Herdr integration changes? [y/N] ');
   if(consent==null)return paused();
@@ -208,7 +237,7 @@ async function applyHerdrIntegration(herdr,entry,{inspectRuntime=inspect,run=c.r
   verifyOwner();
   await idle();
   const current=await inspectRuntime(),provider=current.providers.find(p=>p.id===entry.id);
-  if(!herdr||current.herdr!==herdr||current.agents!==0||!provider?.supported||
+  if(!herdr||current.herdr!==herdr||!canConfigureIntegrations(current)||!integrationEligible(provider)||
      provider.version!==entry.version||provider.integration!==entry.integration)
    throw new Error('Detection changed or Herdr has open agents. Review setup again.');
   verifyOwner();
@@ -220,4 +249,4 @@ async function applyHerdrIntegration(herdr,entry,{inspectRuntime=inspect,run=c.r
  return {changed:true};
 }
 
-module.exports={guidedSetup,ownerPrompt,integrationStatus,inspect,select,applyHerdrIntegration};
+module.exports={guidedSetup,ownerPrompt,integrationStatus,inspect,select,applyHerdrIntegration,canConfigureIntegrations,integrationEligible};

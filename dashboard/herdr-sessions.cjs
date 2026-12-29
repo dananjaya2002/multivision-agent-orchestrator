@@ -52,7 +52,7 @@ try{
  (@($serverStamp)+@($shellStamps)) -join '|'
 }catch{'unverified'}
 `;
-function createSessionFinder({env=process.env,platform=process.platform,run=c.runCommand,exists=require('node:fs').existsSync,missing=missingDirectory}={}){
+function createSessionFinder({env=process.env,platform=process.platform,run=c.runCommand,exists=require('node:fs').existsSync,missing=missingDirectory,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
  if(platform!=='win32')throw Error('Herdr session controls require Windows.');
  const binary=findHerdr(env,exists);
  if(!binary)throw Error('Herdr executable is unavailable.');
@@ -256,11 +256,16 @@ function createSessionFinder({env=process.env,platform=process.platform,run=c.ru
   // endpoint outcome even if that single normal stop invocation reports an
   // error. Never repeat an uncertain stop or infer success from the error.
   try{await run(binary,[...proof.prefix,'server','stop'],{env:localEnv,timeoutMs:5000});}catch{}
-  try{
-   const after=await invoke([...proof.prefix,'status','server','--json']);
-   const rows=(await native()).filter(s=>s.name===proof.name);
-   if(after.running===false&&canonical(after.socket)===proof.socket&&rows.length===1&&rows[0].running===false&&canonical(rows[0].socket_path)===proof.socket)return {name:proof.name,state:'stopped'};
-  }catch{}
+  // The acknowledgement can precede endpoint teardown. Read-only polling,
+  // never a repeated stop request.
+  for(let attempt=0;attempt<8;attempt++){
+   try{
+    const after=await invoke([...proof.prefix,'status','server','--json']);
+    const rows=(await native()).filter(s=>s.name===proof.name);
+    if(after.running===false&&canonical(after.socket)===proof.socket&&rows.length===1&&rows[0].running===false&&rows[0].default===proof.default&&canonical(rows[0].socket_path)===proof.socket)return {name:proof.name,state:'stopped'};
+   }catch{}
+   if(attempt<7)await sleep(500);
+  }
   return {name:proof.name,state:'unverified'};
  };
  const reviewWorkspace=async(name,id,state)=>{

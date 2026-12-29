@@ -13,6 +13,7 @@ test('Connections separates availability, reviewed runs and historical cleanup',
  const dashboardPath=process.env.MV_TEST_DASHBOARD_DIR||path.join(__dirname,'../dashboard');
  const page=await browser.newPage({viewport:{width:1366,height:820}});
  page.setDefaultTimeout(8000);
+ let missing=false,reviews=0,reads=0,verified=false;const applied=[];
  let invalidReview; const errors=[],actions=[];let nativeDialogs=0;
  page.on('pageerror',e=>errors.push(e.message));
  page.on('dialog',d=>{nativeDialogs++;void d.dismiss();});
@@ -32,6 +33,19 @@ test('Connections separates availability, reviewed runs and historical cleanup',
  if(p==='/api/config')json={canRunRoleTests:true};
  if(p==='/api/ai-connections')json={providers:url.search?[]:[provider,opencode]};
  if(p==='/api/capability-test-workspace')json={workspace:{status:'approved'},managedQaReview:{revision:fingerprint}};
+ if(p==='/api/capability-test-workspace'&&applied.length===2&&req.method()==='GET')verified=true;
+ if(p==='/api/capability-test-workspace'&&missing){
+  if(req.method()==='GET'){reads++;json={workspace:{status:'missing'},canCreate:true};}
+  else{
+   const body=req.postDataJSON();
+   if(body.action==='review-create')json={review:{id:'fresh-'+(++reviews),path:'/synthetic',fixtures:['example.txt']}};
+   else{
+    assert.equal(body.action,'apply');applied.push(body.reviewId);
+    if(applied.length===1)return route.fulfill({status:409,json:{error:'Folder changed. Review again.'}});
+    missing=false;
+   }
+  }
+ }
  if(p==='/api/capability-batches'){
  if(req.method()==='POST'){
  const body=req.postDataJSON();actions.push(body.action);
@@ -46,7 +60,10 @@ test('Connections separates availability, reviewed runs and historical cleanup',
  const wait=async s=>state.filter({hasText:s}).waitFor();
  const fit=async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
  await page.goto('http://fixture.invalid/?view=connections');
- await click('role-compatibility-tab');await wait('discover models');await click('connection-inventory-tab');
+ await click('role-compatibility-tab');await wait('discover models');
+ assert.match(await el('role-compatibility-model').innerText(),/Refresh all/);
+ await page.screenshot({path:path.join(require('node:os').tmpdir(),'mv111-unselected.png')});
+ await click('connection-inventory-tab');
  await click('refresh-ai');await el('ai-ready-list').locator('article').first().waitFor();
  await el('ai-not-ready-list').locator('article').first().waitFor();
  const ocCard=el('ai-ready-list').locator('article').filter({hasText:'OpenCode'});
@@ -59,14 +76,40 @@ test('Connections separates availability, reviewed runs and historical cleanup',
  await fit();
  const workspace=page.locator('details.test-workspace');
  assert.equal(await workspace.evaluate(d=>d.open),false);
- await workspace.locator('summary').click();
+ await workspace.locator(':scope > summary').click();
  assert.equal(await workspace.evaluate(d=>d.open),true);
- assert.equal(await workspace.getByText('Native prompts require your approval.').isVisible(),true);
- await workspace.locator('summary').click();
+ assert.equal(await workspace.getByText(/Native approval is separate/).isVisible(),true);
+ await workspace.locator(':scope > summary').click();
  const review=el('capability-batch-review');
+ const shot=label=>page.screenshot({path:path.join(require('node:os').tmpdir(),'mv111-'+label+'.png'),fullPage:true});
+ if(await el('toast').locator('button').isVisible())await el('toast').locator('button').click();
+ await shot('compatibility');
+ missing=true;
+ await workspace.locator(':scope > summary').click();
+ await click('test-workspace-refresh');
+ await el('test-workspace-create').waitFor();
+ assert.ok(await review.isDisabled());
+ await click('test-workspace-create');
+ assert.deepEqual(applied,[]);
+ await click('test-workspace-submit');
+ await el('toast').filter({hasText:'Folder changed. Review again.'}).waitFor();
+ assert.equal(reads,2);
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'test-workspace-create');
+ await page.setViewportSize({width:375,height:820});await page.emulateMedia({colorScheme:'dark'});
+ await fit();await shot('retry-dark');
+ await page.keyboard.press('Enter');await el('test-workspace-dialog').waitFor();
+ assert.deepEqual(applied,['fresh-1']);
+ await click('test-workspace-submit');
+ await el('toast').filter({hasText:'Test workspace created and approved'}).waitFor();
+ assert.deepEqual(applied,['fresh-1','fresh-2']);
+ await shot('workspace-approved');
+ assert.ok(verified);
+ assert.ok(await review.isEnabled());
+ await workspace.locator(':scope > summary').click();
+ await page.setViewportSize({width:1366,height:820});await page.emulateMedia({colorScheme:'light'});
  for(const corrupt of [r=>delete r.fixture.path,r=>r.fixture.path='relative',r=>delete r.team[0].role,r=>r.team[1].model=' ',r=>delete r.team[2].runtime]){
   invalidReview=corrupt;
-  await review.click();await el('batch-error').filter({hasText:'Could not load the test review'}).waitFor();
+  await review.click();await el('toast').filter({hasText:'Could not load the test review'}).waitFor();
   assert.equal(await el('capability-batch-dialog').isVisible(),false);
   assert.deepEqual(actions.splice(0),['review']);
  }
@@ -100,6 +143,7 @@ test('Connections separates availability, reviewed runs and historical cleanup',
  batches=[record];await click('role-tests-refresh');await wait('Cleanup verified');await fit();
  assert.deepEqual(actions,['review','review','run']);
  assert.deepEqual(await page.locator('#capability-batch-stages b').allTextContents(),['Passed','Failed','Blocked','Unavailable']);
+ await shot('results');
  const details=el('batch-details');assert.equal(await details.evaluate(d=>d.open),false);
  await details.locator('summary').click();assert.equal(await details.evaluate(d=>d.open),true);
  assert.equal(await el('batch-notes').getByText('Fixture',{exact:false}).first().isVisible(),true);
@@ -108,9 +152,15 @@ test('Connections separates availability, reviewed runs and historical cleanup',
  fail=true;await click('role-tests-refresh');await wait('Could not load');
  fail=false;batches=[];await click('role-tests-refresh');await wait('No results');
  runFail=true;await review.click();await el('capability-batch-dialog').waitFor();
- await click('capability-batch-submit');await el('capability-batch-error').filter({hasText:'Test could not start'}).waitFor();
- assert.notEqual(await el('capability-batch-error').evaluate(e=>getComputedStyle(e).backgroundColor),'rgba(0, 0, 0, 0)');
- assert.equal(await el('capability-batch-cancel').isEnabled(),true);await click('capability-batch-cancel');
+ await click('capability-batch-submit');await el('toast').filter({hasText:'Test could not start'}).waitFor();
+ assert.equal(await el('capability-batch-dialog').isVisible(),false);
+ await page.route('**/api/config',route=>route.fulfill({json:{canRunRoleTests:false}}));
+ await page.goto('http://fixture.invalid/?view=role-tests');
+ await wait('owner dashboard');
+ assert.ok(await review.isDisabled());
+ assert.ok(await el('role-tests-refresh').isDisabled());
+ await workspace.locator(':scope > summary').click();
+ assert.ok(await el('test-workspace-refresh').isDisabled());
  assert.deepEqual(errors,[]);assert.equal(nativeDialogs,0);
  }finally{await browser.close()}
 });
@@ -148,7 +198,8 @@ test('Diagnostic history keeps real labels and result text readable inside a con
   await page.locator('#refresh-ai').click();
   await page.locator('#ai-ready-list article').first().waitFor();
   await page.locator('#role-compatibility-tab').click();
-  await page.locator('summary').filter({hasText:'Individual diagnostic history'}).click();
+  await page.locator('#open-model-history').click();
+  assert.equal(await page.locator('[data-settings-view=diagnostics]').getAttribute('aria-pressed'),'true');
   await page.locator('#role-compatibility-rows tr').first().waitFor();
   await page.locator('#advanced-compatibility summary').click();
   await page.locator('#direct-compatibility-rows tr').first().waitFor();
@@ -227,7 +278,7 @@ test('Agents displays only the exact models assigned to each role and reviews Op
   await page.locator('#models option[value="gpt-fixture"]').waitFor({state:'attached'});
   await page.locator('#agent-roster [data-role="notetaker"]').click();
   assert.deepEqual(await page.locator('#models option').evaluateAll(rows=>rows.map(r=>r.value)),['','gpt-fixture',qwen.id]);
-  await page.getByText('Permissions and advanced settings',{exact:true}).click();
+  await page.getByText('Native permissions and MCP servers',{exact:true}).click();
   const caps=page.locator('#agent-capabilities');
   assert.equal(await caps.locator('input[value="read"]').isChecked(),true);
   assert.equal(await caps.locator('input[value="edit"]').isEnabled(),true);
@@ -267,7 +318,7 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   page.setDefaultTimeout(8000);
   const roles=['ceo','notetaker','engineer'].map(role=>({role,harness:'codex',capability:{ceo:'delegate',notetaker:'read',engineer:'edit'}[role],model:'gpt-fixture',effort:'low',permissionProfile:role==='notetaker'?'note-taker':role,instructions:'Fixture instructions',mcpServers:{}}));
   const caps=[{id:'read',label:'Read and report'},{id:'delegate',label:'Delegate and collect'},{id:'edit',label:'Edit approved files'},{id:'test',label:'Run approved checks'}];
-  const agents=roles.map((r,i)=>({id:String(i+1).repeat(16),name:['CEO','Note-taker','Engineer'][i],builtIn:true,runtime:r.harness,legacyRole:r.role,model:r.model,requiredCapabilities:[[ 'delegate'],['read'],['edit']][i],checks:[]}));
+  const agents=roles.map((r,i)=>({id:String(i+1).repeat(16),name:['CEO','Note-taker','Engineer'][i],builtIn:true,canCoordinate:true,runtime:r.harness,legacyRole:r.role,model:r.model,requiredCapabilities:[[ 'delegate'],['read'],['edit']][i],checks:[]}));
   const longModel='provider/'+ 'long-model-identifier-'.repeat(4)+'v2';
   agents[1].model=longModel;
   agents[1].checks=[{capability:'read',direct:{},eligible:false,permission:'existing-profile'}];
@@ -319,6 +370,7 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
    if(p==='/api/agent-roster'&&req.method()==='POST'){
     const change=req.postDataJSON();rosterPosts.push(change);
     if(change.action==='set-solo')roles.find(a=>a.role===change.role).soloEnabled=change.enabled;
+    if(change.agentOptions?.solo)agents.push({...agents[2],id:'9'.repeat(16),legacyRole:change.role,name:change.agentOptions.name});
     if(change.agentOptions?.solo)roles.push({...roles[2],role:change.role,displayName:change.agentOptions.name,directoryOnly:true,soloEnabled:true});
    }
    return route.fulfill({json});
@@ -337,7 +389,7 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
    assert.equal(await page.locator('#planned-team-coordinator').inputValue(),agents[0].id);
    assert.ok(position.active&&position.visible&&position.heading>=(width<500?120:0)&&position.y<680);
    assert.equal(await page.locator('#planned-team-name').inputValue(),'Website Team');
-   assert.equal(await page.locator('#planned-team-members input:checked').count(),2);
+   assert.equal(await page.locator('#planned-team-members [data-agent-id]').count(),2);
    await page.locator('#planned-team-cancel').click();
   }
   await editWeb.click();
@@ -350,7 +402,7 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   await page.locator('#refresh-agent-team-plans').click();
   await page.locator('#planned-agent-panel').waitFor();
   assert.equal(await page.locator('#agent-presets').count(),0);
-  assert.ok(await page.getByRole('button',{name:/Remove Default Team/}).isDisabled());
+  assert.equal(await page.getByRole('button',{name:/Remove Default Team/}).count(),0);
   assert.equal(await page.locator('#assignment-check-summary').isVisible(),false);
   await page.locator('#assignment-check-toggle').click();
   assert.equal(await page.locator('#assignment-check-summary').innerText(),'Not checked');
@@ -383,7 +435,7 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   assert.match(await page.locator('#current-role-model').textContent(),/gpt-fixture/);
   await page.locator('#planned-team-list').getByRole('button',{name:'Edit Website Team',exact:true}).click();
   assert.equal(await page.locator('#planned-team-name').inputValue(),'Website Team');
-  assert.equal(await page.locator('#planned-team-members input[value="'+agents[1].id+'"]').isChecked(),true);
+  assert.equal(await page.locator('#planned-team-members [data-agent-id="'+agents[1].id+'"]').isVisible(),true);
   assert.equal(await page.locator('#planned-team-coordinator').inputValue(),agents[0].id);
   await checkLayout('#planned-team-panel','edit-team');
   await page.locator('#planned-team-cancel').click();
@@ -392,8 +444,23 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   await page.locator('#create-team-shortcut').click();
   await page.locator('#planned-team-name').fill('Third Team');
   assert.ok(await page.locator('#planned-team-save').isDisabled());
-  await page.locator('#planned-team-members input[value="'+agents[0].id+'"]').check();
-  await page.locator('#planned-team-members input[value="'+agents[1].id+'"]').check();
+  for(const agent of agents.slice(0,2)){
+    await page.locator('#team-picker summary').click();
+    await page.locator('#team-search').fill(agent.name);
+    assert.equal(await page.locator('#team-options button').count(),1);
+    if(agent===agents[1])await page.locator('#planned-team-panel').screenshot({path:path.join(require('node:os').tmpdir(),'mv111-picker.png')});
+    await page.keyboard.press('Enter');
+    // Simulate a delayed opening event between keyboard navigation and selection.
+    if(agent===agents[0])await page.locator('#team-picker').dispatchEvent('toggle');
+    assert.equal(await page.evaluate(()=>document.activeElement.dataset.agentId),agent.id);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.locator('#team-picker').evaluate(el=>el.open),false);
+    assert.ok(await page.locator('#planned-team-members [data-agent-id="'+agent.id+'"]').isVisible());
+    assert.ok(await page.locator('#team-picker summary').evaluate(el=>el===document.activeElement));
+  }
+  await page.locator('#planned-team-coordinator').selectOption(agents[1].id);
+  assert.ok(await page.locator('#planned-team-save').isDisabled());
+  assert.match(await page.locator('#planned-team-coordinator-help').innerText(),/no specialist/);
   await page.locator('#planned-team-coordinator').selectOption(agents[0].id);
   await checkLayout('#planned-team-panel','new-team');
   await page.locator('#planned-team-save').click();
@@ -445,7 +512,12 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   await page.waitForFunction(()=>document.querySelector('#toast[data-open]')?.textContent.includes('Agent added.'));
   assert.deepEqual(rosterPosts[0].agentOptions,{name:'local-reader',guidance:'',profile:'note-taker',capabilities:['read'],solo:false});
   assert.equal(rosterPosts[0].model,'local/qwen');
-  await page.locator('#new-agent').click();
+  await editWeb.click();
+  await page.locator('#planned-team-name').fill('Draft return');
+  await page.locator('#team-new-agent').click();
+  await page.locator('#new-agent-cancel').click();
+  assert.equal(await page.locator('#planned-team-name').inputValue(),'Draft return');
+  await page.locator('#team-new-agent').click();
   await page.locator('#agent-key').fill('Release Writer');
   await page.locator('#agent-model').selectOption('gpt-fixture');
   await page.locator('#new-skills [value=edit]').check();
@@ -461,6 +533,15 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   assert.deepEqual(rosterPosts[1].agentOptions,{name:'Release Writer',guidance:'Write release notes',profile:'engineer',capabilities:['read','edit'],solo:true});
   await page.locator('#solo-roster [data-role]').waitFor();
   assert.match(await page.locator('#solo-roster').innerText(),/Release Writer/);
+  await page.locator('#planned-team-members').getByText('Release Writer').waitFor();
+  assert.equal(await page.locator('#planned-team-name').inputValue(),'Draft return');
+  await page.locator('#planned-team-members [data-agent-id="'+agents[0].id+'"] button').click();
+  await page.locator('#planned-team-coordinator').selectOption(agents[1].id);
+  assert.equal(await page.locator('.team-lead').getAttribute('data-agent-id'),agents[1].id);
+  assert.ok(await page.locator('#planned-team-save').isEnabled());
+  assert.equal(await page.locator('#planned-team-coordinator option[value="'+reviewer.id+'"]').count(),0);
+  await checkLayout('#planned-team-panel','111-coordinator');
+  await page.locator('#planned-team-cancel').click();
  assert.ok(await page.locator('#solo-roster .agent-model-label').count()>0);
   await page.locator('#agent-roster [data-role="engineer"]').click();
   await page.locator('#toggle-solo').click();
@@ -542,12 +623,15 @@ test('saved teams reopen from the owner catalog with shared solo members and sta
    const editor=page.locator('#planned-team-name'),members=page.locator('#planned-team-members');
    assert.equal(await editor.inputValue(),name);
    assert.equal(await page.locator('#planned-team-coordinator').inputValue(),lead.id);
-   assert.ok(await members.locator('input[value="'+writer.id+'"]').isChecked());
+   assert.ok(await members.locator('[data-agent-id="'+writer.id+'"]').isVisible());
    assert.ok(await editor.evaluate(el=>el===document.activeElement&&el.getBoundingClientRect().bottom<innerHeight));
    name='Group '+width;
    await editor.fill(name);
-   const check=members.locator('input[value="'+checker.id+'"]');
-   await check.setChecked(width>1000);
+   const check=members.locator('[data-agent-id="'+checker.id+'"]');
+   if(width>1000&&!await check.count()){
+    await page.locator('#team-picker summary').click();
+    await page.locator('#team-options [data-agent-id="'+checker.id+'"]').click();
+   }else if(width<=1000&&await check.count())await check.locator('button').click();
    await page.locator('#planned-team-save').click();
    await page.getByRole('button',{name:'Edit '+name,exact:true}).waitFor();
    assert.equal(view().teams.at(-1).id,id);
@@ -556,7 +640,7 @@ test('saved teams reopen from the owner catalog with shared solo members and sta
    await page.reload();
    await page.getByRole('button',{name:'Edit '+name,exact:true}).click();
    assert.equal(await editor.inputValue(),name);
-   assert.equal(await check.isChecked(),width>1000);
+   assert.equal(await check.isVisible(),width>1000);
    await page.locator('#planned-team-cancel').click();
    const folder=page.locator('details[data-team-id="'+id+'"]');
    await folder.locator(':scope > summary').click();
@@ -571,6 +655,121 @@ test('saved teams reopen from the owner catalog with shared solo members and sta
     assert.equal(await page.locator('#planned-team-panel').isVisible(),false);
    }
   }
+  await page.getByRole('button',{name:'Edit '+name,exact:true}).click();
+  await page.locator('#planned-team-members [data-agent-id="'+lead.id+'"] button').click();
+  await page.locator('#team-picker summary').click();
+  await page.locator('#team-options [data-agent-id="'+checker.id+'"]').click();
+  await page.locator('#planned-team-coordinator').selectOption(checker.id);
+  await page.locator('#planned-team-save').click();
+  await page.locator('#toast').filter({hasText:'Team saved'}).waitFor();
+  assert.equal(view().teams.at(-1).coordinator,checker.id);
+  await page.reload();
+  await page.getByRole('button',{name:'Edit '+name,exact:true}).click();
+  assert.equal(await page.locator('#planned-team-coordinator').inputValue(),checker.id);
+  assert.equal(await page.locator('.team-lead').getAttribute('data-agent-id'),checker.id);
+  assert.deepEqual(errors,[]);
+ }finally{await browser.close();}
+});
+
+test('Live viewer follows the owner batch through polling, expiry and cleanup',{skip:!chromium&&'Requires Playwright'},async()=>{
+ const browser=await chromium.launch(process.env.MV_BUNDLED_CHROMIUM==='1'?{}:{channel:'chrome'});
+ try{
+  const root=process.env.MV_TEST_DASHBOARD_DIR||path.join(__dirname,'../dashboard');
+  const page=await browser.newPage({viewport:{width:1280,height:860}});
+  page.setDefaultTimeout(8000);
+  const errors=[],posts=[],fingerprint='b'.repeat(64),batchId='a'.repeat(10);
+  const models=[{id:'other-model'},{id:'test-model'}];
+  const selection={runtime:'codex',model:'test-model',fingerprint};
+  const phases=['starting','session_ready','read_delegate','edit','test','cleanup','finished'];
+  const activity=phases.map((phase,i)=>({phase,at:1700000000000+i*1000}));
+  const batch={selection,batchId,status:'running',cleanup:'pending',activity:activity.slice(0,1)};
+  let release,mode='success',owner=true,individual=false;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  page.on('pageerror',error=>errors.push(error.message));
+  await page.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url()),p=url.pathname;
+   if(['/','/app.js','/style.css','/product.css','/inventory.js','/favicon.svg'].includes(p))
+    return route.fulfill({path:path.join(root,p==='/'?'index.html':p)});
+   let json={tasks:[],tests:[]};
+   if(p==='/api/config')json={canRunRoleTests:owner};
+   if(p==='/api/capability-tests'&&individual)json={tests:[{latest:{running:true,taskId:'1234567890'}}]};
+   if(p==='/api/ai-connections')json={providers:url.search?[]:[{id:'codex',name:'Codex',detected:true,
+    readiness:'ready',models,capabilityBindings:Object.fromEntries(models.map(m=>[m.id,fingerprint])),
+    capabilityCompatibility:{models:models.map(m=>({...m,checks:[]}))}}]};
+   if(p==='/api/capability-test-workspace')json={workspace:{status:'approved',canReset:true,canOpenNativeReview:true},
+    managedQaReview:{revision:fingerprint},managedTerminal:{runId:'1234567890'}};
+   if(p==='/api/capability-batches'){
+    if(request.method()==='POST'){
+     posts.push(request.postDataJSON());
+     if(mode==='success')await delayed;
+     if(mode==='error')return route.fulfill({status:503,json:{error:'Unavailable'}});
+     json=mode==='success'?{opened:true,reason:'Terminal launch requested.'}:{opened:false,reason:'Session ended. Refresh results.'};
+    }else json={batches:[batch]};
+   }
+   return route.fulfill({json});
+  });
+  const el=id=>page.locator('#'+id),button=el('view-live-test'),refresh=()=>el('role-tests-refresh').click();
+  const shot=name=>page.screenshot({fullPage:true,path:path.join(require('node:os').tmpdir(),'mv111-live-'+name+'.png')});
+  await page.goto('http://fixture.invalid/?view=role-tests');
+  await el('live-test-note').filter({hasText:'Waiting'}).waitFor();
+  assert.ok(await button.isDisabled());
+  await el('refresh-ai').click();
+  await page.locator('#role-compatibility-model:enabled').waitFor();
+  assert.equal(await el('role-compatibility-model').inputValue(),JSON.stringify(['codex','other-model']));
+  assert.match(await el('live-test-target').innerText(),/test-model/);
+  await page.locator('.test-workspace > summary').click();
+  await el('test-workspace-status').filter({hasText:'Workspace approved'}).waitFor();
+  assert.ok(await el('test-workspace-managed-terminal').isHidden());
+  assert.ok(await el('test-workspace-reset').isHidden());
+  assert.ok(await el('workspace-troubleshooting').isHidden());
+  Object.assign(batch,{liveAvailable:true,activity:activity.slice(0,5)});
+  // The existing batch poll must make this available without a manual refresh.
+  await page.locator('#view-live-test:enabled').waitFor();
+  assert.equal(await el('live-test-activity').locator('li').count(),3);
+  await shot('desktop');
+  individual=true;await refresh();
+  await el('test-workspace-managed-terminal').waitFor();
+  individual=false;await refresh();
+  await el('test-workspace-managed-terminal').waitFor({state:'hidden'});
+  await button.focus();await page.keyboard.press('Enter');
+  assert.ok(await button.isDisabled());
+  await button.evaluate(b=>b.click());
+  release();
+  await el('toast').filter({hasText:'Live test opening in Herdr'}).waitFor();
+  assert.match(await el('toast').innerText(),/Terminal launch requested/);
+  assert.deepEqual(posts,[{action:'open-live',batchId}]);
+  mode='error';await button.click();
+  await el('toast').filter({hasText:'Could not open the live test'}).waitFor();
+  batch.stale=true;await refresh();
+  await el('live-test-note').filter({hasText:'verify'}).waitFor();
+  assert.ok(await button.isDisabled());
+  batch.stale=false;batch.batchId='invalid';await refresh();
+  await el('live-test-note').filter({hasText:'verify the test ID'}).waitFor();
+  assert.ok(await button.isDisabled());
+  batch.batchId=batchId;await refresh();
+  await page.locator('#view-live-test:enabled').waitFor();
+  mode='expired';await button.click();
+  await el('toast').filter({hasText:'Session ended'}).waitFor();
+  assert.equal(posts.length,3);
+  await el('role-compatibility-model').selectOption(JSON.stringify(['codex','test-model']));
+  await page.setViewportSize({width:360,height:820});await page.emulateMedia({colorScheme:'dark'});
+  await el('toast').locator('button').click();await shot('mobile');
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  Object.assign(batch,{status:'finished',cleanup:'verified',activity,finishedAt:activity.at(-1).at,
+    stages:{read:{status:'passed'},edit:{status:'failed',reason:'Change could not be verified.'}}});
+  await refresh();await el('live-test').waitFor({state:'hidden'});
+  assert.ok(await el('test-workspace-reset').isVisible());
+  await page.locator('#workspace-troubleshooting summary').click();
+  assert.equal(await el('test-workspace-native-review').innerText(),'Review native approval');
+  await page.locator('#batch-details summary').click();
+  assert.equal(await el('batch-notes').locator('time').count(),7);
+  assert.match(await el('batch-notes').innerText(),/Test finished/);
+  assert.match(await el('capability-batch-stages').innerText(),/Change could not be verified/);
+  await page.evaluate(()=>window.scrollTo(0,0));
+  await shot('finished');
+  owner=false;batch.status='running';await page.goto('http://fixture.invalid/?view=role-tests');
+  await el('capability-batch-state').filter({hasText:'owner dashboard'}).waitFor();
+  assert.ok(await button.isHidden());
   assert.deepEqual(errors,[]);
  }finally{await browser.close();}
 });

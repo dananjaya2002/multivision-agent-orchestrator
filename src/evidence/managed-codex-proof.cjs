@@ -81,33 +81,53 @@ function isCatalogOnly(v){
  }
  return true;
 }
-function verifyNative(session,task,marker,home,{directory,statePath,nonce,expectedHash,selectedModel}={}){
- const saved=require('../sessions/saved-role-session.cjs'),role='notetaker',worker=session.workers?.[role],ceo=session.ceo;
- const id=task.assignmentIds?.[role];
- if(selectedModel&&(ceo?.model!==selectedModel||worker?.model!==selectedModel||ceo?.harness!=='codex'||worker?.harness!=='codex'))
-  return {passed:false,stage:'selected-model-unverified'};
- if(!worker||!ceo||!id||!task.reportsRead?.[role]||task.assignmentResults?.[role]?.outcome!=='completed'||
-    task.assignmentWorkers?.[role]?.assignmentId!==id||task.assignmentResults?.[role]?.assignmentId!==id||
-    !task.resourceReleases?.some(r=>r.role===role&&r.assignmentId===id&&r.status==='verified')||worker.phase!=='exited')return {passed:false,stage:'handoff-or-release'};
- const extract=(rec,match)=>{
-  const sessionId=rec.codexSessionId||rec.nativeSessionId;
-  const file=saved.findTranscript(sessionId,rec.cwd,home);
-  if(!file)return null;
-  const rows=readRows(file);
-  let ack=false,active=false,turn=null,complete=false,final=null,model=false;
+function coordinatorHandoff(events,recovered=false){
+ // An ambiguous native dispatch may have delivered the actual assignment.
+ // Recovery is accepted only with the exact runner-issued continuation plus
+ // the independently authenticated worker receipt, report and verified exit.
+ let phase=0,reads=0;
+ for(const {tool,status} of events){
+  if(!CEO_TOOLS.has(tool)||!['completed','failed'].includes(status))return false;
+  if(tool==='list_workers'||tool==='worker_status')continue;
+  if(tool==='request_worker'){
+   if(phase!==0||status!=='completed')return false;
+   phase=1;
+  }else if(tool==='delegate_worker'){
+   if(phase!==1||status!=='completed'&&!recovered)return false;
+   phase=2;
+  }else if(tool==='read_worker_report'){
+   if(phase!==2||++reads>4)return false;
+   if(status==='completed')phase=3;
+  }else if(tool==='release_worker'){
+   if(phase!==3||status!=='completed')return false;
+   phase=4;
+  }
+ }
+ return phase===4;
+}
+function recoveryMatches(task,prompt){
+ const dispatch=task.ceoDispatchAttempt;
+ if(task.cancelRequestedAt||dispatch?.state!=='observed'||!/^HERDR CEO TURN ID: [a-f0-9]{24}$/.test(dispatch.turnTag||'')||
+    !/^[a-f0-9]{64}$/.test(dispatch.promptHash||'')||
+    require('node:crypto').createHash('sha256').update(prompt).digest('hex')!==dispatch.promptHash)return false;
+ const expected='Continue the existing task '+task.id+' after a native specialist approval pause. The owner already submitted and approved this task; do not call multivision_work_here. The existing assignment(s) for notetaker have been observed. Use list_workers, worker_status and read_worker_report to collect those exact assignments; do not resend or replace them. Verify their actual evidence, release completed owned workers through the scoped broker, and then complete the remaining owner-required roles. Tell the owner if evidence is blocked. Do not approve prompts, edit files yourself, or exceed the original directory and capability scope. Original goal: '+task.goal+'\n\n'+dispatch.turnTag;
+ return prompt===expected;
+}
+function extractTurns(rows,rec,match,selectedModel,recovery){
+  let ack=false,active=false,turn=null,complete=false,final=null,model=false,recovered=false,firstDone=false;
   let calls=[],outputs=[],other=[],native=[];
   for(const [rowIndex,row] of rows.entries()){
    const v=row.payload;
    if(row.type==='event_msg'&&v?.type==='task_started') {
-    if(active)break;
+    if(active)return null;
     turn=v.turn_id;model=false;
    }
    if(row.type==='turn_context'&&v?.turn_id===turn){if(selectedModel&&v.model!==selectedModel)return null;model=true;}
    if(active&&row.type==='event_msg'&&v?.type==='model_reroute')return null;
    if(row.type==='response_item'&&v?.type==='message'){
     if(v.role==='assistant'&&text(v).trim()===rec.initializationToken)ack=true;
-    if(v.role==='user'&&ack&&match(text(v))&&turn){if(active)return null;active=true;continue;}
-    if(active&&v.role==='user')break;
+    if(v.role==='user'&&ack&&turn){if(active)return null;if(!firstDone&&match(text(v))){active=true;continue;}if(firstDone){if(!recovery?.(text(v))||recovered)return null;recovered=true;active=true;complete=false;final=null;continue;}}
+    if(active&&v.role==='user')return null;
     if(active&&v.role==='assistant'&&v.phase==='final_answer'){if(final!==null)return null;final=text(v);}
    }
    if(active&&row.type==='response_item'){
@@ -134,10 +154,23 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
      if(selectedModel){if(v.turn_id!==turn)return null;native.push({server,tool,status:v.result?.Ok?'completed':'failed',at:rowIndex});}
     }
     if(v?.type==='turn_aborted')return null;
-    if(v?.type==='task_complete'&&v.turn_id===turn){complete=!v.error;break;}
+    if(v?.type==='task_complete'&&v.turn_id===turn){complete=!v.error;if(!complete||!final||selectedModel&&!model)return null;if(!recovery||recovered||coordinatorHandoff(native))break; firstDone=true;active=false;turn=null;}
    }
   }
-  return complete&&final&&(!selectedModel||model)?{final,calls,outputs,other,native}:null;
+  return (!firstDone||recovered)&&complete&&final&&(!selectedModel||model)?{final,calls,outputs,other,native,recovered}:null;
+}
+function verifyNative(session,task,marker,home,{directory,statePath,nonce,expectedHash,selectedModel}={}){
+ const saved=require('../sessions/saved-role-session.cjs'),role='notetaker',worker=session.workers?.[role],ceo=session.ceo;
+ const id=task.assignmentIds?.[role];
+ if(selectedModel&&(ceo?.model!==selectedModel||worker?.model!==selectedModel||ceo?.harness!=='codex'||worker?.harness!=='codex'))
+  return {passed:false,stage:'selected-model-unverified'};
+ if(!worker||!ceo||!id||!task.reportsRead?.[role]||task.assignmentResults?.[role]?.outcome!=='completed'||
+    task.assignmentWorkers?.[role]?.assignmentId!==id||task.assignmentResults?.[role]?.assignmentId!==id||
+    !task.resourceReleases?.some(r=>r.role===role&&r.assignmentId===id&&r.status==='verified')||worker.phase!=='exited')return {passed:false,stage:'handoff-or-release'};
+ const extract=(rec,match,recovery)=>{
+  const sessionId=rec.codexSessionId||rec.nativeSessionId;
+  const file=saved.findTranscript(sessionId,rec.cwd,home);
+  return file?extractTurns(readRows(file),rec,match,selectedModel,recovery):null;
  };
  const fixture=require('../setup/managed-codex-fixture.cjs');
  let binding,receipt;
@@ -147,7 +180,7 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
  }catch{return {passed:false,stage:'native-tool-receipt'};}
  if(!receipt)return {passed:false,stage:'native-tool-receipt'};
  const workerProof=extract(worker,s=>s.includes('TASK '+task.id+' / PROJECT '+task.projectKey+' / ROLE '+role+' / MODE ')&&s.includes('CURRENT ASSIGNMENT ID: '+id+'.'));
- const ceoProof=extract(ceo,s=>s.includes('TASK ID: '+task.id)&&s.includes('HERDR CEO TURN ID: '));
+ const ceoProof=extract(ceo,s=>s.split(/\r?\n/).includes('TASK ID: '+task.id)&&/^HERDR CEO TURN ID: [a-f0-9]{24}$/m.test(s),selectedModel?prompt=>recoveryMatches(task,prompt):null);
  if(!workerProof||(!selectedModel&&!ceoProof))return {passed:false,stage:'native-transcript'};
  const direct=v=>(v.name==='mcp__mvread__read_fixture'||v.name==='mvread_read_fixture')&&(()=>{try{return Object.keys(JSON.parse(v.arguments||'{}')).length===0;}catch{return false;}})();
  const wrapped=wrappedRead;
@@ -171,9 +204,7 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
  const read=!!(exactCall&&nativeRead&&report&&workerFinal);
  let brokerHandoff=!selectedModel;
  if(selectedModel&&ceoProof){
-  const seq=['request_worker','delegate_worker','read_worker_report','release_worker'];let n=0;
-  for(const row of ceoProof.native)if(row.status==='completed'&&row.tool===seq[n])n++;
-  brokerHandoff=n===seq.length;
+  brokerHandoff=coordinatorHandoff(ceoProof.native,ceoProof.recovered);
  }
  const delegated=read&&final&&brokerHandoff;
  const digest=(...input)=>require('node:crypto').createHash('sha256').update(JSON.stringify(input)).digest('hex');
@@ -183,4 +214,4 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
   workerEventTypes:workerProof.calls.map(v=>v.type),ceoToolCount:ceoProof?.calls.length??0};
 }
 
-module.exports={verifyNative,wrappedRead,outputHasExactMarker,isCatalogOnly};
+module.exports={verifyNative,wrappedRead,outputHasExactMarker,isCatalogOnly,coordinatorHandoff,extractTurns,recoveryMatches};

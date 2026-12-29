@@ -170,18 +170,20 @@ test('Agents shows teams, capabilities and review controls without changing the 
     }
     // An edit-only assignment can be replaced by checks without silently retaining edit.
     roles[1].capabilities=['edit'];
+    roles.push({...roles[1],role:'writer',displayName:'Custom Writer',directoryOnly:true});
     await page.reload();
     await get('agent-roster').locator('[data-role=engineer]').click();
     await get('refresh-models').click();
     await page.locator('#role-editor .agent-advanced > summary').click();
     await get('refresh-mcp').click();
     await get('mcp-docs').selectOption('true');
-    await get('permission-profile').selectOption('backend-engineer');
+    assert.equal(await get('permission-profile').count(),0);
+    assert.equal(await get('new-profile').count(),0);
+    await get('role-editor').screenshot({path:path.join(os.tmpdir(),'mv111-agent-controls.png')});
     await get('apply-role').click();
     await get('shared-confirmation').waitFor();
-    assert.deepEqual(await page.locator('.agent-changes td').allTextContents(),['Engineer','Backend Engineer','Inherit','Enabled']);
+    assert.deepEqual(await page.locator('.agent-changes td').allTextContents(),['Inherit','Enabled']);
     await get('shared-confirmation-cancel').click();
-    await get('permission-profile').selectOption('engineer');
     await get('mcp-docs').selectOption('');
     await get('agent-capabilities').locator('input[value=edit]').uncheck();
     await get('agent-capabilities').locator('input[value=test]').check();
@@ -191,6 +193,7 @@ test('Agents shows teams, capabilities and review controls without changing the 
     assert.deepEqual(writes,[]);
     await get('shared-confirmation-accept').click();
     await get('toast').filter({hasText:'Engineer updated'}).waitFor();
+    assert.equal(submitted.permissionProfile,'engineer');
     assert.deepEqual(submitted.capabilities,['test']);
     assert.deepEqual(writes,['/api/role-settings']);
     assert.deepEqual(errors,[]);
@@ -201,9 +204,20 @@ test('Agents shows teams, capabilities and review controls without changing the 
       await toggle.click();await get('shared-confirmation-accept').click();
       await get('toast').filter({hasText:enabled?'Default Team enabled':'Default Team disabled'}).waitFor();
       assert.equal(await get('default-team-disabled').isVisible(),!enabled);
+      const members=get('agent-roster');
+      assert.equal(await members.locator('.agent-remove').count(),0);
+      assert.equal(await members.locator('.agent-edit').count(),4);
+      assert.equal(await members.locator('.agent-info').count(),4);
+      const shared=get('solo-roster').locator('li:has([data-role=engineer])');
+      assert.equal(await shared.locator('.agent-remove').count(),0);
+      assert.ok(await shared.locator('.agent-edit').isVisible());
+      assert.ok(await shared.locator('.agent-info').isVisible());
+      assert.ok(await get('solo-roster').getByRole('button',{name:'Remove Custom Writer',exact:true}).isEnabled());
       if(!enabled)await get('default-team').screenshot({path:path.join(os.tmpdir(),'mv109-disabled-team.png')});
       assert.deepEqual(changes.at(-1),{action:'set-default-team-enabled',id:'default',enabled,revision:enabled?'rev1':'fixture'});
-      assert.ok(await page.locator('[aria-label^="Remove Default Team"]').isDisabled());
+      assert.equal(await toggle.getAttribute('aria-label'),enabled?'Disable Default Team':'Enable Default Team');
+      assert.equal(await toggle.getAttribute('title'),await toggle.getAttribute('aria-label'));
+      await page.locator('.default-folder').screenshot({path:path.join(os.tmpdir(),'mv111-default-'+enabled+'.png')});
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     }
     const input=get('agent-guidance'),save=get('save-guidance'),accept=get('shared-confirmation-accept');

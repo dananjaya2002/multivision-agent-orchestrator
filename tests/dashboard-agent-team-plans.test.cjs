@@ -75,7 +75,7 @@ test('Agent Management labels plans separately from current assignment and uses 
  assert.match(markup,/id="default-team"[^>]*open/);
  assert.match(markup,/Agents can belong to multiple teams/);
  assert.match(markup,/id="planned-team-coordinator"/);
- assert.match(markup,/Choose a selected member with Delegate and collect/);
+ assert.match(markup,/Add a Codex member to coordinate/);
  for(const id of ['read','edit','test','delegate'])assert.match(markup,new RegExp('planned-agent-'+id));
  const helpers=script.slice(script.indexOf('const plannedCapabilities='),script.indexOf('async function loadRoles('));
  assert.match(helpers,/read\('\/api\/agent-teams'/);
@@ -169,6 +169,7 @@ test('default team enablement is an owner-private, revisioned admission control'
  const team=withTeam.teams[0];
  const disabled=apply(state,{action:'set-default-team-enabled',id:first.defaultTeam.id,enabled:false});
  assert.equal(disabled.defaultTeam.enabled,false);
+ assert.throws(()=>apply(state,{action:'delete-team',id:first.defaultTeam.id}),/Default Team cannot be removed/);
  assert.deepEqual(disabled.defaultTeam.agents,first.defaultTeam.agents);
  assert.deepEqual(state.sessions,original);
  assert.equal(plans.view(state,'other-owner',cfg).defaultTeam.enabled,true);
@@ -182,4 +183,24 @@ test('default team enablement is an owner-private, revisioned admission control'
  const enabled=apply(state,{action:'set-default-team-enabled',id:first.defaultTeam.id,enabled:true});
  assert.equal(enabled.defaultTeam.enabled,true);
  assert.equal(here.selectDirectoryTeam(state,'fixture',cfg,first.defaultTeam.id),null);
+});
+
+test('any supported Codex team member can coordinate in its own task without changing global capabilities',()=>{
+ const config={useModelOverrides:true,agents:[
+  {role:'ceo',harness:'codex',model:'default-model',effort:'low',instructions:'ceo.md',ceoBrokerMcp:true},
+  {role:'product-lead',displayName:'Product Lead',capability:'read',harness:'codex',model:'lead-model',effort:'medium',guidance:'Plan product delivery',instructions:'notetaker.md'},
+  {role:'builder',capability:'edit',harness:'codex',model:'writer-model',effort:'low',instructions:'engineer.md'},
+  {role:'checker',capability:'test',harness:'codex',model:'qa-model',effort:'low',instructions:'qa.md'}
+ ]},state={},owner='fixture',original=structuredClone(config);
+ const roster=require('../src/config/team-catalog.cjs').rosterAgents(config),lead=roster.find(a=>a.legacyRole==='product-lead'),writer=roster.find(a=>a.legacyRole==='builder'),check=roster.find(a=>a.legacyRole==='checker');
+ const saved=plans.save(state,owner,{action:'save-team',id:null,revision:plans.view(state,owner,config).revision,name:'Product Team',mode:'delegating',agents:[lead.id,writer.id,check.id],coordinator:lead.id},config);
+ assert.equal(saved.teams[0].directoryReady,true);
+ const here=require('../src/tasks/current-folder-task.cjs'),selected=here.selectDirectoryTeam(state,owner,config,saved.teams[0].id),scope=here.directoryPlan(config,[],selected);
+ assert.equal(selected.coordinatorRole,'product-lead');assert.ok(scope.excluded_roles.includes('product-lead'));assert.equal(scope.testing_role,'checker');
+ const task={id:'fixture-task',directoryWork:true,directoryTeamId:selected.id,directoryCoordinatorRole:selected.coordinatorRole,directoryAgentPlan:require('../src/config/agent-identity.cjs').directoryRoster(config,scope,selected)};
+ const projected=require('../src/config/task-coordinator.cjs').forTask(config,task),coordinator=projected.agents.find(a=>a.role==='ceo');
+ assert.equal(coordinator.model,'lead-model');assert.equal(coordinator.effort,'medium');assert.equal(coordinator.guidance,'Plan product delivery');assert.deepEqual(require('../src/config/permission-profiles.cjs').capabilitiesFor(coordinator),['delegate']);
+ assert.equal(coordinator.appsEnabled,false);assert.deepEqual(coordinator.mcpServers,{});assert.equal(coordinator.instructions,'ceo.md');
+ assert.equal(task.directoryAgentPlan.ceo.id,lead.id);assert.throws(()=>require('../src/config/task-coordinator.cjs').forTask({...config,agents:config.agents.map(a=>a.role==='product-lead'?{...a,model:'changed'}:a)},task),/changed since directory approval/);
+ assert.deepEqual(config,original);
 });

@@ -222,13 +222,17 @@ function selectDirectoryTeam(state,owner,config,teamId,soloId){
   if(found.length!==1||configured.length!==1)throw Error('Every selected team member must link to an existing reviewed runtime agent.');
   const a=configured[0],caps=profiles.capabilitiesFor(a);
   if(plan.runtime!==(a.harness||'codex')||plan.model!==a.model||JSON.stringify([...plan.requiredCapabilities].sort())!==JSON.stringify([...caps].sort()))throw Error('Team member model or capabilities differ from its configured runtime agent. Review Agent Management.');
-  if((id===team.coordinator)!==caps.includes('delegate')||id===team.coordinator&&a.role!=='ceo')throw Error('Select one delegate-capable coordinator using the reviewed native coordinator lane.');
-  return {id,role:a.role,name:plan.name,description:plan.builtIn?(a.description||a.role):plan.instructions};
+  const chosen=id===team.coordinator;
+  if(chosen&&!require('../config/task-coordinator.cjs').eligible(a))throw Error('Select a supported Codex agent as coordinator.');
+  if(!chosen&&caps.includes('delegate'))throw Error('The coordinating agent has no specialist assignment in this team.');
+  return {id,role:chosen?'ceo':a.role,...(chosen&&a.role!=='ceo'?{sourceRole:a.role}:{}),name:plan.name,description:plan.builtIn?(a.description||a.role):plan.instructions};
  });
  if(new Set(members.map(m=>m.role)).size!==members.length)throw Error('Each configured agent may appear only once in a selected team.');
- return {id:team.id,name:team.name,coordinator:team.coordinator,members};
+ const coordinatorRole=members.find(m=>m.id===team.coordinator)?.sourceRole;
+ return {id:team.id,name:team.name,coordinator:team.coordinator,members,...(coordinatorRole?{coordinatorRole}:{})};
 }
 function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
+ config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
  const profiles=require('../config/permission-profiles.cjs');
  const allowed=agent=>team?team.members.some(m=>m.role===agent.role):agent.directoryOnly!==true;
  if(team?.soloId){
@@ -261,6 +265,7 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
   excluded_roles:config.agents.filter(a=>a.role!=='ceo'&&(!supported(a)||!testing&&profiles.capabilitiesFor(a).every(cap=>cap==='test'))).map(a=>a.role).sort()};
 }
 function directoryBinding(config,requiredRoles=[],team=null,{git=false}={}){
+ config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
  const scope=directoryPlan(config,requiredRoles,team,{git});
  return JSON.stringify({scope,filePolicy:require('../config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,profiles:require('../config/permission-profiles.cjs').plan(config),
   routine:require('../config/capability-approvals.cjs').plan(config),
@@ -309,15 +314,15 @@ async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId
  const taskId=crypto.randomBytes(5).toString('hex'),folderProjectId=anchor?.id||taskId;
  const key='folder-'+folderProjectId;
  const plan={id,key,taskId,folderProjectId,identity,label:'Current folder: '+path.basename(identity.path),
-  hookAt:session.lastHookAt,goal:goal.trim(),directoryWork:true,...(git?{gitDirectory:true}:{}),requiredRoles:[...requiredRoles].sort(),...(team?.soloId?{soloId}:team?{teamId:team.id}:{}),profile,fingerprint:checkpoint.fingerprint,expires:Date.now()+120000};
- if(await askOwner('Allow MultiVision to work in this directory?\n'+identity.path+(team?.soloId?'\nSolo editor: '+team.name+' ('+config.agents.find(a=>a.role===team.members[0].role).model+')':team?'\nTeam: '+team.name:'')+
+  hookAt:session.lastHookAt,goal:goal.trim(),directoryWork:true,...(git?{gitDirectory:true}:{}),requiredRoles:[...requiredRoles].sort(),...(team?.soloId?{soloId}:team?{teamId:team.id,...(team.coordinatorRole?{coordinatorRole:team.coordinatorRole}:{})}:{}),profile,fingerprint:checkpoint.fingerprint,expires:Date.now()+120000};
+ if(await askOwner('Allow MultiVision to work in this directory?\n'+identity.path+(team?.soloId?'\nSolo editor: '+team.name+' ('+config.agents.find(a=>a.role===team.members[0].role).model+')':team?'\nTeam: '+team.name+'\nCoordinator: '+team.members.find(m=>m.id===team.coordinator)?.name+' (delegate only for this team)':'')+
   (release?'\nRelease the previous verified-exited team reservation '+release.tag+' first. No processes or files will be removed.':''))!==true)
   return {state:'not_submitted',message:'Approval was declined. Nothing was changed.'};
  if(Date.now()>plan.expires)throw new Error('Approval expired. Nothing was submitted.');
  assertEditable(id,c.readState().sessions[id],plan);
  if((await capture()).fingerprint!==plan.fingerprint)
   throw new Error('Directory changed after owner review. Nothing was submitted.');
- await checkDirectoryModels(config,taskScope,listCodexModels,team?.soloId);
+ await checkDirectoryModels(require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole),taskScope,listCodexModels,team?.soloId);
  if(release){
   if(Date.now()>plan.expires||directoryBinding(c.config(),requiredRoles,selectDirectoryTeam(c.readState(),session.ownerId,c.config(),plan.teamId,plan.soloId),{git})!==plan.profile||
      (await capture()).fingerprint!==plan.fingerprint)

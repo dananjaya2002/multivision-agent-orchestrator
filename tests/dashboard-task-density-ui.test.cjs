@@ -148,7 +148,10 @@ test('crowded history remains readable and task actions retain their review',{sk
   await toast.filter({hasText:'Could not refresh'}).waitFor();
   await nav('ai-connections');
   await toast.waitFor({state:'detached'});
-  await page.getByText(/Refresh failed. Showing the last result/).first().waitFor();
+  const staleCard=page.locator('#ai-not-ready-list [data-runtime=codex]');
+  await staleCard.getByText('Refresh to verify',{exact:true}).waitFor();
+  await staleCard.locator('.runtime-details > summary').click();
+  await staleCard.getByText('The last connection check failed. Refresh to verify availability.',{exact:true}).waitFor();
   await page.setViewportSize({width:1440,height:800});
   assert.equal(await page.locator('#ai-ready-list [data-runtime=codex]').count(),0);
   await nav('dashboard');
