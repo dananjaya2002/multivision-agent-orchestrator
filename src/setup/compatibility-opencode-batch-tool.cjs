@@ -3,6 +3,7 @@
 // synthetic worker report. It cannot start agents, and deliberately never runs
 // a model inside a coordinator tool call (important for one-slot providers).
 const fs=require('node:fs'),path=require('node:path');
+const {readVerified}=require('../verified-file.cjs');
 const ev=require('./compatibility-opencode-evidence.cjs'),ids=require('../project-identity.cjs');
 const NATIVE=/^ses_[a-z0-9_-]{6,128}$/i,HASH=/^[a-f0-9]{64}$/;
 const {validManagedModel}=require('../runtimes/opencode-model.cjs');
@@ -30,15 +31,7 @@ function assertDirectory(dir,batchId){
  else if(fs.lstatSync(path.dirname(dir)).mode&0o077)throw Error('Private broker permissions changed.');
 }
 function read(file){
- const st=fs.lstatSync(file,{bigint:true});
- if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1n||st.size>8192n||!ids.samePath(fs.realpathSync.native(file),file))throw Error('Invalid broker record.');
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0)),buf=Buffer.alloc(Number(st.size));
- const stamp=x=>[x.dev,x.ino,x.size,x.ctimeNs,x.mtimeNs,x.nlink].join(':');
- try{
-  if(stamp(fs.fstatSync(fd,{bigint:true}))!==stamp(st)||fs.readSync(fd,buf,0,buf.length,0)!==buf.length||
-     stamp(fs.fstatSync(fd,{bigint:true}))!==stamp(st)||stamp(fs.lstatSync(file,{bigint:true}))!==stamp(st))throw Error('Broker record changed.');
-  return JSON.parse(buf);
- }finally{fs.closeSync(fd);}
+ return JSON.parse(readVerified(file,{maxBytes:8192}).bytes);
 }
 const write=(file,o)=>fs.writeFileSync(file,JSON.stringify(o),{flag:'wx',mode:0o600});
 function planValid(p){
@@ -145,15 +138,8 @@ function handle(dir,batchId,{now=Date.now,qa=false,nativeId,model}={}){
 }
 function fixtureFile(root,name){
  if(!['probe.txt','check-fixture.cjs'].includes(name)||!ids.samePath(fs.realpathSync.native(root),root)||fs.lstatSync(root).isSymbolicLink())throw Error('Invalid approved fixture.');
- const file=path.join(root,name),st=fs.lstatSync(file,{bigint:true});
- if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1n||st.size>8192n||!ids.samePath(fs.realpathSync.native(file),file))throw Error('Invalid approved fixture.');
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0)),b=Buffer.alloc(Number(st.size));
- const stamp=x=>[x.dev,x.ino,x.size,x.mtimeNs,x.ctimeNs,x.nlink].join(':');
- try{
-  if(stamp(fs.fstatSync(fd,{bigint:true}))!==stamp(st)||fs.readSync(fd,b,0,b.length,0)!==b.length||
-     stamp(fs.fstatSync(fd,{bigint:true}))!==stamp(st)||stamp(fs.lstatSync(file,{bigint:true}))!==stamp(st))throw Error('Fixture changed.');
-  return {hash:ev.sha(b),text:b.toString('utf8')};
- }finally{fs.closeSync(fd);}
+ const {bytes}=readVerified(path.join(root,name),{maxBytes:8192});
+ return {hash:ev.sha(bytes),text:bytes.toString('utf8')};
 }
 function permissions(qa=false){
  return [{action:'*',resource:'*',effect:'deny'},{action:qa?ev.CHECK:ev.ADVANCE,resource:'*',effect:'allow'}];

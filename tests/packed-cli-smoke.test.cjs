@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const path = require('node:path');
-const {execFileSync,spawn} = require('node:child_process');
+const {execFile,execFileSync,spawn} = require('node:child_process');
+const runFile = require('node:util').promisify(execFile);
 const root = path.resolve(__dirname, '..');
 const manifest = require('../package.json');
 
@@ -29,11 +30,13 @@ test('offline npm archive installs into an isolated prefix and reports its packa
   const npmCli = [process.env.npm_execpath, bundled].find(file => file && fs.existsSync(file));
   assert.ok(npmCli || process.platform !== 'win32', 'npm CLI must be available on Windows');
   const options = {cwd: work, encoding: 'utf8', env, timeout: 15_000};
-  const npm = (...args) => execFileSync(npmCli ? process.execPath : 'npm', [
+  // The bundled npm 10 on Windows Node 22.14 can stall under synchronous piped
+  // spawn in node:test. Use the asynchronous child API with the same timeout.
+  const npm = async (...args) => (await runFile(npmCli ? process.execPath : 'npm', [
     ...(npmCli ? [npmCli] : []), ...args,
     '--offline', '--ignore-scripts', '--no-audit', '--no-fund',
     '--cache', path.join(work, 'cache'), '--userconfig', config, '--globalconfig', globalConfig
-  ], options);
+  ], options)).stdout;
 
   const releaseArchive = process.env.MV_TEST_NPM_ARCHIVE;
   let archive;
@@ -43,13 +46,13 @@ test('offline npm archive installs into an isolated prefix and reports its packa
     archive = fs.realpathSync.native(releaseArchive);
     assert.equal(crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex'), hash.toLowerCase());
   } else {
-    const [packed] = JSON.parse(npm('pack', root, '--pack-destination', work, '--json'));
+    const [packed] = JSON.parse(await npm('pack', root, '--pack-destination', work, '--json'));
     assert.equal(packed.version, manifest.version);
     assert.equal(path.basename(packed.filename), packed.filename);
     archive = path.join(work, packed.filename);
   }
-  npm('install', '--global', '--prefix', prefix, archive);
-  const globalRoot = npm('root', '--global', '--prefix', prefix).trim();
+  await npm('install', '--global', '--prefix', prefix, archive);
+  const globalRoot = (await npm('root', '--global', '--prefix', prefix)).trim();
   const rel = path.relative(prefix, globalRoot);
   assert.ok(rel && !rel.startsWith('..') && !path.isAbsolute(rel));
   const launcher = process.platform === 'win32' ? path.join(prefix, 'multivision.cmd') :
@@ -117,7 +120,7 @@ test('offline npm archive installs into an isolated prefix and reports its packa
     }finally{if(dashboard.exitCode===null&&dashboard.signalCode===null)dashboard.kill();await exited;}
     assert.doesNotMatch(result, /# SKIP|[▲✖] skip/i);
   }
-  npm('uninstall', '--global', '--prefix', prefix, manifest.name);
+  await npm('uninstall', '--global', '--prefix', prefix, manifest.name);
   assert.equal(fs.existsSync(launcher), false);
   assert.equal(fs.existsSync(installed), false);
 });

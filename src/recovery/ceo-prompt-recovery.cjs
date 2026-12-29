@@ -1,5 +1,6 @@
 'use strict';
-const fs=require('node:fs'),projects=require('../project-identity.cjs');
+const projects=require('../project-identity.cjs');
+const {readVerifiedPrefix}=require('../verified-file.cjs');
 const owned=require('../sessions/owned-agent.cjs');
 const c=require('../common.cjs');
 const {findTranscript}=require('../sessions/saved-role-session.cjs');
@@ -10,18 +11,9 @@ const normalize=value=>(value||'').replace(/\r\n/g,'\n');
 function readTurn(file,sessionId,record,turnTag){
  let rows;
  try{
-  const stat=fs.lstatSync(file);
-  if(!stat.isFile()||stat.isSymbolicLink()||stat.size>16*1024*1024)return null;
-  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
-  try{
-   const opened=fs.fstatSync(fd);
-   if(opened.dev!==stat.dev||opened.ino!==stat.ino||opened.nlink!==1)return null;
-   const data=Buffer.alloc(stat.size);
-   if(fs.readSync(fd,data,0,data.length,0)!==data.length)return null;
-   rows=data.toString('utf8').split('\n');
-   // The last record might still be getting appended.
-   rows.pop();
-  }finally{fs.closeSync(fd);}
+  rows=readVerifiedPrefix(file,{maxBytes:16*1024*1024}).toString('utf8').split('\n');
+  // The last record might still be getting appended.
+  rows.pop();
  }catch{return null;}
  try{
   const meta=JSON.parse(rows.shift());

@@ -168,3 +168,27 @@ test('fixed QA refuses correct fixture output without native completion or with 
 test('fixed QA accepts an exact inline marker only after one native check and paired sidecar',async t=>{
  const fixture=mock(t,{inlineQaMarker:true});assert.equal((await fixture.transport.run('test')).code,'verified_native_fixed_check');
 });
+
+// Windows may expose the volume only after opening the file. Keep the receipt's
+// path-stat identity even though both verified handles expose the real volume.
+test('fixed Codex reader accepts the verified Windows zero-device case without changing receipt identity',{skip:process.platform!=='win32'},t=>{
+ const {c}=copy(t),file=p.join(c,'probe.txt');
+ fs.writeFileSync(file,tool.READY);
+ const lstat=fs.lstatSync,fstat=fs.fstatSync,inode=lstat(file,{bigint:true}).ino;
+ let pathDevice=0n;
+ t.mock.method(fs,'lstatSync',(target,options)=>{
+  const info=lstat(target,options);
+  if(target===file&&options?.bigint===true)info.dev=pathDevice;
+  return info;
+ });
+ t.mock.method(fs,'fstatSync',(descriptor,options)=>{
+  const info=fstat(descriptor,options);
+  if(options?.bigint===true&&info.ino===inode)info.dev=3864104718n;
+  return info;
+ });
+ const read=tool.regular(file,80);
+ assert.ok(read.bytes.equals(tool.READY));
+ assert.deepEqual(read.identity,['0',String(inode)]);
+ pathDevice=3864104717n;
+ assert.equal(tool.regular(file,80),null,'Different reported real volumes must still fail');
+});

@@ -15,16 +15,16 @@ function inspect(dir){
   for(const name of names){
    if(++entries>MAX_ENTRIES)throw new Error('Directory evidence limit reached; use a smaller workspace or a Git checkout.');
    const target=path.join(parent,name),key=relative?relative+'/'+name:name;
-   const st=fs.lstatSync(target);
+   const st=fs.lstatSync(target,{bigint:true});
    if(name.toLowerCase()==='.git'||st.isSymbolicLink()||!projects.samePath(fs.realpathSync.native(target),target))
     throw new Error('Directory contains Git metadata or a redirected path; use a verified checkout or inspect the link.');
    if(st.isDirectory()){walk(target,key);continue;}
-   if(!st.isFile()||st.nlink!==1)throw new Error('Directory evidence requires ordinary files without hard links.');
-   bytes+=st.size;
-   if(bytes>MAX_BYTES)throw new Error('Directory evidence size limit reached; use a smaller workspace or a Git checkout.');
-   const data=fs.readFileSync(target),after=fs.lstatSync(target);
-   if(!after.isFile()||after.isSymbolicLink()||after.nlink!==1||after.dev!==st.dev||after.ino!==st.ino||
-      after.size!==data.length||after.mtimeMs!==st.mtimeMs||!projects.samePath(fs.realpathSync.native(target),target))
+   if(!st.isFile()||st.nlink!==1n||st.ino===0n)throw new Error('Directory evidence requires ordinary files without hard links.');
+   if(st.size<0n||st.size>BigInt(MAX_BYTES-bytes))throw new Error('Directory evidence size limit reached; use a smaller workspace or a Git checkout.');
+   bytes+=Number(st.size);
+   const data=fs.readFileSync(target),after=fs.lstatSync(target,{bigint:true});
+   if(!after.isFile()||after.isSymbolicLink()||after.nlink!==1n||after.dev!==st.dev||after.ino!==st.ino||
+      after.size!==BigInt(data.length)||after.size!==st.size||after.mtimeNs!==st.mtimeNs||after.ctimeNs!==st.ctimeNs||!projects.samePath(fs.realpathSync.native(target),target))
     throw new Error('Directory changed while recording task evidence.');
    rows.push([key,hash(data)]);
   }

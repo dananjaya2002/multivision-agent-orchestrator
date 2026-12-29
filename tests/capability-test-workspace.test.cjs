@@ -74,3 +74,18 @@ test('failed first creation does not poison the canonical workspace or prevent a
  const retry=w.review({...args,action:'create'});
  assert.equal(w.apply({...args,plan:retry}).state,'ready');
 });
+
+test('Windows missing path volume metadata does not block approved workspace create or reset', {skip:process.platform!=='win32'},t=>{
+ const args=make(t),lstat=fs.lstatSync;
+ const mocked=t.mock.method(fs,'lstatSync',(file,opts)=>{
+  const st=lstat(file,opts);
+  if(opts?.bigint===true&&(st?.isFile()||st?.isDirectory())&&typeof file==='string'&&file.startsWith(args.data+path.sep))st.dev=0n;
+  return st;
+ });
+ const ready=w.apply({...args,plan:w.review({...args,action:'create'})});assert.equal(ready.state,'ready');
+ mocked.mock.restore();
+ assert.equal(w.status(args).revision,ready.revision,'same verified workspace remains approved when path metadata is available');
+ const probe=path.join(ready.workspacePath,'probe.txt');fs.writeFileSync(probe,'Feature status: ready\n');
+ assert.equal(w.status(args).state,'edited');
+ assert.equal(w.apply({...args,plan:w.review({...args,action:'reset'}),isIdle:()=>true}).state,'ready');
+});

@@ -302,3 +302,11 @@ test('selection context is bounded and a changed or unsafe instruction path cann
  assert(hint.saved_guidance.length<=1600);
  assert.doesNotMatch(hint.saved_guidance,/\u0000|private tail/);
 });
+
+test('directory evidence detects adjacent full-width inode identities without rounding',t=>{
+ const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'mv-directory-identity-')),file=path.join(root,'proof.txt');
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));fs.writeFileSync(file,'same bytes');
+ const lstat=fs.lstatSync,ino=23080948092456776n;let visits=0;
+ t.mock.method(fs,'lstatSync',(p,opts)=>{const info=lstat(p,opts);if(p===file){const value=ino+BigInt(visits++);info.ino=opts?.bigint===true?value:Number(value);}return info;});
+ assert.throws(()=>checkpoint.inspect(root),/Directory changed while recording task evidence/);
+});

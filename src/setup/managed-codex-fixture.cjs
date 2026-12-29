@@ -2,6 +2,7 @@
 
 // Unwired diagnostic building block. No agent/server launch or runtime configuration.
 const fs=require('node:fs'),path=require('node:path');
+const {readVerified}=require('../verified-file.cjs');
 const {createHash}=require('node:crypto');
 const DIRECTORY=/^mv-managed-codex-[a-f0-9]{24}$/;
 const FILE='probe.txt';
@@ -10,28 +11,18 @@ const MARKER=/^MV-[A-F0-9]{24}\n$/;
 const HASH=/^[a-f0-9]{64}$/;
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const samePath=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
-const sameFile=(a,b)=>a.dev===b.dev&&a.ino===b.ino&&a.nlink===b.nlink&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
+const sameDirectory=(a,b)=>a.isDirectory()&&b.isDirectory()&&!a.isSymbolicLink()&&!b.isSymbolicLink()&&a.ino!==0n&&
+ a.dev===b.dev&&a.ino===b.ino&&a.nlink===b.nlink&&a.ctimeNs===b.ctimeNs&&a.mtimeNs===b.mtimeNs;
 function sealedFile(directory,expectedHash){
  try{
   if(typeof directory!=='string'||!path.isAbsolute(directory)||!DIRECTORY.test(path.basename(directory))||
      typeof expectedHash!=='string'||!HASH.test(expectedHash))return null;
-  const root=fs.lstatSync(directory);
-  if(!root.isDirectory()||root.isSymbolicLink()||!samePath(directory,fs.realpathSync.native(directory)))return null;
+  const root=fs.lstatSync(directory,{bigint:true});
+  if(!root.isDirectory()||root.isSymbolicLink()||root.ino===0n||!samePath(directory,fs.realpathSync.native(directory)))return null;
   const names=fs.readdirSync(directory);
   if(names.length!==1||names[0]!==FILE)return null;
-  const target=path.join(directory,FILE),before=fs.lstatSync(target);
-  if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1||before.size!==28)return null;
-  const handle=fs.openSync(target,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
-  let bytes,after;
-  try{
-   const opened=fs.fstatSync(handle);
-   if(!opened.isFile()||!sameFile(opened,before)||opened.size!==before.size)return null;
-   bytes=Buffer.alloc(before.size);
-   if(fs.readSync(handle,bytes,0,bytes.length,0)!==bytes.length)return null;
-   after=fs.fstatSync(handle);
-   if(!sameFile(opened,after)||after.size!==before.size)return null;
-  }finally{fs.closeSync(handle);}
-  if(!sameFile(after,fs.lstatSync(target))||!sameFile(root,fs.lstatSync(directory)))return null;
+  const {bytes}=readVerified(path.join(directory,FILE),{maxBytes:28});
+  if(bytes.length!==28||!sameDirectory(root,fs.lstatSync(directory,{bigint:true})))return null;
   const marker=bytes.toString('utf8');
   const hash=sha(bytes);
   return MARKER.test(marker)&&hash===expectedHash?{marker:marker.trim(),hash}:null;
@@ -86,19 +77,10 @@ function receiptPath(directory,statePath){
  return path.join(stateDir,RECEIPT);
 }
 function parseOwned(file,maxSize){
- let handle;
  try{
-  const st=fs.lstatSync(file);
-  if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1||st.size<1||st.size>maxSize||
-     !samePath(fs.realpathSync.native(file),file))return null;
-  handle=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
-  const opened=fs.fstatSync(handle);
-  if(!opened.isFile()||opened.size!==st.size||!sameFile(st,opened))return null;
-  const data=Buffer.alloc(st.size);
-  if(fs.readSync(handle,data,0,data.length,0)!==data.length||!sameFile(opened,fs.fstatSync(handle)))return null;
-  return JSON.parse(data.toString('utf8'));
+  const {bytes}=readVerified(file,{maxBytes:maxSize});
+  return bytes.length?JSON.parse(bytes.toString('utf8')):null;
  }catch{return null;}
- finally{if(handle!==undefined)fs.closeSync(handle);}
 }
 function assignmentGate(directory,statePath,expectedHash){
  receiptPath(directory,statePath);

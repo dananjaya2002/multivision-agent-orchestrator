@@ -78,6 +78,7 @@ function verifyV2NoToolTurn(raw,id,cwd,{hash,model,agent,latest=true,directoryWo
 }
 
 const fs=require('node:fs'),path=require('node:path');
+const {readVerified}=require('../verified-file.cjs');
 const isHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function approvedFile(cwd,readPath){
  if(!require('../tasks/task-scope.cjs').validRelativeFile(readPath))return null;
@@ -87,12 +88,8 @@ function approvedFile(cwd,readPath){
    file=path.join(file,segment);
    if(fs.lstatSync(file).isSymbolicLink())return null;
   }
-  const before=fs.statSync(file);
-  if(!before.isFile()||before.nlink!==1||before.size>65536)return null;
-  const bytes=fs.readFileSync(file);
-  const after=fs.statSync(file);
-  if(!bytes.length||bytes.length!==before.size||before.ino!==after.ino||after.nlink!==1||
-     before.mtimeMs!==after.mtimeMs||before.size!==after.size)return null;
+  const {bytes}=readVerified(file,{maxBytes:65536});
+  if(!bytes.length)return null;
   return {path:file,hash:createHash('sha256').update(bytes).digest('hex')};
  }catch{return null;}
 }

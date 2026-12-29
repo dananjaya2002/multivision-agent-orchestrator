@@ -2,6 +2,7 @@
 // This private, task-bound local tool runs a fixed fixture predicate. It is
 // not a shell, never launches a command for the model, and issues no exit code.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {readVerified}=require('../verified-file.cjs');
 const projects=require('../project-identity.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
 const {inspectV2Export}=require('./opencode-v2-session.cjs');
@@ -59,17 +60,10 @@ function storePaths(store,d,check=true){
  return {store,runId,data,appData,plan:path.join(store,configFile),receipt:path.join(store,receiptFile)};
 }
 function read(file,max=16384){
- const initial=fs.lstatSync(file,{bigint:true});
- if(!initial.isFile()||initial.isSymbolicLink()||initial.ino===0n||initial.nlink!==1n||initial.size>BigInt(max)||
-    !projects.samePath(fs.realpathSync.native(file),file))reject();
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
- try{
-  const stamp=x=>[x.dev,x.ino,x.nlink,x.size,x.ctimeNs,x.mtimeNs].map(String).join(':');
-  const before=fs.fstatSync(fd,{bigint:true}),buffer=Buffer.alloc(Number(initial.size));
-  if(stamp(before)!==stamp(initial)||fs.readSync(fd,buffer,0,buffer.length,0)!==buffer.length||
-      stamp(fs.fstatSync(fd,{bigint:true}))!==stamp(before)||stamp(fs.lstatSync(file,{bigint:true}))!==stamp(before))reject();
-  return JSON.parse(buffer.toString('utf8'));
- }finally{fs.closeSync(fd);}
+ let bytes;
+ try{({bytes}=readVerified(file,{maxBytes:max}));}
+ catch(error){if(error.code)throw error;reject();}
+ return JSON.parse(bytes.toString('utf8'));
 }
 const write=(file,obj)=>fs.writeFileSync(file,repr(obj),{flag:'wx',mode:0o600});
 function approved(data,grant,d){

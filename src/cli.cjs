@@ -92,6 +92,19 @@ async function main(){
   console.log(id==='--json'?JSON.stringify({name:'MultiVision',version}):'MultiVision '+version);
   return;
  }
+ const nodePolicy=require('./setup/node-version-policy.cjs');
+ const compatibility=nodePolicy.assessNodeVersion();
+ // Keep diagnostics/help/removal usable even when the runtime is too old.
+ const readOnlyInit=(op==='init'&&['--check','--help'].includes(id))||
+  (op==='setup'&&id==='wizard'&&['--check','--help'].includes(rest[0]));
+ const recovery=['remove','update','uninstall','doctor','preflight','help','--help','-h'].includes(op)||
+  (op==='setup'&&['status','disconnect'].includes(id))||readOnlyInit;
+ if(!compatibility.can_continue&&!recovery){
+  const interactive=require('./setup/dashboard-owner.cjs').isOwnerTerminal();
+  await nodePolicy.reviewNodeVersion({ask:interactive?nodePolicy.ownerUpdatePrompt():undefined});
+  process.exitCode=1;
+  return;
+ }
  require('./setup/herdr-path.cjs').addManagedHerdrToProcessPath();
  if(op==='remove'){
   const removal=await require('./setup/npm-remove.cjs').guidedRemove(process.argv.slice(3));
@@ -151,6 +164,7 @@ async function main(){
  }
  else if(op==='dashboard'||op==='connections'||op==='role-tests'||op===undefined){
   const owner=require('./setup/dashboard-owner.cjs');
+  if(op!==undefined&&compatibility.status!=='supported')console.warn('[!] '+compatibility.message);
   if(op===undefined&&!await require('./setup/first-run.cjs').prepareFirstLaunch()){
    console.log('Dashboard not started. Run multivision when setup is ready.');
    return;
