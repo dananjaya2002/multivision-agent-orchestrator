@@ -34,11 +34,28 @@ function transcript(record,home){
   return exact?exact.bytes.toString('utf8').split(/\r?\n/).filter(x=>x.trim()).map(JSON.parse):null;
  }catch{return null;}
 }
+// Some Herdr versions publish the native session id only after initialization.
+// Search a bounded set of recent native filenames, then require the exact
+// canonically verified transcript and fresh unique prompt, never a screen echo.
+function recentInitializationIds(home,sent){
+ const dates=[new Date(sent),new Date()],days=new Set(dates.flatMap(d=>[d.toISOString().slice(0,10),[d.getFullYear(),d.getMonth()+1,d.getDate()].map(v=>String(v).padStart(2,'0')).join('-')]));
+ const found=[];
+ for(const day of days)try{
+  const dir=path.join(home,'sessions',...day.split('-'));
+  for(const name of fs.readdirSync(dir)){
+   const id=/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl$/i.exec(name)?.[1];
+   if(!id)continue;
+   const stat=fs.lstatSync(path.join(dir,name));
+   if(stat.isFile()&&!stat.isSymbolicLink()&&stat.mtimeMs>=sent-60000)found.push({id,time:stat.mtimeMs});
+  }
+ }catch{}
+ return [...new Set(found.sort((a,b)=>b.time-a.time).slice(0,12).map(x=>x.id))];
+}
 function create({base,ownerId,batchId,selection,coordinator,routineScope,
  verifyEndpoint,h:request,fixtureCurrent,home,cancelled=()=>false,
  owned=[],now=Date.now,delay=sleep,random=crypto.randomBytes,transcriptRows=transcript,
  selectMcp=(cwd,args,selection)=>require('../runtimes/codex-cli.cjs').verifiedMcpSelection(cwd,selection,args),
- ack=(rec,live)=>require('../sessions/role-acknowledgment.cjs').transcriptAcknowledgment(rec,rec.initializationToken,live,home)
+ recentIds=recentInitializationIds
 }={}){
  let active,pendingShutdownReview=false;
  const rootId=ROOT.test(path.basename(base||''))&&ids.samePath(fs.realpathSync.native(base),base)&&ids.directory(base);
@@ -95,7 +112,7 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   const until=now()+7000;
   do{b.shellPid=await shell(b);if(b.shellPid)break;await delay(250);}while(now()<until);
   if(!b.shellPid)throw fail('native_shell_not_ready');
-  const assignmentId=random(12).toString('hex'),initializationToken='ROLE_READY_'+random(6).toString('hex');
+  const assignmentId=random(12).toString('hex');
   const input=op==='test'?{base,assignmentId,token:random(16).toString('hex'),cwd,routineScope}:null;
   const qa=input?check.prepare(input):null;
   // Use the ordinary role launch's native directory-level mode (not a global
@@ -112,14 +129,46 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
    throw fail(blocked?'native_owner_action':'generation_blocked');
   }
   await waitReady(b,15000);
-  b.initializationToken=initializationToken;b.initializationAttemptedAt=new Date(now()).toISOString();
-  pendingShutdownReview=true;
-  await h(['agent','prompt',b.name,'Initialization only. Do not use tools. Reply with exactly this token, without punctuation:\n'+initializationToken,'--wait','--timeout','20000'],24000);
-  await waitReady(b,22000);
-  const acknowledged=await live(b),fresh=ack(b,acknowledged);
-  if(!UUID.test(fresh||''))throw fail('native_proof_missing');
-  b.codexSessionId=fresh;pendingShutdownReview=false;
-  return {b,baseline,assignmentId,qa:input};
+  // A prompt error may still deliver a queued turn. Observe its exact native
+  // completion before considering a second initialization-only prompt.
+  let previousToken;
+  for(let attempt=0;attempt<2;attempt++){
+   if(!await eligibleAfterLaunch(b))throw fail('native_pane_identity_mismatch');
+   const token='ROLE_READY_'+random(6).toString('hex'),sent=now(),
+    prompt='Initialization only. Do not use tools. Reply with exactly this token, without punctuation:\n'+token;
+   if(token===previousToken)throw fail('native_initialization_mismatch');
+   previousToken=token;
+   b.initializationAttemptedAt=new Date(sent).toISOString();
+   pendingShutdownReview=true;
+   try{await h(['agent','prompt',b.name,prompt,'--wait','--timeout','20000'],24000);}catch{}
+   const deadline=now()+22000;
+   let result;
+   do{
+    if(cancelled())throw fail('native_initialization_unverified');
+    const v=await live(b);
+    if(v.agent_status==='blocked')throw fail('native_owner_action');
+    const native=v.agent_session?.kind==='id'?v.agent_session.value:null;
+    if(native&&!UUID.test(native))throw fail('native_pane_identity_mismatch');
+    const candidates=b.codexSessionId?[b.codexSessionId]:native?[native]:recentIds(home,sent);
+    const observedCandidates=candidates.map(id=>({id,state:observed.initializationTurn(transcriptRows({...b,codexSessionId:id},home),
+     {sessionId:id,cwd:b.cwd,model:b.model,prompt,token,sent})})).filter(x=>x.state);
+    if(observedCandidates.length===1&&ready(v)&&!['pending'].includes(observedCandidates[0].state)){
+     result=observedCandidates[0];break;
+    }
+    await delay(400);
+   }while(now()<deadline);
+   if(!result)throw fail('native_initialization_unverified');
+   b.codexSessionId=result.id;
+   // Identity and fixture checks remain independent; initialization cannot
+   // modify the fixture or replace the acknowledged native session.
+   const unchanged=check.inventory(cwd,bytes,baseline);
+   if(!await eligibleAfterLaunch(b)||!unchanged||JSON.stringify(unchanged.fileIdentity)!==JSON.stringify(baseline.fileIdentity))throw fail('native_initialization_unverified');
+   pendingShutdownReview=false;
+   if(result.state==='confirmed'){b.initializationToken=token;return {b,baseline,assignmentId,qa:input};}
+   if(result.state==='interrupted')throw fail('native_initialization_interrupted');
+   if(attempt===1)throw fail('native_initialization_mismatch');
+  }
+  throw fail('native_initialization_unverified');
  }
  async function waitReady(b,budget){
   const until=now()+budget;
@@ -144,7 +193,7 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   return null;
  }
  async function run(op){
-  if(active)return stage('blocked','generation_blocked');
+  if(active)return stage('blocked','native_previous_worker_unverified');
   let launched,receipt=null,inventory=null,code=op==='edit'?'native_patch_receipt_missing':'native_fixed_receipt_missing',anchor=null;
   let dispatched=false,settled=()=>true;
   try{
@@ -189,7 +238,7 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   const b=launched?.b||active,end=b&&(!pendingShutdownReview||dispatched&&settled())&&await exit(b,settled);
   if(end)pendingShutdownReview=false;
   if(!receipt||!inventory||!end||!await still())return stage('blocked',end||!b?code:
-   ['native_owner_action','native_shell_not_ready','native_pane_identity_mismatch','runtime_unverified'].includes(code)?code:'generation_blocked');
+   ['native_owner_action','native_shell_not_ready','native_pane_identity_mismatch','runtime_unverified','native_initialization_unverified','native_initialization_mismatch','native_initialization_interrupted'].includes(code)?code:'generation_blocked');
   const after=check.inventory(b.cwd,check.READY,launched.baseline);
   if(!after||JSON.stringify(after.fileIdentity)!==JSON.stringify(inventory.fileIdentity))return stage('blocked','fixture_unverified');
   return stage('passed',op==='edit'?'verified_native_edit':'verified_native_fixed_check',
@@ -200,6 +249,6 @@ function create({base,ownerId,batchId,selection,coordinator,routineScope,
   return ready(await live(coordinatorRecord))&&r.length===2&&r.every(a=>
    a.name===b.name&&a.pane_id===b.paneId||a.name===coordinatorRecord.name&&a.pane_id===coordinatorRecord.paneId)&&ready(await live(b));
  }
- return {run,owned,requiresCleanupReview:()=>pendingShutdownReview};
+ return {run,owned,requiresCleanupReview:()=>pendingShutdownReview||!!active};
 }
 module.exports={create,instructions,footer,transcript};

@@ -139,3 +139,13 @@ test('owner may open only the current published batch and never expose endpoint 
  assert.equal(api.listing(owner)[0].liveAvailable,false);assert.equal(opens,1);
  assert.deepEqual(api.listing(owner)[0].activity.map(x=>x.phase),['starting','session_ready','read_delegate','cleanup','finished']);
 });
+
+test('initialization and dependent-stage reasons stay distinct and never score a pass',()=>{
+ for(const code of ['native_initialization_mismatch','native_initialization_unverified','native_initialization_interrupted','native_previous_worker_unverified']){
+  const valid=normalize({edit:{status:'blocked',code}}).edit;
+  assert.equal(valid.status,'blocked');assert.equal(valid.code,code);
+  assert.match(valid.reason,/initialization|previous specialist/);
+  assert.equal(normalize({edit:{status:'passed',code,proofSha256:a}}).edit.status,'failed');
+  assert.equal(normalize({edit:{status:'blocked',code,error:'private output'}}).edit.status,'failed');
+ }
+});
