@@ -1,6 +1,10 @@
 # Changelog
 
-## 1.0.13 (unreleased)
+## 1.0.14 (unreleased)
+
+- Bind compatibility editor and fixed QA initialization to a fresh, tool-free native turn in the exact owned session. Retry only a verified completed acknowledgement mismatch once, without repeating actual assignments. Retire a settled specialist using independently verified exit evidence; block subsequent stages explicitly if exit is unverified.
+
+## 1.0.13
 
 - Recover the exact isolated Read and Delegate assignment after ambiguous native dispatch; require a verified worker completion and actual fixture receipt before collection, with no duplicate assignment.
 - Open the normal dashboard on Overview, including without a configured project, preserving explicit task navigation.

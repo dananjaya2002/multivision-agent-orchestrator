@@ -41,6 +41,36 @@ function samePath(given,expected,{fixtureRelative=false}={}){
  const native=s=>process.platform==='win32'?s.replace(/\//g,'\\').toLowerCase():s;
  return native(actual)===native(expected);
 }
+// Initialization is a distinct, tool-free native turn. Only a settled exact
+// prompt in the pinned session may be retried or retired. A typo never proves
+// an assignment or relaxes its exact token and native-operation checks.
+function initializationTurn(rows,{sessionId,cwd,model,prompt,token,sent}={}){
+ if(!Array.isArray(rows)||rows.length>maxRows||!UUID.test(sessionId||'')||
+    !/^ROLE_READY_[a-f0-9]{12}$/.test(token||'')||!Number.isSafeInteger(sent)||
+    typeof prompt!=='string'||!prompt.endsWith('\n'+token))return null;
+ const meta=rows[0];
+ if(meta?.type!=='session_meta'||meta.payload?.id!==sessionId||!samePath(meta.payload.cwd,cwd))return null;
+ const matches=rows.map((r,i)=>user(r)&&getText(r)===prompt?i:-1).filter(i=>i>=0);
+ if(matches.length!==1)return null;
+ const ix=matches[0],start=rows.slice(0,ix).findLastIndex(r=>startTypes.has(tasks(r)?.type)||endTypes.has(tasks(r)?.type)),
+  started=tasks(rows[start]),id=started?.turn_id;
+ if(!startTypes.has(started?.type)||typeof id!=='string'||!id||
+    !Number.isFinite(Date.parse(rows[start].timestamp))||Date.parse(rows[start].timestamp)<sent)return null;
+ const end=rows.findIndex((r,i)=>i>ix&&(user(r)||startTypes.has(tasks(r)?.type)||endTypes.has(tasks(r)?.type)));
+ const ended=tasks(rows[end]),range=rows.slice(start+1,end===-1?rows.length:end);
+ const modelRows=range.filter(r=>r?.type==='turn_context');
+ if(!modelRows.length||modelRows.some(r=>r.payload?.turn_id!==id||r.payload.model!==model||!samePath(r.payload.cwd,cwd)))return null;
+ if(range.some(r=>!r||r.type==='compacted'||r.type==='response_item'&&!['message','reasoning','additional_tools'].includes(r.payload?.type)||
+  r.type==='event_msg'&&(unsafeEvents.test(r.payload?.type||'')||
+    ['item_started','item_completed'].includes(r.payload?.type)&&!benignItems.has(r.payload?.item?.type))))return null;
+ if(end===-1)return 'pending';
+ if(!endTypes.has(ended?.type)||ended.turn_id!==id||
+    rows.slice(end+1).some(r=>user(r)||startTypes.has(tasks(r)?.type)||endTypes.has(tasks(r)?.type)))return null;
+ if(ended.type==='turn_aborted'||ended.error)return 'interrupted';
+ const finals=rows.slice(ix+1,end).filter(r=>assistant(r)&&r.payload.phase==='final_answer');
+ if(finals.length>1)return null;
+ return finals.length===1&&getText(finals[0]).trim()===token?'confirmed':'mismatch';
+}
 function boundTurn(rows,context,role){
  if(!Array.isArray(rows)||rows.length>maxRows||!UUID.test(context.sessionId||'')||
     !assignment.test(context.assignmentId||'')||!HASH.test(context.promptSha256||'')||
@@ -207,4 +237,4 @@ function observeFixed(rows,ctx={}){
  return {stage:'native-receipt',receipt:{version:VERSION,operation:'test',model:ctx.model,sessionId:ctx.sessionId,
   assignmentId:ctx.assignmentId,turnId:x.id,proofSha256:sha(JSON.stringify([ctx.sessionId,ctx.assignmentId,ctx.promptSha256,x.id,x.call,receipt.hash,x.final]))}};
 }
-module.exports={VERSION,observe,observeFixed,turnState};
+module.exports={VERSION,observe,observeFixed,turnState,initializationTurn};

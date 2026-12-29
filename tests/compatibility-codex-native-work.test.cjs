@@ -14,8 +14,8 @@ function copy(t){
  const base=p.join(parent,'mv-managed-ceo-'+'e'.repeat(24));fs.mkdirSync(base);
  const c=p.join(base,'ceo');fs.mkdirSync(c);return {base,c};
 }
-function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEdit=false,extraEffectiveTool=false,noQaNative=false,wrongQaMarker=false,inlineQaMarker=false,lateEdit=false,interruptedEdit=false,neverDeliveredEdit=false,pendingEdit=false,ambiguousEdit=false}={}){
- const {base,c}=copy(t),panes=new Map(),agents=new Map(),rows=new Map(),started=[],ownerActions=[],launched=new Map(),assignments=[];
+function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEdit=false,extraEffectiveTool=false,noQaNative=false,wrongQaMarker=false,inlineQaMarker=false,lateEdit=false,interruptedEdit=false,neverDeliveredEdit=false,pendingEdit=false,ambiguousEdit=false,wrongInit=0,lateInit=false,missingInit=false,ambiguousInit=false,noNativeId=false,ambiguousCandidates=false}={}){
+ const {base,c}=copy(t),panes=new Map(),agents=new Map(),rows=new Map(),started=[],ownerActions=[],launched=new Map(),assignments=[],initPrompts=[];
  let tick=Date.parse('2026-12-23T16:00:00Z'),idx=10,alive=true,delayed;
  const ceo={name:'owned-ceo',workspaceId:'group-1',paneId:'ceo-pane',allocationTerminalId:'ceo-terminal',harness:'codex',model,checkoutIdentity:ids.directory(c)};
  const response=result=>({result}),asLive=(pane,name,status='done')=>({...pane,name,agent:'codex',interactive_ready:true,agent_status:status});
@@ -53,7 +53,19 @@ function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEd
    }
    if(prompt.startsWith('Initialization only')){
     const token=prompt.split('\n').at(-1);
-    rows.set(i,[{type:'session_meta',payload:{id:nativeId,cwd:rec.cwd}},msg('assistant',token,'final_answer')]);
+    const edit=p.basename(pane.cwd)==='batch-editor',attempt=initPrompts.filter(x=>x.op===(edit?'edit':'test')).length+1;
+    initPrompts.push({op:edit?'edit':'test',token});
+    if(!noNativeId)rec.agent_session={kind:'id',value:nativeId};
+    if(!rows.has(i))rows.set(i,[{type:'session_meta',payload:{id:nativeId,cwd:rec.cwd}}]);
+    const turn='init-'+i+'-'+attempt,append=()=>rows.get(i).push(
+     {...event('task_started',{turn_id:turn}),timestamp:new Date(tick).toISOString()},
+     {type:'turn_context',payload:{turn_id:turn,cwd:rec.cwd,model}},msg('user',prompt),
+     msg('assistant',edit&&attempt<=wrongInit?token+'1':token,'final_answer'),
+     event('task_complete',{turn_id:turn}));
+    if(edit&&missingInit)return response({agent:rec});
+    if(edit&&lateInit&&attempt===1){delayed={at:tick+2400,run:append};throw Error('Initialization prompt response errored before delivery');}
+    append();
+    if(edit&&ambiguousInit)rows.get(i).push(event('task_started',{turn_id:'foreign-turn'}),msg('user','different prompt'));
     return response({agent:rec});
    }
    const id=/CURRENT ASSIGNMENT ID: ([a-f0-9]{24})\./.exec(prompt)[1],turn='turn-'+i,
@@ -109,14 +121,15 @@ function mock(t,{invalidEdit=false,workingEditor=false,foreignPane=false,blockEd
  const transport=work.create({base,ownerId,batchId,routineScope:ROUTINE_SCOPE,selection:{runtime:'codex',model,fingerprint},coordinator:ceo,
   verifyEndpoint:async()=>alive,h:async args=>native(args),fixtureCurrent:()=>true,
   home:base,now:()=>tick,delay:async ms=>{tick+=ms;if(delayed&&tick>=delayed.at){const d=delayed;delayed=null;d.run();}},
-  ack:()=>nativeId,selectMcp:(cwd,args,requested)=>require('../src/runtimes/codex-cli.cjs').verifiedMcpSelection(cwd,requested,args,async(_cwd,{launchFlags})=>{
+  selectMcp:(cwd,args,requested)=>require('../src/runtimes/codex-cli.cjs').verifiedMcpSelection(cwd,requested,args,async(_cwd,{launchFlags})=>{
     const qa=p.basename(cwd)==='batch-fixed-qa';assert.deepEqual(requested,qa?{mvcheck:true}:{});
     if(qa)assert.ok(launchFlags.includes('mcp_servers.mvcheck.tools.check_ready_fixture.approval_mode="approve"'));
     return [{name:'inherited',enabled:extraEffectiveTool||!launchFlags.includes('mcp_servers.inherited.enabled=false')},
      ...(qa?[{name:'mvcheck',enabled:true}]:[])];
   }),
-  transcriptRows:b=>rows.get(b.name)||[]});
- return {transport,started,ownerActions,assignments,stopEndpoint:()=>{alive=false;}};
+  recentIds:()=>ambiguousCandidates?[nativeId,'00000000-0000-0000-0000-000000000000']:[nativeId],
+  transcriptRows:b=>{const result=rows.get(b.name)||[];return ambiguousCandidates&&b.codexSessionId!==nativeId&&result.length?[{...result[0],payload:{...result[0].payload,id:b.codexSessionId}},...result.slice(1)]:result;}});
+ return {transport,started,ownerActions,assignments,initPrompts,stopEndpoint:()=>{alive=false;}};
 }
 test('one verified shared Herdr group runs exact Editor and QA assignments serially, posting neither shell work nor native approvals',async t=>{
  const {transport,started,ownerActions}=mock(t);
@@ -237,4 +250,72 @@ test('fixed Codex reader accepts the verified Windows zero-device case without c
  assert.deepEqual(read.identity,['0',String(inode)]);
  pathDevice=3864104717n;
  assert.equal(tool.regular(file,80),null,'Different reported real volumes must still fail');
+});
+
+test('a completed initialization acknowledgement typo retries once with a fresh token, without repeating the assignment',async t=>{
+ const m=mock(t,{wrongInit:1});
+ assert.equal((await m.transport.run('edit')).code,'verified_native_edit');
+ assert.deepEqual(m.assignments,['edit']);
+ assert.equal(m.initPrompts.length,2);
+ assert.notEqual(m.initPrompts[0].token,m.initPrompts[1].token);
+ assert.equal(m.transport.requiresCleanupReview(),false);
+ assert.equal((await m.transport.run('test')).code,'verified_native_fixed_check');
+});
+test('two wrong initialization acknowledgements retire only the verified settled editor and allow independent QA',async t=>{
+ const m=mock(t,{wrongInit:2});
+ assert.deepEqual(await m.transport.run('edit'),{status:'blocked',code:'native_initialization_mismatch'});
+ assert.deepEqual(m.assignments,[]);
+ assert.equal(m.initPrompts.length,2);
+ assert.deepEqual(m.ownerActions,['mvc'+batchId+'e:exit']);
+ assert.equal(m.transport.requiresCleanupReview(),false);
+ assert.equal((await m.transport.run('test')).code,'verified_native_fixed_check');
+});
+test('a late initialization arrival is observed without duplicate dispatch',async t=>{
+ const m=mock(t,{lateInit:true});
+ assert.equal((await m.transport.run('edit')).code,'verified_native_edit');
+ assert.equal(m.initPrompts.length,1);
+ assert.deepEqual(m.assignments,['edit']);
+});
+test('absent or ambiguous initialization is not retried or retired from an old idle snapshot',async t=>{
+ for(const options of [{missingInit:true},{ambiguousInit:true}]){
+  const m=mock(t,options);
+  assert.deepEqual(await m.transport.run('edit'),{status:'blocked',code:'native_initialization_unverified'});
+  assert.equal(m.initPrompts.length,1);
+  assert.deepEqual(m.assignments,[]);
+  assert.deepEqual(m.ownerActions,[]);
+  assert.equal(m.transport.requiresCleanupReview(),true);
+  assert.deepEqual(await m.transport.run('test'),{status:'blocked',code:'native_previous_worker_unverified'});
+ }
+});
+
+test('initialization proof is pinned to the exact fresh turn, runtime and directory and never accepts native tool use',t=>{
+ const {c}=copy(t),observed=require('../src/evidence/managed-codex-work-evidence.cjs');
+ const token='ROLE_READY_123456789abc',prompt='Initialization only. Do not use tools. Reply with exactly this token, without punctuation:\n'+token;
+ const sent=Date.parse('2026-12-23T16:00:00Z'),turn='exact-init',ctx={sessionId:nativeId,cwd:c,model,prompt,token,sent};
+ const rows=[{type:'session_meta',payload:{id:nativeId,cwd:c}},
+  {...event('task_started',{turn_id:turn}),timestamp:new Date(sent).toISOString()},
+  {type:'turn_context',payload:{turn_id:turn,cwd:c,model}},msg('user',prompt),
+  msg('assistant',token,'final_answer'),event('task_complete',{turn_id:turn})];
+ const verify=(r=rows,x=ctx)=>observed.initializationTurn(r,x);
+ assert.equal(verify(),'confirmed');
+ assert.equal(verify(rows.slice(0,-1)),'pending');
+ assert.equal(verify(rows.filter((_,i)=>i!==4)),'mismatch');
+ assert.equal(verify([...rows.slice(0,-1),event('turn_aborted',{turn_id:turn})]),'interrupted');
+ assert.equal(verify([...rows.slice(0,4),msg('assistant',token+'1','final_answer'),rows[5]]),'mismatch');
+ for(const bad of [{...ctx,model:'wrong-model'},{...ctx,cwd:p.dirname(c)},{...ctx,sent:sent+1},{...ctx,sessionId:'00000000-0000-0000-0000-000000000000'}])assert.equal(verify(rows,bad),null);
+ assert.equal(verify([...rows.slice(0,4),opCall('custom_tool_call',{name:'apply_patch',input:patch}),...rows.slice(4)]),null);
+ assert.equal(verify([...rows,event('task_started',{turn_id:'foreign_turn'})]),null);
+ assert.equal(verify([...rows,rows[3]]),null);
+ assert.equal(verify([...rows.slice(0,-1),event('task_complete',{turn_id:'foreign'})]),null);
+});
+
+test('late native session id publication uses only one exact fresh transcript candidate',async t=>{
+ const m=mock(t,{noNativeId:true,wrongInit:1});
+ assert.equal((await m.transport.run('edit')).code,'verified_native_edit');
+ assert.equal(m.initPrompts.length,2);
+ const ambiguous=mock(t,{noNativeId:true,ambiguousCandidates:true});
+ assert.equal((await ambiguous.transport.run('edit')).code,'native_initialization_unverified');
+ assert.equal(ambiguous.initPrompts.length,1);
+ assert.deepEqual(ambiguous.assignments,[]);
+ assert.deepEqual(ambiguous.ownerActions,[]);
 });
