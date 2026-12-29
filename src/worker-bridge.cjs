@@ -230,9 +230,20 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   adapters.assertTaskRole(task,role,adapter.id);
   require('./config/permission-profiles.cjs').assertRecordedSandbox(task,role,rec);
   projects.assertWorker(task,rec,live);
+  const compatibilityContext={ticket:process.env.HSO_COMPAT_BATCH_TICKET,secret:process.env.HSO_COMPAT_BATCH_SECRET,
+   data:c.DATA_DIR,configPath:c.CONFIG_PATH,endpoint:process.env.HERDR_SOCKET_PATH};
+  const batchBinding=(ss,t,r)=>require('./setup/compatibility-codex-binding.cjs').activeReadBinding(r,t,ss,compatibilityContext);
+  const syntheticRead=compatibilityContext.ticket||compatibilityContext.secret?batchBinding(session,task,rec):null;
+  const verifySynthetic=(ss,t,r)=>{
+   if(syntheticRead&&JSON.stringify(batchBinding(ss,t,r))!==JSON.stringify(syntheticRead))throw Error('The isolated compatibility read scope changed.');
+  };
+  const nativeFinal=(r,t,ss,home)=>syntheticRead?require('./evidence/managed-codex-proof.cjs').currentReadReport(ss,t,home,syntheticRead):
+   adapter.assignmentFinal(r,t,role,home);
+  if(syntheticRead&&['delegate','retry'].includes(action)&&task.assignmentIds?.[role])
+   throw Error('The isolated compatibility read has one assignment only. Do not resend.');
   if(action==='status'||action==='read'){
   const nativeCeo=typeof task.opencodeCeoModel==='string'&&env.ceoMcpBinding?.runtime==='opencode-v2';
-  const nativeInspection=adapter.id==='codex'&&scope.dynamic(task)&&(nativeCeo||!!task.approvedTeam||!!task.soloAgentId||task.directoryWork===true);
+  const nativeInspection=adapter.id==='codex'&&scope.dynamic(task)&&(!!syntheticRead||nativeCeo||!!task.approvedTeam||!!task.soloAgentId||task.directoryWork===true);
   const assignmentId=task.assignmentIds?.[role];
   const settledAndReady=a=>!!a?.interactive_ready&&SETTLED.has(a.agent_status);
   const assertInspection=()=>{
@@ -244,6 +255,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     throw new Error('The scoped specialist or assignment changed while waiting for its native report');
    require('./config/permission-profiles.cjs').assertRecordedSandbox(currentTask,role,current);
    if(currentTask.approvedTeam)assertTeamAction(currentTask,currentSession,action,role,message);
+   verifySynthetic(currentSession,currentTask,current);
+   return {session:currentSession,task:currentTask,worker:current};
   };
   const observeInspection=async(timeoutMs=5000)=>{
    const latest=await adapter.getStatus(rec,timeoutMs);
@@ -252,7 +265,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
    if(!settledAndReady(latest))return null;
    const reportHome=env.ceoMcpBinding?.reportHome;
    if(nativeCeo&&!reportHome)throw new Error('No Codex transcript home was pinned by the scoped CEO broker.');
-   const final=await adapter.assignmentFinal(rec,task,role,reportHome);
+   const current=syntheticRead?assertInspection():{worker:rec,task,session};
+   const final=await nativeFinal(current.worker,current.task,current.session,reportHome);
    if(!final)return null;
    const assignmentReport=assignments.parseCapturedReport(task,role,final,null,final);
    if(!assignmentReport)throw new Error('Current Codex specialist native final has no valid structured assignment report');
@@ -271,7 +285,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     if(assignmentId){
      assertInspection();
      try{reportState=settledAndReady(live)&&await observeInspection()?'ready':'pending';}
-     catch(e){if(e.message!=='Current Codex specialist native final has no valid structured assignment report')throw e;reportState='invalid';}
+     catch(e){if(e.code!=='synthetic_native_read_unverified'&&e.message!=='Current Codex specialist native final has no valid structured assignment report')throw e;reportState='invalid';}
      assertInspection();
     }
    }
@@ -402,6 +416,11 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
        if(t.lifecycleRequest)throw new Error('Specialist lifecycle request is pending');
        const current=st.sessions[session.id].workers[role];
        if(!t.specialists.includes(role)||!resources.sameWorker(current,rec)||current.phase!=='ready'||current.exitRequestedAt||t.assignmentIds?.[role]!==assignmentId)throw new Error('Worker identity or assignment changed during report capture');
+       if(syntheticRead){
+        verifySynthetic(st.sessions[session.id],t,current);
+        if(require('./evidence/managed-codex-proof.cjs').currentReadReport(st.sessions[session.id],t,env.ceoMcpBinding?.reportHome,syntheticRead)!==transcript)
+         throw Error('The isolated native read report changed before collection.');
+       }
       }
       if(scoped&&completed&&t.assignmentResults?.[role]?.assignmentId===assignmentId&&!assignmentReport){
        if(verification.required(t)&&scope.isCheckRole(t,role))delete t.qaExecutionEvidence;
@@ -488,6 +507,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
       if(t.lifecycleRequest)throw new Error('Specialist lifecycle request is pending');
       assertRole(t,role);
       if(t.soloAgentId&&t.assignmentIds?.[role])throw Error('Solo assignment already dispatched.');
+      if(syntheticRead&&t.assignmentIds?.[role])throw Error('The isolated compatibility read has one assignment only. Do not resend.');
       const current=st.sessions[session.id].workers[role];
       if(!resources.sameWorker(current,rec)||current.phase!=='ready'||current.exitRequestedAt)throw new Error('Worker identity changed or retirement pending');
       require('./lifecycle/specialist-lifecycle.cjs').requireEngineerForReview(t,role);
@@ -512,7 +532,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
         attempts.begin(t,role,assignmentId,action,c.ISO(),{routineRetry});
         assignments.start(t,role,assignmentId,scopedCheckpoint,c.ISO());
       }
-      t.assignmentWorkers??={};t.assignmentWorkers[role]={assignmentId,...(rec.agentId?{agentId:rec.agentId}:{}),name:rec.name,paneId:rec.paneId,workspaceId:rec.workspaceId,initializationToken:rec.initializationToken,harness:adapter.id,projectIdentity:rec.projectIdentity,checkoutIdentity:rec.checkoutIdentity,...(rec.nativeSessionId?{nativeSessionId:rec.nativeSessionId}:{}),...(adapter.id==='opencode'?{promptHash:adapter.promptDigest(instruction),opencodeSessionId:rec.opencodeSessionId}:{}),...(rec.opencodeV2?{dispatchedNotBefore:Date.now()}:{})};
+      verifySynthetic(active.session,t,current);
+      t.assignmentWorkers??={};t.assignmentWorkers[role]={assignmentId,...(rec.agentId?{agentId:rec.agentId}:{}),name:rec.name,paneId:rec.paneId,workspaceId:rec.workspaceId,initializationToken:rec.initializationToken,harness:adapter.id,projectIdentity:rec.projectIdentity,checkoutIdentity:rec.checkoutIdentity,...(rec.nativeSessionId?{nativeSessionId:rec.nativeSessionId}:{}),...(adapter.id==='opencode'?{promptHash:adapter.promptDigest(instruction),opencodeSessionId:rec.opencodeSessionId}:{}),...(rec.opencodeV2?{dispatchedNotBefore:Date.now()}:{}),...(syntheticRead?{promptHash:require('node:crypto').createHash('sha256').update(instruction).digest('hex'),dispatchedNotBefore:Date.now()}:{})};
     }else{
       if(role==='engineer'&&(task.allowFileEdits||task.mode==='implementation')){delete t.engineerHandoff;delete t.qaEvidence;if(t.reportsRead)delete t.reportsRead.qa;}
       if(role==='qa'){t.qaAllowedPaths=require('./tasks/git-checkpoint.cjs').qaPaths(detail);delete t.qaEvidence;}
@@ -531,7 +552,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   }
   let response;
   const submittedAt=Date.now();
-  const codexDirectory=adapter.id==='codex'&&scoped&&(task.directoryWork===true||!!task.approvedTeam||!!task.soloAgentId);
+  const codexNativeDispatch=adapter.id==='codex'&&scoped&&(!!syntheticRead||task.directoryWork===true||!!task.approvedTeam||!!task.soloAgentId);
   const recheckDispatch=st=>{
    const {task:t,session:ss}=assertCurrentTask(st,env,task.id),current=ss.workers?.[role];
    if(t.cancelRequestedAt||t.lifecycleRequest||!t.specialists.includes(role)||t.assignmentIds?.[role]!==assignmentId||
@@ -540,7 +561,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     throw new Error('Current worker/assignment changed; inspect the original worker, do not resend');
    require('./config/permission-profiles.cjs').assertRecordedSandbox(t,role,current);
    if(t.approvedTeam)assertTeamAction(t,ss,action,role,message);
-   return {t,current};
+   verifySynthetic(ss,t,current);
+   return {t,current,ss};
   };
   const uncertain=async()=>c.withState(st=>{
    const {t}=recheckDispatch(st);
@@ -551,18 +573,18 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
    response=await adapter.delegate(rec,instruction,{waitMs:240000,timeoutMs:260000});
    owned.assertIdentity(rec,response.result?.agent);
   }catch(error){
-   if(!scope.nativeV2(task,role)&&!codexDirectory)throw error;
+   if(!scope.nativeV2(task,role)&&!codexNativeDispatch)throw error;
    // Submission and waiting share one command. A failed response does not
    // prove non-delivery; preserve the exact assignment and never replay it.
 
    const status=await uncertain();
    c.appendLog('broker_dispatch_unconfirmed',{session:session.tag,task:task.id,role,status});
-   if(!codexDirectory)return JSON.stringify({role,status,notice:'Dispatch response not confirmed. Use status and read for this same worker. Do not resend.'});
+   if(!codexNativeDispatch)return JSON.stringify({role,status,notice:'Dispatch response not confirmed. Use status and read for this same worker. Do not resend.'});
   }
   let reportReady=false;
   // A Codex idle/done ACK can still be a startup acknowledgement. Require the
   // exact native assignment final, keeping the broker call bounded and scoped.
-  if(codexDirectory&&response?.result?.agent?.agent_status!=='blocked'){
+  if(codexNativeDispatch&&response?.result?.agent?.agent_status!=='blocked'){
    await uncertain();
    const current=()=>recheckDispatch(c.readState());
    const budget=Math.max(0,Math.min(90000,260000-(Date.now()-submittedAt),
@@ -571,11 +593,13 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     budgetMs:budget,reverify:current,pause:c.sleep,
     observe:async timeout=>{
      const latest=await adapter.getStatus(rec,timeout);
-     owned.assertIdentity(rec,latest);const {t,current:worker}=current();
+     owned.assertIdentity(rec,latest);const {t,current:worker,ss}=current();
      projects.assertWorker(t,worker,latest);
      if(latest.agent_status==='blocked'&&latest.interactive_ready)return {agent:latest,blocked:true};
      if(!latest.interactive_ready||!SETTLED.has(latest.agent_status))return null;
-     const final=await adapter.assignmentFinal(worker,t,role,env.ceoMcpBinding?.reportHome);
+     let final;
+     try{final=await nativeFinal(worker,t,ss,env.ceoMcpBinding?.reportHome);}
+     catch(error){if(error.code==='synthetic_native_read_unverified')return {agent:latest,invalid:true};throw error;}
      if(!final)return null;
      if(!assignments.parseCapturedReport(t,role,final,null,final))return {agent:latest,invalid:true};
      return {agent:latest};
@@ -589,9 +613,9 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
    response={result:{agent:found.agent}};reportReady=!found.blocked;
   }
   const status=response.result?.agent?.agent_status||'unknown';
-  await c.withState(async st=>{const t=codexDirectory?recheckDispatch(st).t:st.sessions[session.id].tasks.find(t=>t.id===task.id);if(scoped&&t.assignmentIds?.[role]!==assignmentId)throw new Error('Assignment changed before prompt returned');t.delegations[role]=status;});
+  await c.withState(async st=>{const t=codexNativeDispatch?recheckDispatch(st).t:st.sessions[session.id].tasks.find(t=>t.id===task.id);if(scoped&&t.assignmentIds?.[role]!==assignmentId)throw new Error('Assignment changed before prompt returned');t.delegations[role]=status;});
   c.appendLog('broker_delegation',{session:session.tag,task:task.id,role,status,action});
-  return JSON.stringify({role,status,...(codexDirectory?{report_ready:reportReady,assignment_state:reportReady?'report_ready':status==='blocked'?'blocked':'report_pending',next_action:reportReady?'read_worker_report':status==='blocked'?'inspect_current_assignment':'wait_and_check_status'}:{}),notice:status==='blocked'
+  return JSON.stringify({role,status,...(codexNativeDispatch?{report_ready:reportReady,assignment_state:reportReady?'report_ready':status==='blocked'?'blocked':'report_pending',next_action:reportReady?'read_worker_report':status==='blocked'?'inspect_current_assignment':'wait_and_check_status'}:{}),notice:status==='blocked'
     ? (scope.nativeV2(task,role)?'OpenCode reported a blocker; inspect its native result. Do not assume an approval prompt or resend.':'Worker is blocked: do not answer its approval dialog automatically; notify the owner.')
     : 'Prompt returned; use read ROLE for actual output. Settled state alone is not proof of task completion.'});
 }

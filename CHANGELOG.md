@@ -2,6 +2,9 @@
 
 ## 1.0.13 (unreleased)
 
+- Recover the exact isolated Read and Delegate assignment after ambiguous native dispatch; require a verified worker completion and actual fixture receipt before collection, with no duplicate assignment.
+- Open the normal dashboard on Overview, including without a configured project, preserving explicit task navigation.
+
 - Allow a bounded 30-second Windows owner-only credential creation attempt; preserve independent ACL verification and fail closed without retry on uncertain creation.
 
 - Simplify Doctor and Preflight: show stable Node.js 24 and newer as OK, retain actionable older-version warnings and optional update review below 24, use the neutral “Choose a model” label, and omit the verbose live-verification checklist from text output.

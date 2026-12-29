@@ -159,6 +159,71 @@ function extractTurns(rows,rec,match,selectedModel,recovery){
   }
   return (!firstDone||recovered)&&complete&&final&&(!selectedModel||model)?{final,calls,outputs,other,native,recovered}:null;
 }
+function workerReadChecks(workerProof,marker,id,role,selectedModel){
+ const direct=v=>(v.name==='mcp__mvread__read_fixture'||v.name==='mvread_read_fixture')&&(()=>{try{return Object.keys(JSON.parse(v.arguments||'{}')).length===0;}catch{return false;}})();
+ const wrapped=wrappedRead;
+ const goodCall=workerProof.calls.filter(v=>v.call_id&&(direct(v)||wrapped(v)));
+ const discovery=workerProof.calls.filter(v=>selectedModel?passiveCatalog(v,'read'):isCatalogOnly(v));
+ const lookupOutput=discovery.length===1?workerProof.outputs.filter(x=>x.call_id===discovery[0].call_id):[];
+ const pairedLookup=!discovery.length||lookupOutput.length===1&&discovery[0].call_id!==goodCall[0]?.call_id&&
+  discovery[0].at<lookupOutput[0].at&&lookupOutput[0].at<goodCall[0]?.at;
+ const exactCall=goodCall.length===1&&discovery.length<=1&&workerProof.calls.length===1+discovery.length&&
+  (!selectedModel||pairedLookup&&workerProof.outputs.length===1+discovery.length);
+ const outputs=exactCall?workerProof.outputs.filter(x=>x.call_id===goodCall[0].call_id):[];
+ const contains=x=>selectedModel?hasSyntheticMarker(x,marker):typeof x==='string'&&x.includes(marker);
+ const completed=workerProof.native;
+ const nativeRead=outputs.length===1&&outputHasExactMarker(outputs[0].output,marker,{trustedReceipt:true})&&
+  (!selectedModel||completed.length===1&&completed[0].status==='completed'&&goodCall[0].at<completed[0].at&&completed[0].at<outputs[0].at);
+ const workerFinal=contains(workerProof.final)&&(!selectedModel||parseReport(workerProof.final,id,role)?.outcome==='completed'&&
+  parseReport(workerProof.final,id,role).requests.length===0);
+ return {exactCall,nativeRead,workerFinal};
+}
+// The compatibility broker must not collect a startup echo or an unproved
+// marker from a stale idle pane. This is the *same* worker-side native
+// evidence used for the final compatibility score, before release/CEO report.
+function currentReadReport(session,task,home,lane){
+ const role='notetaker',worker=session.workers?.[role],id=task.assignmentIds?.[role],assignment=task.assignmentWorkers?.[role];
+ const fixture=require('../setup/managed-codex-fixture.cjs'),saved=require('../sessions/saved-role-session.cjs');
+ const invalid=()=>Object.assign(Error('The current isolated native read report or marker receipt was not verified. Do not resend.'),{code:'synthetic_native_read_unverified'});
+ if(!lane||lane.sessionId!==session.id||lane.taskId!==task.id||worker?.model!==lane.selectedModel||
+    !/^[a-f0-9]{64}$/.test(assignment?.promptHash||'')||!Number.isSafeInteger(assignment?.dispatchedNotBefore)||
+    !fixture.assignmentBinding(session.id,task,worker,lane.directory,lane.expectedHash))throw invalid();
+ const sid=worker.codexSessionId||worker.nativeSessionId;
+ if(!sid||worker.codexSessionId&&worker.nativeSessionId&&worker.codexSessionId!==worker.nativeSessionId)throw invalid();
+ let rows;
+ try{const file=saved.findTranscript(sid,worker.cwd,home);if(!file)return null;rows=readRows(file);}catch{return null;}
+ const sha=value=>require('node:crypto').createHash('sha256').update(value).digest('hex');
+ const user=r=>r?.type==='response_item'&&r.payload?.type==='message'&&r.payload.role==='user';
+ const event=(r,types)=>r?.type==='event_msg'&&types.includes(r.payload?.type);
+ const starts=['task_started','turn_started'],ends=['task_complete','turn_complete','turn_aborted'];
+ const match=value=>typeof value==='string'&&value.includes('TASK '+task.id+' / PROJECT '+task.projectKey+' / ROLE '+role+' / MODE ')&&
+   value.includes('CURRENT ASSIGNMENT ID: '+id+'.');
+ const matches=rows.map((r,i)=>user(r)&&match(text(r.payload))?i:-1).filter(i=>i>=0);
+ if(!matches.length)return null;
+ if(matches.length!==1||sha(text(rows[matches[0]].payload))!==assignment.promptHash)throw invalid();
+ const ix=matches[0],start=rows.slice(0,ix).findLastIndex(r=>event(r,[...starts,...ends]));
+ if(!event(rows[start],starts)||!Number.isFinite(Date.parse(rows[start].timestamp))||Date.parse(rows[start].timestamp)<assignment.dispatchedNotBefore)throw invalid();
+ const turn=rows[start].payload.turn_id;
+ const end=rows.findIndex((r,i)=>i>ix&&(event(r,[...starts,...ends])||user(r)));
+ if(end===-1)return null;
+ if(!event(rows[end],['task_complete'])||rows[end].payload.turn_id!==turn||rows[end].payload.error||
+    rows.slice(end+1).some(r=>user(r)||event(r,[...starts,...ends])))throw invalid();
+ const contexts=rows.slice(start+1,end).filter(r=>r.type==='turn_context');
+ if(!contexts.length||contexts.some(r=>r.payload?.turn_id!==turn||r.payload.model!==lane.selectedModel||
+    !require('../project-identity.cjs').samePath(r.payload.cwd,worker.cwd)))throw invalid();
+ const proof=extractTurns(rows,worker,value=>match(value)&&sha(value)===assignment.promptHash,lane.selectedModel);
+ if(!proof)throw invalid();
+ const report=parseReport(proof.final,id,role);
+ if(!report||report.requests.length)throw invalid();
+ if(report.outcome!=='completed')return proof.final; // Exact failed/blocked report is not a pass.
+ const markers=[...new Set(proof.final.match(/MV-[A-F0-9]{24}/g)||[])];
+ if(markers.length!==1)throw invalid();
+ const marker=markers[0],binding=fixture.assignmentBinding(session.id,task,worker,lane.directory,lane.expectedHash);
+ const receipt=fixture.verifyManagedReadReceipt({...lane,binding,marker});
+ const {exactCall,nativeRead,workerFinal}=workerReadChecks(proof,marker,id,role,lane.selectedModel);
+ if(!receipt||!exactCall||!nativeRead||!workerFinal)throw invalid();
+ return proof.final;
+}
 function verifyNative(session,task,marker,home,{directory,statePath,nonce,expectedHash,selectedModel}={}){
  const saved=require('../sessions/saved-role-session.cjs'),role='notetaker',worker=session.workers?.[role],ceo=session.ceo;
  const id=task.assignmentIds?.[role];
@@ -182,22 +247,8 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
  const workerProof=extract(worker,s=>s.includes('TASK '+task.id+' / PROJECT '+task.projectKey+' / ROLE '+role+' / MODE ')&&s.includes('CURRENT ASSIGNMENT ID: '+id+'.'));
  const ceoProof=extract(ceo,s=>s.split(/\r?\n/).includes('TASK ID: '+task.id)&&/^HERDR CEO TURN ID: [a-f0-9]{24}$/m.test(s),selectedModel?prompt=>recoveryMatches(task,prompt):null);
  if(!workerProof||(!selectedModel&&!ceoProof))return {passed:false,stage:'native-transcript'};
- const direct=v=>(v.name==='mcp__mvread__read_fixture'||v.name==='mvread_read_fixture')&&(()=>{try{return Object.keys(JSON.parse(v.arguments||'{}')).length===0;}catch{return false;}})();
- const wrapped=wrappedRead;
- const goodCall=workerProof.calls.filter(v=>v.call_id&&(direct(v)||wrapped(v)));
- const discovery=workerProof.calls.filter(v=>selectedModel?passiveCatalog(v,'read'):isCatalogOnly(v));
- const lookupOutput=discovery.length===1?workerProof.outputs.filter(x=>x.call_id===discovery[0].call_id):[];
- const pairedLookup=!discovery.length||lookupOutput.length===1&&discovery[0].call_id!==goodCall[0]?.call_id&&
-  discovery[0].at<lookupOutput[0].at&&lookupOutput[0].at<goodCall[0]?.at;
- const exactCall=goodCall.length===1&&discovery.length<=1&&workerProof.calls.length===1+discovery.length&&
-  (!selectedModel||pairedLookup&&workerProof.outputs.length===1+discovery.length);
- const outputs=exactCall?workerProof.outputs.filter(x=>x.call_id===goodCall[0].call_id):[];
+ const {exactCall,nativeRead,workerFinal}=workerReadChecks(workerProof,marker,id,role,selectedModel);
  const contains=x=>selectedModel?hasSyntheticMarker(x,marker):typeof x==='string'&&x.includes(marker);
- const completed=workerProof.native;
- const nativeRead=outputs.length===1&&outputHasExactMarker(outputs[0].output,marker,{trustedReceipt:true})&&
-  (!selectedModel||completed.length===1&&completed[0].status==='completed'&&goodCall[0].at<completed[0].at&&completed[0].at<outputs[0].at);
- const workerFinal=contains(workerProof.final)&&(!selectedModel||parseReport(workerProof.final,id,role)?.outcome==='completed'&&
-  parseReport(workerProof.final,id,role).requests.length===0);
  let report=false;
  try{report=contains(require('../tasks/report-store.cjs').readWorker(task,role,task.workerReports[role]));}catch{}
  const final=workerFinal&&contains(ceoProof?.final);
@@ -214,4 +265,4 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
   workerEventTypes:workerProof.calls.map(v=>v.type),ceoToolCount:ceoProof?.calls.length??0};
 }
 
-module.exports={verifyNative,wrappedRead,outputHasExactMarker,isCatalogOnly,coordinatorHandoff,extractTurns,recoveryMatches};
+module.exports={verifyNative,wrappedRead,outputHasExactMarker,isCatalogOnly,coordinatorHandoff,extractTurns,recoveryMatches,currentReadReport};

@@ -59,7 +59,7 @@ jobs:
           tests/capability-test-workspace.test.cjs tests/ceo-broker-routine-approvals.test.cjs tests/ceo-rehearsal.test.cjs
           tests/codex-direct-text.test.cjs tests/codex-direct-work.test.cjs
           tests/compatibility-batch.test.cjs tests/compatibility-live-view.test.cjs tests/compatibility-codex-batch.test.cjs
-          tests/compatibility-codex-native-work.test.cjs tests/compatibility-opencode-batch.test.cjs
+          tests/compatibility-codex-native-work.test.cjs tests/compatibility-codex-read-recovery.test.cjs tests/compatibility-opencode-batch.test.cjs
           tests/dashboard-agent-team-plans.test.cjs tests/dashboard-approval-copy.test.cjs
           tests/dashboard-capability-compatibility.test.cjs tests/dashboard-owner.test.cjs
           tests/dashboard-role-compatibility-table.test.cjs tests/dashboard-role-compatibility.test.cjs
@@ -153,7 +153,7 @@ jobs:
           tests/setup-version.test.cjs tests/setup-wizard.test.cjs tests/first-run-cli.test.cjs
           tests/preflight.test.cjs tests/preflight-output.test.cjs
           tests/capability-test-workspace.test.cjs tests/capability-test-workspace-actions.test.cjs tests/client-acl-create-timeout.test.cjs
-          tests/compatibility-codex-batch.test.cjs tests/compatibility-codex-native-work.test.cjs tests/compatibility-opencode-batch.test.cjs
+          tests/compatibility-codex-batch.test.cjs tests/compatibility-codex-native-work.test.cjs tests/compatibility-codex-read-recovery.test.cjs tests/compatibility-opencode-batch.test.cjs
           tests/managed-codex-fixture.test.cjs tests/opencode-v2-managed-qa.test.cjs
           tests/ceo-prompt-recovery.test.cjs tests/report-tool.test.cjs tests/saved-role-session.test.cjs tests/background-history.test.cjs
           tests/directory-checkpoint.test.cjs tests/opencode-v2-direct-read.test.cjs tests/opencode-v2-direct-edit.test.cjs
