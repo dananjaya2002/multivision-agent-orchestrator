@@ -1,5 +1,6 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const path=require('node:path'),crypto=require('node:crypto');
+const {readVerified}=require('../verified-file.cjs');
 const ev=require('./compatibility-opencode-evidence.cjs'),ids=require('../project-identity.cjs');
 const REV=/^[a-f0-9]{64}$/, feature=/^Feature status: (?:draft|ready)\n$/;
 const blocked=(code='generation_blocked')=>Object.assign(Error('The scoped native diagnostic could not finish.'),{code});
@@ -23,17 +24,8 @@ function approved(input,{workspace=require('./capability-test-workspace.cjs').st
  };
  const files={};
  for(const name of ['check-fixture.cjs','probe.txt']){
-  const dest=path.join(actual.path,name),before=fs.lstatSync(dest,{bigint:true});
-  if(!before.isFile()||before.nlink!==1n||before.isSymbolicLink()||before.size>8192n||
-     !ids.samePath(fs.realpathSync.native(dest),dest))throw blocked('fixture_unverified');
-  const descriptor=fs.openSync(dest,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
-  try{
-   const stamp=x=>[x.dev,x.ino,x.nlink,x.size,x.ctimeNs,x.mtimeNs].join(':');
-   const bytes=Buffer.alloc(Number(before.size));
-   if(stamp(fs.fstatSync(descriptor,{bigint:true}))!==stamp(before)||fs.readSync(descriptor,bytes,0,bytes.length,0)!==bytes.length||
-      stamp(fs.fstatSync(descriptor,{bigint:true}))!==stamp(before)||stamp(fs.lstatSync(dest,{bigint:true}))!==stamp(before))throw blocked('fixture_unverified');
-   files[name]=bytes;
-  }finally{fs.closeSync(descriptor);}
+  try{files[name]=readVerified(path.join(actual.path,name),{maxBytes:8192}).bytes;}
+  catch{throw blocked('fixture_unverified');}
  }
  const probe=files['probe.txt'].toString('utf8');
  if(!feature.test(probe)||!stable())throw blocked('fixture_unverified');

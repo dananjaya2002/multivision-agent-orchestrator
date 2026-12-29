@@ -24,7 +24,7 @@ MultiVision is a Windows-first owner dashboard and CLI for local coding-agent wo
 
 ## Install
 
-Use Node.js 20 or later (24 recommended), npm and a separately installed Codex CLI. Finish active work before replacing an installation. Run setup in an owner terminal outside Herdr.
+Use Node.js 22 or later (the latest Node.js 24 LTS recommended), npm and a separately installed Codex CLI. Finish active work before replacing an installation. Run setup in an owner terminal outside Herdr.
 
 ~~~powershell
 npm install -g multivision-agent-orchestrator
@@ -32,7 +32,7 @@ multivision --version
 multivision init
 ~~~
 
-The version command prints the installed package version. See the [releases](https://github.com/dananjaya2002/multivision-agent-orchestrator/releases) for the latest published version. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
+The version command prints the installed package version. See the [releases](https://github.com/dananjaya2002/multivision-agent-orchestrator/releases) for the latest published version. The setup wizard checks the Node.js version before configuring tools. It can recommend a newer LTS release; declining an optional update continues setup. Below Node.js 22, setup and dashboard use require upgrading. If you accept the update, follow the official download or your existing version manager, open a fresh terminal, confirm `node --version` and rerun `multivision init`. MultiVision never replaces Node.js or changes its PATH without your action. Finish active tasks before updating Node.js; older saved project directory bindings may require a new owner review if their runtime identity changes. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
 
 If PowerShell blocks npm's script shims under your existing execution policy, use <code>npm.cmd</code> and <code>multivision.cmd</code> for these commands.
 
@@ -54,7 +54,7 @@ Review the requested directory before approving it. Follow the assignment in **T
 
 ## Reset local app settings
 
-In the 1.0.11 development build, **Settings → Diagnostics & maintenance → Reset MultiVision** lets you select which reviewed local MultiVision data to back up. Linked application settings and task data stay together; connection cache, the compatibility test workspace, and diagnostic/cleanup history can be selected separately. Unchecked categories are preserved. Finish or cancel active tasks and close other MultiVision sessions and MCP processes. The confirmation can include the verified idle default Herdr session, including a retained session from an earlier launch, with explicit consent; saved layout and data stay intact, but live idle shells end and unsaved terminal history may be lost. Stop other or unverified Herdr sessions separately before applying. The dashboard closes after a successful reset; run `multivision` to reopen it (and register projects again only if application settings were reset). Projects, worktrees, installed tools, native credentials and independent integrations are retained. To disconnect the MultiVision-owned Codex connection, review that separate action in Connections before resetting.
+**Settings → Diagnostics & maintenance → Reset MultiVision** lets you select which reviewed local MultiVision data to back up. Linked application settings and task data stay together; connection cache, the compatibility test workspace, and diagnostic/cleanup history can be selected separately. Unchecked categories are preserved. Finish or cancel active tasks and close other MultiVision sessions and MCP processes. The confirmation can include the verified idle default Herdr session, including a retained session from an earlier launch, with explicit consent; saved layout and data stay intact, but live idle shells end and unsaved terminal history may be lost. Stop other or unverified Herdr sessions separately before applying. The dashboard closes after a successful reset; run `multivision` to reopen it (and register projects again only if application settings were reset). Projects, worktrees, installed tools, native credentials and independent integrations are retained. To disconnect the MultiVision-owned Codex connection, review that separate action in Connections before resetting.
 
 ## Finish or remove
 

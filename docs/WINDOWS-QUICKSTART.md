@@ -15,7 +15,7 @@ Get-Command herdr -All
 herdr --version
 ```
 
-Use Node 24 to match the release CI. If more than one Codex executable is listed, verify that the first match is the intended installation. From the disposable project, open a fresh Codex conversation and ask it to run `Get-Location` with normal sandbox and approval settings. Stop if the command cannot run. Finding the CLI and printing a version do not establish that its Windows runtime works.
+Use the latest Node.js 24 LTS for new installations; Node.js 22 remains supported. The setup wizard warns about outdated or unverified versions. Below Node.js 22, update using the official Node.js download or your existing version manager, then restart the terminal and rerun setup. If more than one Codex executable is listed, verify that the first match is the intended installation. From the disposable project, open a fresh Codex conversation and ask it to run `Get-Location` with normal sandbox and approval settings. Stop if the command cannot run. Finding the CLI and printing a version do not establish that its Windows runtime works.
 
 ## 2. Configure and install in the disposable Windows profile
 

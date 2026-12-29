@@ -32,7 +32,11 @@ async function runGuidedInit(args,{openingDashboard=false,c=require('../common.c
 async function prepareFirstLaunch({c=require('../common.cjs'),
  isOwnerTerminal=require('./dashboard-owner.cjs').isOwnerTerminal,
  runInit=options=>runGuidedInit([],{...options,c})}={}){
- if(configOrUninitialized(c)!==null)return true;
+ if(configOrUninitialized(c)!==null){
+  const policy=require('./node-version-policy.cjs').assessNodeVersion();
+  if(policy.status!=='supported')console.warn('[!] '+policy.message);
+  return true;
+ }
  if(!isOwnerTerminal())throw new Error('First-time setup requires a regular interactive Windows terminal outside Herdr. Run multivision init.');
  return runInit({openingDashboard:true});
 }

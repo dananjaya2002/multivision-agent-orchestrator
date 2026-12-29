@@ -3,12 +3,13 @@
 // The owner API must store reviews server-side and apply each one only once under its lock.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {createPrivateWindowsDirectory,assertPrivateWindowsAcl}=require('../client-auth.cjs');
+const {createVerifier,openVerified,verifyOpen,directoryIdentity}=require('../verified-file.cjs');
 const DIR='capability-test-workspace',WORK='workspace',RECEIPT='owner-receipt.json',PROBE='probe.txt',CHECK='check-fixture.cjs';
 const DRAFT='Feature status: draft\n',READY='Feature status: ready\n',TTL=120000;
 const CASE=process.platform==='win32';
 const same=(a,b)=>CASE?a.toLowerCase()===b.toLowerCase():a===b;
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
-const QA=`'use strict';
+const LEGACY_QA=`'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 try {
@@ -29,13 +30,23 @@ try {
  process.exitCode = 1;
 }
 `;
+const QA=`'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const {readVerified}=(${createVerifier.toString().replace(/\r\n/g,'\n')})(fs,path,process.platform);
+try {
+ if(process.argv.length!==2)throw Error('Unexpected arguments');
+ const {bytes}=readVerified(path.join(__dirname,'probe.txt'),{maxBytes:22});
+ if(!bytes.equals(Buffer.from('Feature status: ready\\n')))throw Error('Fixture is not ready');
+ console.log('PASS: synthetic feature is ready');
+} catch {
+ console.error('FAIL: expected the approved ready state in probe.txt');
+ process.exitCode=1;
+}
+`;
 const problem=(message,status=409)=>Object.assign(Error(message),{status});
 const absent=file=>!fs.lstatSync(file,{throwIfNoEntry:false});
 function directory(p){
- const info=fs.lstatSync(p,{bigint:true});
- if(!info.isDirectory()||info.isSymbolicLink()||!same(fs.realpathSync.native(p),p)||info.ino===0n)
-  throw problem('Test workspace directory identity is not verified.');
- return [String(info.dev),String(info.ino)];
+ try{return directoryIdentity(p).handle;}catch{throw problem('The test workspace directory identity could not be verified.');}
 }
 function paths(data){
  if(typeof data!=='string'||!path.isAbsolute(data))throw problem('A private dashboard data directory is required.',400);
@@ -55,19 +66,10 @@ function stamp(st){return [String(st.dev),String(st.ino),String(st.size),String(
 function identity(st){return [String(st.dev),String(st.ino)];}
 function equal(a,b){return JSON.stringify(a)===JSON.stringify(b);}
 function openExact(file,{write=false,max=8192}={}){
- const initial=fs.lstatSync(file,{bigint:true});
- if(!initial.isFile()||initial.isSymbolicLink()||initial.nlink!==1n||initial.ino===0n||
-    initial.size>BigInt(max)||!same(fs.realpathSync.native(file),file))throw problem('A test workspace file is not verified.');
- const descriptor=fs.openSync(file,(write?fs.constants.O_RDWR:fs.constants.O_RDONLY)|(fs.constants.O_NOFOLLOW||0));
  try{
-  const opened=fs.fstatSync(descriptor,{bigint:true}),bytes=Buffer.alloc(Number(initial.size));
-  if(!opened.isFile()||opened.nlink!==1n||!equal(stamp(initial),stamp(opened))||
-     fs.readSync(descriptor,bytes,0,bytes.length,0)!==bytes.length||
-     !equal(stamp(opened),stamp(fs.fstatSync(descriptor,{bigint:true})))||
-     !equal(stamp(opened),stamp(fs.lstatSync(file,{bigint:true}))))
-   throw problem('A test workspace file changed during review.');
-  return {descriptor,bytes,stamp:stamp(opened),identity:identity(opened)};
- }catch(error){fs.closeSync(descriptor);throw error;}
+  const opened=openVerified(file,{write,maxBytes:max});
+  return {...opened,stamp:stamp(opened.handleStat),identity:identity(opened.handleStat)};
+ }catch{throw problem('The test workspace file identity could not be verified. Check workspace status and try again.');}
 }
 function readExact(file,options){
  const opened=openExact(file,options);
@@ -88,18 +90,31 @@ function snapshot(p,ownerHash){
  verifyPrivate(p.workspacePath);
  const saved=readExact(p.receipt),receipt=JSON.parse(saved.bytes.toString('utf8'));
  if(receipt&&receipt.ownerHash!==ownerHash)throw problem('Test workspace owner does not match.',403);
- if(!receipt||!equal(Object.keys(receipt).sort(),['schema','ownerHash','root','container','id','mode','probe','check'].sort())||
-    receipt.schema!==1||receipt.ownerHash!==ownerHash||
-    !/^[a-f0-9]{32}$/.test(receipt.id||'')||!equal(receipt.root,root)||!equal(receipt.container,container)||
+ // Legacy 1.0.11 receipts retain their original exact path-only identity.
+ // New receipts bind a real directory handle volume across Node upgrades.
+ let savedContainer=container,savedRoot=root;
+ if(receipt?.schema===1){
+  try{const c=directoryIdentity(p.container),r=directoryIdentity(p.workspacePath);
+   if(!equal(c.handle,container)||!equal(r.handle,root))throw Error();
+   savedContainer=c.path;savedRoot=r.path;
+  }catch{throw problem('The test workspace directory identity could not be verified.');}
+ }
+ const keys=['schema','ownerHash','root','container','id','mode','probe','check'];
+ if(receipt?.schema===2)keys.push('checkHash');
+ if(!receipt||!equal(Object.keys(receipt).sort(),keys.sort())||
+    ![1,2].includes(receipt.schema)||receipt.ownerHash!==ownerHash||
+    !/^[a-f0-9]{32}$/.test(receipt.id||'')||!equal(receipt.root,savedRoot)||!equal(receipt.container,savedContainer)||
     !['fixture','empty'].includes(receipt.mode))throw problem('Test workspace ownership is not verified.');
  const names=fs.readdirSync(p.workspacePath).sort();
  if(receipt.mode==='empty'){
-  if(names.length||receipt.probe!==null||receipt.check!==null)throw problem('The approved empty workspace is no longer empty.');
+  if(names.length||receipt.probe!==null||receipt.check!==null||receipt.schema===2&&receipt.checkHash!==null)throw problem('The approved empty workspace is no longer empty.');
   return {state:'empty',precondition:sha([receipt.id,...saved.stamp].join('/')),mode:'empty'};
  }
  if(!equal(names,[CHECK,PROBE].sort()))throw problem('Unexpected entries in test workspace. Nothing was changed.');
  const probe=readExact(path.join(p.workspacePath,PROBE)),check=readExact(path.join(p.workspacePath,CHECK));
- if(!equal(probe.identity,receipt.probe)||!equal(check.identity,receipt.check)||!check.bytes.equals(Buffer.from(QA)))
+ const expectedQA=receipt.schema===1?LEGACY_QA:QA;
+ if(!equal(probe.identity,receipt.probe)||!equal(check.identity,receipt.check)||!check.bytes.equals(Buffer.from(expectedQA))||
+    receipt.schema===2&&receipt.checkHash!==sha(check.bytes))
   throw problem('The approved synthetic files were replaced or changed.');
  const value=probe.bytes.toString('utf8');
  if(![DRAFT,READY].some(x=>probe.bytes.equals(Buffer.from(x))))throw problem('The synthetic fixture has unexpected contents.');
@@ -152,8 +167,8 @@ function create(p,ownerHash,mode){
    probe=write(path.join(stage.workspacePath,PROBE),DRAFT);
    check=write(path.join(stage.workspacePath,CHECK),QA);
   }
-  write(stage.receipt,JSON.stringify({schema:1,ownerHash,id:crypto.randomBytes(16).toString('hex'),mode,
-   container:containerStamp,root:rootStamp,probe,check}));
+  write(stage.receipt,JSON.stringify({schema:2,ownerHash,id:crypto.randomBytes(16).toString('hex'),mode,
+   container:containerStamp,root:rootStamp,probe,check,checkHash:mode==='fixture'?sha(QA):null}));
   if(!['ready','empty'].includes(snapshot(stage,ownerHash).state)||!absent(p.container))
    throw problem('The test workspace location changed during creation.');
   // Windows refuses replacement of an existing directory. On other platforms
@@ -202,9 +217,9 @@ function apply({data,ownerId,plan,isIdle}={}){
   try{
    const fresh=snapshot(p,ownerHash);
    if(fresh.precondition!==plan.precondition||!equal(fresh.probeStamp,opened.stamp)||
-      isIdle(p.workspacePath)!==true||!equal(stamp(fs.fstatSync(opened.descriptor,{bigint:true})),opened.stamp)||
-      !equal(stamp(fs.lstatSync(file,{bigint:true})),opened.stamp)||!opened.bytes.equals(Buffer.from(READY)))
+      isIdle(p.workspacePath)!==true||!opened.bytes.equals(Buffer.from(READY)))
     throw problem('The owned synthetic file changed before reset.');
+   try{verifyOpen(opened);}catch{throw problem('The owned synthetic file changed before reset.');}
    const bytes=Buffer.from(DRAFT);
    if(fs.writeSync(opened.descriptor,bytes,0,bytes.length,0)!==bytes.length)
     throw problem('The synthetic reset did not complete.');

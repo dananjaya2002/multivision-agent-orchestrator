@@ -1,11 +1,11 @@
 {
   "name": "multivision-agent-orchestrator",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "private": true,
   "license": "Apache-2.0",
   "description": "Session-scoped Codex-to-Herdr orchestration for Windows (no production dependencies)",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "bin": {
     "multivision": "src/cli.cjs"

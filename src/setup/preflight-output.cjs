@@ -17,6 +17,7 @@ function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  if(report.config_status==='not_initialized')return [
   ...formatHeading(title,'Not initialized','Runtime'),
   '  Node.js: '+singleLine(report.node),
+  ...(report.node_compatibility&&report.node_compatibility.status!=='supported'?['  [!] '+singleLine(report.node_compatibility.message)]:[]),
   '  Herdr CLI: '+(report.herdr_binary_present?'found':'not found'),
   ...report.harness_binaries.map(runtime=>'  '+runtimeName(runtime.harness)+' CLI: '+(runtime.binary_present?'found':'not found')),
   '  Herdr server: '+serverLabel(report),'',singleLine(report.next_step)
@@ -31,6 +32,10 @@ function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  };
 
  lines.push('  Node.js: '+singleLine(report.node));
+ if(report.node_compatibility&&report.node_compatibility.status!=='supported'){
+  check(false,singleLine(report.node_compatibility.message));
+  if(!report.node_compatibility.can_continue)issues.push('Run multivision init in a fresh terminal after updating Node.js.');
+ }
  check(report.herdr_binary_present,'Herdr CLI: '+(report.herdr_binary_present?'found':'not found'));
  if(!report.herdr_binary_present)issues.push('Install Herdr or check that its launcher is on PATH.');
  const reachable=report.herdr_server==='reachable',permission=report.server_error_category==='permission_boundary';

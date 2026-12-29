@@ -92,3 +92,18 @@ test('npm update accepts a local archive only with an explicit checksum',()=>{
  });
  assert.throws(()=>globalPrefix(path.resolve('checkout'),require('../package.json').name),/global npm install/);
 });
+test('Node runtime status is read-only and an older supported runtime remains usable',async()=>{
+ const options={lookup:()=>path.join(temp,'mock.exe'),herdr:async()=>({result:{agents:[]}})};
+ const old=await check({...options,nodeVersion:'v20.20.2'});
+ const maintained=await check({...options,nodeVersion:'v22.14.0'});
+ assert.equal(old.node_compatibility.status,'required');
+ assert.equal(old.readiness,'attention_required');
+ assert.equal(maintained.node_compatibility.status,'recommended');
+ assert.equal(maintained.readiness,'basic_checks_pass');
+ const {formatPreflight}=require('../src/setup/preflight-output.cjs');
+ assert.match(formatPreflight(old),/requires Node\.js 22 or later/);
+ assert.match(formatPreflight(maintained),/Node\.js 22 is supported/);
+ const doctor=await require('../src/setup/doctor.cjs').check({herdr:options.herdr,nodeVersion:'v20.20.2'});
+ assert.equal(doctor.node_compatibility.status,'required');
+ assert.equal(fs.existsSync(process.env.HSO_DATA_DIR),false);
+});

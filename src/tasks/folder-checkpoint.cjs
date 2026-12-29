@@ -3,6 +3,7 @@
 // Git metadata is never an edit target. Newly initialized roots use read-only Git checks.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {validRelativeFile}=require('./task-scope.cjs');
+const {readVerified}=require('../verified-file.cjs');
 const unbornRoot=dir=>require('./checkout-git.cjs').unbornRoot(dir,require('../project-identity.cjs'));
 const KIND='plain-folder-v1', EDIT_KIND='plain-folder-edit-v1';
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
@@ -30,14 +31,15 @@ function inspect(dir,{existing=false,codexEdit=false}={}){
  if(names.length>(existing?64:8))throw new Error('Unexpected files in the approved plain folder.');
  const rows=names.map(name=>{
   if(!validRelativeFile(name))throw new Error('Unexpected file or metadata in the approved plain folder.');
-  const file=path.join(dir,name),before=fs.lstatSync(file);
-  if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1||before.size>1024*1024)
+  const file=path.join(dir,name),before=fs.lstatSync(file,{bigint:true});
+  if(!before.isFile()||before.isSymbolicLink()||before.nlink!==1n||before.ino===0n||before.size>1024n*1024n)
    throw new Error('Plain-folder checkpoint requires small regular files without links.');
-  const bytes=fs.readFileSync(file);
-  const after=fs.lstatSync(file);
-  if(!after.isFile()||after.isSymbolicLink()||after.nlink!==1||after.dev!==before.dev||after.ino!==before.ino||
-     after.size!==bytes.length||before.mtimeMs!==after.mtimeMs)
-   throw new Error('Plain-folder contents changed during review.');
+  let bytes;
+  try{
+   const verified=readVerified(file,{maxBytes:1024*1024}),after=verified.pathStat;
+   if(['dev','ino','nlink','size','ctimeNs','mtimeNs'].some(key=>before[key]!==after[key]))throw Error();
+   bytes=verified.bytes;
+  }catch{throw new Error('Plain-folder contents changed during review.');}
   return [name,hash(bytes)];
  });
  if(JSON.stringify(names)!==JSON.stringify(namesInScope()))

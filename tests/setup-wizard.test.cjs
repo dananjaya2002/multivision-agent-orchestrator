@@ -4,7 +4,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {guidedSetup:runWizard,inspect,select}=require('../src/setup/guided-wizard.cjs');
 const {setupOpenCode,localEndpoint,saveProfile}=require('../src/setup/opencode-demo.cjs');
 const {managedHerdrExecutable,addManagedHerdrToProcessPath}=require('../src/setup/herdr-path.cjs');
-const guidedSetup=(args,options)=>runWizard(args,{inspectConnection:async()=>({mcp:'absent',hooks:'absent'}),...options});
+const guidedSetup=(args,options)=>runWizard(args,{nodeVersion:'v24.24.0',inspectConnection:async()=>({mcp:'absent',hooks:'absent'}),...options});
 const scripted=answers=>async()=>answers.shift()??null;
 const discovered=(codex='not installed',agents=0)=>({herdr:'herdr.exe',agents,providers:[
  {id:'codex',version:'0.174.0',supported:true,detected:true,integration:codex},
@@ -248,7 +248,7 @@ test('init --check is JSON only and never inspects owner connection settings',as
  await guidedSetup(['--check'],{inspectRuntime:async()=>discovered('current'),write:text=>lines.push(text),
   ask:()=>assert.fail('Unexpected prompt'),inspectConnection:()=>assert.fail('Unexpected inspection')});
  assert.equal(lines.length,1);
- assert.deepEqual(JSON.parse(lines[0]),{herdr_detected:true,herdr_reachable:true,clis:discovered('current').providers});
+ assert.deepEqual(JSON.parse(lines[0]),{herdr_detected:true,herdr_reachable:true,clis:discovered('current').providers,node_compatibility:require('../src/setup/node-version-policy.cjs').assessNodeVersion('v24.24.0')});
 });
 
 test('first install offers verified offline integrations without starting Herdr',async()=>{

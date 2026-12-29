@@ -2,6 +2,7 @@
 // One owner-bound, fixed, zero-argument synthetic QA predicate. No commands.
 const fs=require('node:fs'),p=require('node:path'),crypto=require('node:crypto');
 const ids=require('../project-identity.cjs');
+const {readVerified}=require('../verified-file.cjs');
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');
 const READY=Buffer.from('Feature status: ready\n'),DRAFT=Buffer.from('Feature status: draft\n');
 const ASSIGNMENT=/^[a-f0-9]{24}$/,TOKEN=/^[a-f0-9]{32}$/,HASH=/^[a-f0-9]{64}$/;
@@ -12,17 +13,12 @@ const serverName='mvcheck',toolName='check_ready_fixture';
 const paths=base=>({cwd:p.join(base,'batch-fixed-qa'),state:p.join(base,'batch-qa-arm.json'),receipt:p.join(base,'batch-qa-receipt.json')});
 const safe=(x,pat)=>typeof x==='string'&&pat.test(x);
 function regular(file,limit){
- const a=fs.lstatSync(file,{bigint:true});
- if(!a.isFile()||a.isSymbolicLink()||a.nlink!==1n||a.size>BigInt(limit)||!ids.samePath(fs.realpathSync.native(file),file))return null;
- const k=s=>[s.dev,s.ino,s.nlink,s.size,s.ctimeNs,s.mtimeNs].join(':'),before=k(a);
- const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
  try{
-  if(k(fs.fstatSync(fd,{bigint:true}))!==before)return null;
-  const bytes=Buffer.alloc(Number(a.size));
-  if(fs.readSync(fd,bytes,0,bytes.length,0)!==bytes.length||k(fs.fstatSync(fd,{bigint:true}))!==before||
-     k(fs.lstatSync(file,{bigint:true}))!==before)return null;
-  return {bytes,identity:[String(a.dev),String(a.ino)]};
- }finally{fs.closeSync(fd);}
+  const {bytes,pathStat}=readVerified(file,{maxBytes:limit});
+  // Receipts retain the established path-stat identity format, which can
+  // report dev=0 on Windows even when the verified handle has a volume ID.
+  return {bytes,identity:[String(pathStat.dev),String(pathStat.ino)]};
+ }catch(error){if(error.code)throw error;return null;}
 }
 function inventory(cwd,expected,original){
  try{

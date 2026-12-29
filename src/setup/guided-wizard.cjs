@@ -13,6 +13,7 @@ const {validVersion}=require('../runtimes/opencode.cjs');
 
 const {managedHerdrExecutable}=require('./herdr-path.cjs');
 const {versionText}=require('./version.cjs');
+const {assessNodeVersion,reviewNodeVersion}=require('./node-version-policy.cjs');
 const pauseMessage='[Paused] Resume with multivision init.';
 const cliNames={codex:'Codex CLI',opencode:'OpenCode CLI'};
 const herdrGuide='https://herdr.dev/tui/docs/install/';
@@ -155,18 +156,21 @@ function select(value,choices){
 async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.withStateLock,
  idle=()=>require('./setup-lifecycle.cjs').ensureIdle(),ask,write=console.log,openGuide=openHerdrGuide,
  readRelease=readStableRelease,installRelease=installHerdr,
+ nodeVersion=process.version,openNodeDownload,
  inspectConnection=()=>require('./setup-lifecycle.cjs').inspectCodexConnection(),
  connectCodex=()=>require('./setup-lifecycle.cjs').run('setup',['connect','--apply'])}={}){
  if(args.length===1&&args[0]==='--help'){write(usage);return;}
  if(args.length===1&&args[0]==='--check'){
   const result=await inspectRuntime();
   write(JSON.stringify({herdr_detected:!!result.herdr,herdr_reachable:result.agents!==null,
-   clis:result.providers},null,2));
+   clis:result.providers,node_compatibility:assessNodeVersion(nodeVersion)},null,2));
   return;
  }
  if(args.length)throw new Error(usage);
  ask ||= ownerPrompt();
- write('MultiVision setup  |  v'+versionText()+'  |  Windows\n\n1. Agent terminals');
+ write('MultiVision setup  |  v'+versionText()+'  |  Windows\n');
+ if(!await reviewNodeVersion({version:nodeVersion,ask,write,openDownload:openNodeDownload}))return {completed:false};
+ write('\n1. Agent terminals');
 
  const snapshot=await prepareHerdr({inspectRuntime,ask,write,openGuide,readRelease,installRelease});
  if(!snapshot)return {completed:false};

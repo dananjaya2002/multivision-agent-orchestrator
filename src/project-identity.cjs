@@ -1,13 +1,21 @@
 'use strict';
 // Bind authorization to the real project directory, not a mutable label.
 const fs=require('node:fs'),path=require('node:path');
+const {directoryIdentity}=require('./verified-file.cjs');
 const c=()=>require('./common.cjs');
 class IdentityMismatch extends Error {}
 const norm=v=>process.platform==='win32'?v.toLowerCase():v;
 function samePath(a,b){return typeof a==='string'&&typeof b==='string'&&norm(path.resolve(a))===norm(path.resolve(b));}
 function directory(value){
  if(typeof value!=='string'||!path.isAbsolute(value))throw new Error('Project directory must be absolute');
- try{const real=fs.realpathSync.native(value),st=fs.statSync(real,{bigint:true});if(!st.isDirectory()||st.ino===0n)throw Error();return {schema:1,path:real,device:st.dev.toString(),inode:st.ino.toString()};}catch{throw new Error('Project directory identity unavailable; inspect the configured directory');}
+ try{const real=fs.realpathSync.native(value),st=fs.statSync(real,{bigint:true});if(!st.isDirectory()||st.ino===0n)throw Error();
+  // Legacy Windows path metadata omits volume IDs. Bind new approvals to the
+  // verified directory volume so a later runtime update does not change them.
+  // A saved dev=0 approval cannot establish a historical volume: re-review it.
+  const [device,inode]=process.platform==='win32'&&st.dev===0n?directoryIdentity(real).handle:[String(st.dev),String(st.ino)];
+  if(inode!==String(st.ino))throw Error();
+  return {schema:1,path:real,device,inode};
+ }catch{throw new Error('Project directory identity unavailable; inspect the configured directory');}
 }
 function equal(a,b){return !!a&&!!b&&a.schema===1&&b.schema===1&&samePath(a.path,b.path)&&typeof a.device==='string'&&a.device===b.device&&typeof a.inode==='string'&&a.inode===b.inode;}
 function resolve(key){const p=c().projectForKey(key),identity=directory(p.path);return {...p,path:identity.path,identity};}

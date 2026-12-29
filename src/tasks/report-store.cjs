@@ -1,6 +1,7 @@
 'use strict';
 // Reports are durable local artifacts, not agent state or Git commits.
 const fs=require('node:fs'),path=require('node:path');
+const {readVerified}=require('../verified-file.cjs');
 const c=require('../common.cjs');
 const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-lifecycle.cjs');
 const ROOT=path.join(c.DATA_DIR,'reports');
@@ -17,23 +18,25 @@ function safeDirectory(dir,create=false){
  const base=path.resolve(c.DATA_DIR),target=path.resolve(dir),relative=path.relative(base,target);
  if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw new Error('Report directory is outside owned storage');
  if(create)fs.mkdirSync(base,{recursive:true,mode:0o700});
- const canonicalBase=fs.realpathSync(base);let current=base,expected=canonicalBase;
+ const canonicalBase=fs.realpathSync.native(base);let current=base,expected=canonicalBase;
  for(const segment of relative.split(path.sep)){
   current=path.join(current,segment);expected=path.join(expected,segment);
   if(create){try{fs.mkdirSync(current,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}}
   const st=fs.lstatSync(current);
-  if(!st.isDirectory()||st.isSymbolicLink()||!require('../project-identity.cjs').samePath(fs.realpathSync(current),expected))throw new Error('Report directory is not owned regular storage');
+  if(!st.isDirectory()||st.isSymbolicLink()||!require('../project-identity.cjs').samePath(fs.realpathSync.native(current),expected))throw new Error('Report directory is not owned regular storage');
  }
- return target;
+ return {target,canonical:expected};
 }
-function ensure(task){return safeDirectory(directory(task),true);}
+function ensure(task){return safeDirectory(directory(task),true).target;}
 function readFile(dir,file,validName,max=8*1024*1024){
  if(typeof file!=='string'||!path.isAbsolute(file)||!validName(path.basename(file))||!require('../project-identity.cjs').samePath(path.dirname(file),dir))throw new Error('Report path is not owned by this task');
  try{
-  safeDirectory(dir);const st=fs.lstatSync(file);
-  if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1||st.size>max||!require('../project-identity.cjs').samePath(path.dirname(fs.realpathSync(file)),fs.realpathSync(dir)))throw new Error('Report file is not an owned bounded regular file');
-  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
-  try{const opened=fs.fstatSync(fd);if(!opened.isFile()||opened.dev!==st.dev||opened.ino!==st.ino||opened.nlink!==1||opened.size>max)throw new Error('Owned report identity changed');const bytes=Buffer.alloc(opened.size+1),n=fs.readSync(fd,bytes,0,bytes.length,0);if(n!==opened.size)throw new Error('Owned report changed during read');return bytes.subarray(0,n).toString('utf8');}finally{fs.closeSync(fd);}
+  // The configured data base can itself use a Windows short path or junction.
+  // Verify every descendant before resolving the exact canonical file name;
+  // never canonicalize an untrusted report path or accept a linked leaf.
+  const owned=safeDirectory(dir);
+  try{return readVerified(path.join(owned.canonical,path.basename(file)),{maxBytes:max}).bytes.toString('utf8');}
+  catch(error){if(error.code)throw error;throw new Error('Owned report file identity changed or could not be verified',{cause:error});}
  }catch(e){if(e.code==='ENOENT')return null;throw e;}
 }
 function readFinal(task,session){
