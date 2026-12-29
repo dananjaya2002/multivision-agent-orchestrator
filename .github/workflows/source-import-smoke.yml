@@ -36,7 +36,7 @@ jobs:
         run: node --test tests/release-package.test.cjs tests/packed-cli-smoke.test.cjs
       - name: Version, lifecycle, first-run hooks, package audit and workspace fixtures
         if: steps.scope.outputs.scope != 'docs'
-        run: node --test tests/node-version-policy.test.cjs tests/verified-file.test.cjs tests/setup-version.test.cjs tests/setup-lifecycle.test.cjs tests/preflight.test.cjs tests/preflight-output.test.cjs tests/hook-first-run.test.cjs tests/first-run-cli.test.cjs tests/release-package.test.cjs tests/saved-role-session.test.cjs tests/team-layout.test.cjs tests/specialist-layout.test.cjs tests/workspace-lifecycle.test.cjs
+        run: node --test tests/node-version-policy.test.cjs tests/verified-file.test.cjs tests/owned-native-paths.test.cjs tests/setup-version.test.cjs tests/setup-lifecycle.test.cjs tests/preflight.test.cjs tests/preflight-output.test.cjs tests/hook-first-run.test.cjs tests/first-run-cli.test.cjs tests/release-package.test.cjs tests/saved-role-session.test.cjs tests/team-layout.test.cjs tests/specialist-layout.test.cjs tests/workspace-lifecycle.test.cjs
       - name: Setup wizard and current-folder MCP approvals
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/setup-wizard.test.cjs tests/mcp.test.cjs tests/application-reset.test.cjs
@@ -149,13 +149,13 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         run: >-
           node --test --test-concurrency=2
-          tests/node-version-policy.test.cjs tests/verified-file.test.cjs
+          tests/node-version-policy.test.cjs tests/verified-file.test.cjs tests/owned-native-paths.test.cjs
           tests/setup-version.test.cjs tests/setup-wizard.test.cjs tests/first-run-cli.test.cjs
           tests/preflight.test.cjs tests/preflight-output.test.cjs
           tests/capability-test-workspace.test.cjs tests/capability-test-workspace-actions.test.cjs
           tests/compatibility-codex-batch.test.cjs tests/compatibility-codex-native-work.test.cjs tests/compatibility-opencode-batch.test.cjs
           tests/managed-codex-fixture.test.cjs tests/opencode-v2-managed-qa.test.cjs
-          tests/ceo-prompt-recovery.test.cjs tests/report-tool.test.cjs
+          tests/ceo-prompt-recovery.test.cjs tests/report-tool.test.cjs tests/saved-role-session.test.cjs tests/background-history.test.cjs
           tests/directory-checkpoint.test.cjs tests/opencode-v2-direct-read.test.cjs tests/opencode-v2-direct-edit.test.cjs
           tests/opencode-v2-multi-file.test.cjs tests/opencode-v2-managed.test.cjs tests/opencode-v2-output-budget.test.cjs
           tests/resource-lifecycle.test.cjs tests/security-hardening.test.cjs

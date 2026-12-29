@@ -3,7 +3,7 @@
 ## 1.0.12 (unreleased)
 
 - Verify full-width file identities consistently across Windows Node.js 22 and 24. When the path reports an unspecified device, require a second independent handle to confirm the actual volume and file ID. Preserve strict checks for changed, redirected, or linked files.
-- Use the same verification in synthetic workspaces, fixed QA checks, managed receipts and report readers. Keep earlier approved fixtures and ownership receipts protected, and support bounded append-only coordinator transcript recovery.
+- Use the same verification in synthetic workspaces, fixed QA checks, managed receipts and report readers. Keep earlier approved fixtures and ownership receipts protected, and support bounded append-only coordinator transcript recovery. Resolve native owned transcript and report paths even when the configured Windows base is an alias; do not traverse junctions or linked directories during transcript discovery.
 - Keep newly approved project directories and synthetic workspace receipts bound to the actual volume across Node upgrades. Older project authorizations with an unknown volume require fresh owner review, not automatic adoption. Use full-width inode and timestamp comparisons in directory evidence and verified reads in bounded native file evidence.
 - Require Node.js 22 or later for setup and dashboard operation. Recommend current Node.js 24 LTS; users can decline optional updates. Accepted upgrade prompts open official instructions and pause setup until the user updates Node.js independently. Doctor and Preflight show runtime compatibility.
 - Expand targeted CI coverage to Windows Node.js 22.14.0, current Node.js 22, and Ubuntu Node.js 22 while retaining existing Windows and Ubuntu Node.js 24 acceptance.
