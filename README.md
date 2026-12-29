@@ -12,7 +12,9 @@
   <a href="https://github.com/dananjaya2002/multivision-agent-orchestrator/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/dananjaya2002/multivision-agent-orchestrator"></a>
 </p>
 
-![MultiVision team dashboard](https://multivision.sdkonline.dev/media/team.webp)
+[![Watch the two-minute MultiVision demo — real compatibility checks, agent coordination and verified results](https://multivision.sdkonline.dev/media/demo-thumbnail.png)](https://multivision.sdkonline.dev/#demo)
+
+[Watch the two-minute, captioned product demo →](https://multivision.sdkonline.dev/#demo)
 
 MultiVision is a Windows-first owner dashboard and CLI for local coding-agent work. A Codex coordinator delegates to specialists, tracks their progress and collects reports through [Herdr](https://github.com/herdrdev/herdr), the independently developed agent runtime.
 
