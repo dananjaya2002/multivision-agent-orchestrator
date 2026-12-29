@@ -112,3 +112,32 @@ test('explicit Herdr stop requires the locked idle guard, startup child, and emp
   assert.equal(stops,blocked==='none'?1:0);
  }
 });
+
+test('reset session review requires this launcher to own the exact idle server PID and socket',async()=>{
+ const host={status:'running',running:true,compatible:true,endpoint_compatible:true,socket};
+ for(const variant of ['owned','foreign-pid','foreign-socket','already-running','exit-after-review']){
+  let status=variant==='already-running'?host:stopped,stops=0;
+  const child=Object.assign(new EventEmitter(),{pid:12345,exitCode:null,signalCode:null,stderr:new PassThrough(),unref(){}});
+  const proof={name:'default',default:true,socket:variant==='foreign-socket'?'C:\\other\\herdr.sock':socket,
+   stamp:(variant==='foreign-pid'?'54321':'12345')+':1234567890123',workspaceCount:1,idlePanes:[['w1','w1:p1',null,'term','C:\\fixture',42,'hash']]};
+  const state={sessions:{}};
+  const lifecycle=createHerdrLifecycle({platform:'win32',env:{},find:()=>exe,
+   run:async()=>JSON.stringify(status),launch:()=>{status=host;return child;},waitReady:async()=>{},
+   createFinder:()=>({review:async(name,value)=>{assert.equal(name,'default');assert.equal(value,state);return proof;},
+    apply:async(value,s)=>{assert.equal(value,proof);assert.equal(s,state);stops++;return {state:'stopped'};}})
+  });
+  await lifecycle.start();
+  if(['foreign-pid','foreign-socket','already-running'].includes(variant)){
+   await assert.rejects(()=>lifecycle.reviewOwnedReset(state),/could not be verified|did not start/);
+   assert.equal(stops,0);
+  }else{
+   const reviewed=await lifecycle.reviewOwnedReset(state);
+   if(variant==='exit-after-review'){
+    child.exitCode=0;
+    await assert.rejects(()=>lifecycle.applyOwnedReset(reviewed,state),/ownership changed/);assert.equal(stops,0);
+   }else{
+    assert.deepEqual(await lifecycle.applyOwnedReset(reviewed,state),{state:'stopped'});assert.equal(stops,1);
+   }
+  }
+ }
+});

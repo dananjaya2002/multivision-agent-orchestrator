@@ -7,7 +7,7 @@ const identity=require('../../src/project-identity.cjs');
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 const ownedProgress=value=>['waiting_for_owner','coordinator_blocked'].includes(value?.state)&&typeof value?.reason==='string';
 const fail=(message,status=409)=>{throw Object.assign(new Error(message),{status});};
-function create({data,backend=workspace,terminal,managedTerminal,verifyIdle=async()=>false,terminalContext=async()=>null,platform=process.platform,now=()=>Date.now()}={}){
+function create({data,backend=workspace,terminal,managedTerminal,batchActive=()=>false,verifyIdle=async()=>false,terminalContext=async()=>null,platform=process.platform,now=()=>Date.now()}={}){
  let pending;
  const get=ownerId=>backend.status({data,ownerId});
  const fixtures=s=>(s.fixtures||[]).map(x=>x.path).filter(x=>typeof x==="string");
@@ -37,13 +37,17 @@ function create({data,backend=workspace,terminal,managedTerminal,verifyIdle=asyn
     result.status=progress.state==='waiting_for_owner'?'blocked':'coordinator-blocked';result.reason=progress.reason;
    }
   }
-  return {workspace:result,canCreate:raw.canCreate===true,...(isolated?{managedTerminal:{runId:isolated.runId}}:{}),
+  const runningBatch=batchActive(ownerId);
+  if(runningBatch){result.canReset=false;result.canOpenNativeReview=false;result.canOpenTerminal=false;}
+  return {workspace:result,canCreate:!runningBatch&&raw.canCreate===true,...(isolated?{managedTerminal:{runId:isolated.runId}}:{}),
    ...(approved&&raw.state==='ready'&&typeof raw.revision==='string'?{managedEditReview:{path:raw.workspacePath,fixture:raw.fixtureFile,revision:raw.revision}}:{}),
    ...(approved&&raw.mode==='fixture'&&['ready','edited'].includes(raw.state)&&typeof raw.revision==='string'?{managedQaReview:{path:raw.workspacePath,fixture:raw.fixtureFile,revision:raw.revision}}:{})};
  }
  async function action(ownerId,body){
   if(!body||typeof body!=='object'||Array.isArray(body))fail('Choose a supported workspace action.',400);
   const current=get(ownerId);
+  if(batchActive(ownerId)&&['review-create','review-reset','apply','open-native-review','open-terminal'].includes(body.action))
+   fail('The test workspace is in use by a compatibility test. View the running test or wait for results.');
   if(['review-create','review-reset'].includes(body.action)){
    if(!exact(body,['action']))fail('Workspace reviews do not accept arbitrary paths or commands.',400);
    pending=undefined;
@@ -61,6 +65,7 @@ function create({data,backend=workspace,terminal,managedTerminal,verifyIdle=asyn
    pending=undefined;
    const idle=review.plan.action==='reset'?await verifyIdle(review.plan.workspacePath,ownerId):false;
    if(review.plan.action==='reset'&&idle!==true)fail('Close any test workspace session and verify that the workspace is idle before resetting.');
+   if(batchActive(ownerId))fail('The test workspace is in use by a compatibility test. View the running test or wait for results.');
    backend.apply({data,ownerId,plan:review.plan,isIdle:target=>idle===true&&identity.samePath(target,review.plan.workspacePath)});
    return view(ownerId);
   }

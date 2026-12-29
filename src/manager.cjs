@@ -97,7 +97,7 @@ function assertCheckoutAvailable(st,id,edit,identity){
 }
 async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolder=null,{opencodeCeoApprovalProfile,opencodeCeoProbeMarker,teamReview,capabilityEditReview,capabilityQaReview}={}) {
  const id=arg.session_id;c.assertSessionId(id);
- if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
+ if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
  const capabilityGrant=require('./tasks/capability-edit-grant.cjs');
  if(previousTask?.capabilityQa)throw new Error('Create a fresh owner review for another fixed QA check.');
  const qaGrant=capabilityQaReview===undefined?null:require('./tasks/capability-qa-grant.cjs');
@@ -120,7 +120,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  let taskScope=arg.task_scope===undefined?null:scope.normalize(arg.task_scope,arg.allow_file_edits,c.config().agents.map(a=>a.role));
  if(taskScope&&arg.mode!==undefined)throw new Error('Do not mix explicit task_scope with legacy mode');
  if(taskScope?.opencode_read&&!c.config().agents.some(a=>a.role===taskScope.opencode_read.role&&a.harness==='opencode'))throw new Error('opencode_read requires an OpenCode inspection role');
- const config=c.config(),approvalPolicy=require('./config/capability-approvals.cjs'),routineApprovalPlan=approvalPolicy.plan(config);
+ const config=require('./config/task-coordinator.cjs').project(c.config(),oneTimeFolder?.directoryWork===true?oneTimeFolder.coordinatorRole:null),approvalPolicy=require('./config/capability-approvals.cjs'),routineApprovalPlan=approvalPolicy.plan(config);
  const nativeCeo=require('./runtimes/opencode-v2-ceo-lane.cjs');
  const ceo=config.agents.find(a=>a.role==='ceo'),openCodeCeo=nativeCeo.configured(ceo);
  if((opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined)&&(!openCodeCeo||!clientBinding||!require('./client-auth.cjs').reserved(id)))
@@ -209,6 +209,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
     else{here.assertFresh(id,session,oneTimeFolder);here.assertTrust(st,oneTimeFolder);}
     if(directoryWork){
      directoryTeam=here.selectDirectoryTeam(st,session.ownerId,c.config(),oneTimeFolder.teamId,oneTimeFolder.soloId);
+     if(directoryTeam?.coordinatorRole!==oneTimeFolder.coordinatorRole)throw Error('Coordinator selection changed. Nothing was submitted.');
      if(solo&&(specialists.length!==1||specialists[0]!==directoryTeam.members[0].role||
         [session.ceo,...Object.values(session.workers||{})].some(isLiveRecord)))throw Error('Release active workers before starting a solo assignment.');
      if(diagnostic||previousTask||clientBinding||(!plain&&!inPlace)||plain===!!oneTimeFolder.gitDirectory||!edit||goal!==oneTimeFolder.goal||
@@ -242,7 +243,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   assertCheckoutAvailable(st,id,edit,binding.checkoutIdentity);
   const t={id:idForTask,...binding,goal,projectKey:project.key,projectIdentity:project.identity,ownerId:session.ownerId,
    ...(diagnostic?{capabilityEditDiagnostic:true}:{}),...(capabilityQa?{capabilityQa}:{}),...(oneTimeFolder?{oneTimeFolder:true,folderLabel:project.label,...((plainExisting||directoryWork)?{folderProjectId:oneTimeFolder.folderProjectId}:{})}:{}),
-   specialists,preferredRoles,allowFileEdits:edit,mode:edit?'implementation':'read_only',background:true,...(approvedTeam?{approvedTeam}:{}),...(routineApprovalPlan?{routineApprovalPlan}:{}),...(directoryWork?{directoryFilePolicy:require('./config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,directoryAssignmentVersion:1,directoryReportPolicy:'coordinator-v1',directoryAgentPlan:require('./config/agent-identity.cjs').directoryRoster(config,taskScope,directoryTeam),...(solo?{soloAgentId:directoryTeam.soloId,soloRole:specialists[0]}:directoryTeam?{directoryTeamId:directoryTeam.id,directoryTeamName:directoryTeam.name}:{}),directoryCapabilityPlan:Object.fromEntries(config.agents.map(a=>[a.role,require('./config/permission-profiles.cjs').capabilitiesFor(a)]))}:{}),
+   specialists,preferredRoles,allowFileEdits:edit,mode:edit?'implementation':'read_only',background:true,...(approvedTeam?{approvedTeam}:{}),...(routineApprovalPlan?{routineApprovalPlan}:{}),...(directoryWork?{directoryFilePolicy:require('./config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,directoryAssignmentVersion:1,directoryReportPolicy:'coordinator-v1',directoryAgentPlan:require('./config/agent-identity.cjs').directoryRoster(config,taskScope,directoryTeam),...(solo?{soloAgentId:directoryTeam.soloId,soloRole:specialists[0]}:directoryTeam?{directoryTeamId:directoryTeam.id,directoryTeamName:directoryTeam.name,...(directoryTeam.coordinatorRole?{directoryCoordinatorRole:directoryTeam.coordinatorRole}:{})}:{}),directoryCapabilityPlan:Object.fromEntries(config.agents.map(a=>[a.role,require('./config/permission-profiles.cjs').capabilitiesFor(a)]))}:{}),
    ...(directoryEditor?{opencodeDirectoryEditRole:directoryEditor.role,opencodeDirectoryEditModel:directoryEditor.model}:{}),
    state:'queued',createdAt,deadlineAt,approvedAt:edit?createdAt:null,
    error:null,reportPath:null,permissionProfilePlan,...(openCodeCeo?{opencodeCeoModel:ceo.model,opencodeCeoApprovalProfile:nativeCeoApprovalProfile,...(opencodeCeoProbeMarker?{opencodeCeoProbeMarker}:{})}:{}),...(taskScope?.opencode_edit?{opencodeEditModel:taskScope.opencode_edit.model}:{}),milestoneSchema:milestones.SCHEMA,...(taskScope?{taskScope,evidenceSchema:1}:{}),...(harnessPlan?{harnessPlan}:{})};

@@ -333,6 +333,7 @@ async function open({input,source,assignmentId,ticket}){
   const made=await h(['workspace','create','--cwd',cwd,'--label','OpenCode compatibility','--no-focus']);
   workspace=made?.workspace?.workspace_id;
   if(!ID.test(workspace||'')||baselineWorkspaceIds.has(workspace)||!made?.root_pane)throw block('runtime_unverified');
+  input.publishLive?.({binary:bin,socket:endpoint,pid:server.pid,session:label});
   const launch=async role=>{
    if(!Object.hasOwn(fixtureCwds,role)||owned.has(role)||owned.size>=4||!unchanged()||
       !validFixture(role,role==='qa'?'ready':'draft'))throw block('fixture_unverified');
@@ -407,6 +408,7 @@ async function open({input,source,assignmentId,ticket}){
    return null;
   }
   async function cleanup(stages){
+   input.publishLive?.(null);input.reportPhase?.('cleanup');
    try{
     if(!withinRoot())return {status:'retained',reason:cleanupCodes[2]};
     const current=await status();
@@ -452,6 +454,7 @@ async function open({input,source,assignmentId,ticket}){
     return getRaw(b);
    },cleanup};
  }catch(error){
+  input.publishLive?.(null);
   // At this point no agent can have been started (launch() is not published).
   if(server&&endpoint){
    try{

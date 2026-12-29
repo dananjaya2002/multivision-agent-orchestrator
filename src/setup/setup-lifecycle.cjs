@@ -127,6 +127,10 @@ function defaultOrganization(){
   const settings=require('../config/organization-config.cjs').createOrganizationConfig(template).config();
   settings.projects=[];
   settings.useModelOverrides=true;
+  // Starter Product Delivery needs two distinct writers. The documentation
+  // agent may write only in the explicitly approved directory workflow.
+  const docs=settings.agents.find(agent=>agent.role==='notetaker'&&(agent.harness||'codex')==='codex');
+  if(docs)docs.capabilities=['read','edit'];
   return settings;
 }
 

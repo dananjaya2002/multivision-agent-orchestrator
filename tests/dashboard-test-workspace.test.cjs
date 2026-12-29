@@ -3,7 +3,9 @@ const test=require('node:test'),assert=require('node:assert/strict'),fs=require(
 test('workspace controls show only server-confirmed status, review exact files and never auto-approve',async()=>{
  const source=fs.readFileSync(require.resolve('../dashboard/app.js'),'utf8');
  const html=fs.readFileSync(require.resolve('../dashboard/index.html'),'utf8');
- assert.ok(html.indexOf('id="test-workspace-title"')<html.indexOf('id="role-compatibility-rows"'));
+ assert.match(html, /data-settings-panel="diagnostics"[^>]*>[\s\S]*?id="model-history"[\s\S]*?id="role-compatibility-rows"/);
+ assert.doesNotMatch(html.slice(html.indexOf('id="ai-connections"')), /id="model-history"|id="advanced-compatibility"/);
+ const notifications=[];
  assert.match(html,/<button id="test-workspace-terminal"[^>]*hidden/);
  const code=source.slice(source.indexOf('const workspaceEndpoint='),source.indexOf('function scheduleRoleTestRefresh(){'));
  let focused,allowed=true,batchRefreshes=0;
@@ -15,7 +17,7 @@ test('workspace controls show only server-confirmed status, review exact files a
  dlg.addEventListener=function(type,fn){this[type==='close'?'closed':type]=fn;};
  const attempts=[];let nativeReview={opened:true},managedTerminal;
  let workspace={status:'missing',reason:'Create a disposable folder.'},canCreate=true;
- const context=vm.createContext({get,document:{createElement:make},canRunDirectRoleTests:()=>allowed,renderCompatibilityBatch:()=>{batchRefreshes++;},
+ const context=vm.createContext({get,batchRecords:[],batchLoad:'ready',batchBusy:false,notify:(...args)=>notifications.push(args),document:{createElement:make},canRunDirectRoleTests:()=>allowed,renderCompatibilityBatch:()=>{batchRefreshes++;},
   async read(url,opts){
    assert.equal(url,'/api/capability-test-workspace');
    const body=opts?.body&&JSON.parse(opts.body);
@@ -79,7 +81,7 @@ test('workspace controls show only server-confirmed status, review exact files a
  assert.equal(get('test-workspace-native-review').disabled,false);
  await get('test-workspace-native-review').click();
  assert.deepEqual(attempts.at(-1),{action:'open-native-review',runtime:'opencode'});
- assert.match(get('test-workspace-native-feedback').textContent,/No managed check was run/);
+ assert.deepEqual(notifications.at(-1),['Native review opened','success','Review prompts in the separate CLI. No compatibility test started.']);
  get('role-compatibility-model').selectedOptions=[{value:JSON.stringify(['codex','chosen-model'])}];
  await get('test-workspace-refresh').click();
  assert.equal(get('test-workspace-runtime').hidden,true);
@@ -87,7 +89,7 @@ test('workspace controls show only server-confirmed status, review exact files a
  assert.deepEqual(attempts.at(-1),{action:'open-native-review',runtime:'codex'});
  nativeReview={opened:false,reason:'Automatic opening unavailable.',manualCommand:'<literal> codex'};
  await get('test-workspace-native-review').click();
- assert.equal(get('test-workspace-native-feedback').textContent,'Automatic opening unavailable.');
+ assert.equal(notifications.at(-1)[0],'Automatic opening unavailable.');
  assert.equal(get('test-workspace-manual-command').hidden,false);
  assert.equal(get('test-workspace-manual-command').textContent,'<literal> codex');
  assert.equal(get('test-workspace-status').textContent,'Workspace approved');
@@ -105,7 +107,7 @@ test('workspace controls show only server-confirmed status, review exact files a
  assert.equal(isolated.hidden,false);
  await isolated.click();
  assert.deepEqual(attempts.at(-1),{action:'open-managed-test-terminal',runId:'abcdef0123'});
- assert.equal(get('test-workspace-managed-terminal-feedback').textContent,'Exact test only');
+ assert.equal(notifications.at(-1)[0],'Exact test only');
  managedTerminal=undefined;
  await get('test-workspace-refresh').click();
  assert.equal(isolated.hidden,true);

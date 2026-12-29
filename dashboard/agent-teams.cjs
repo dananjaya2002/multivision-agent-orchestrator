@@ -30,7 +30,7 @@ function evaluate(agent,cfg,evidence){
   return {capability,permission:permission?'existing-profile':'not-established',executionPath,direct,managed,
    eligible:permission&&managed.lastPass&&managed.latest!=='failed'};
  });
- return {...agent,checks,exactAssignment,eligible:checks.every(row=>row.eligible)};
+ return {...agent,checks,exactAssignment,canCoordinate:exactAssignment&&JSON.stringify([...agent.requiredCapabilities].sort())===JSON.stringify([...require('../src/config/permission-profiles.cjs').capabilitiesFor(linked)].sort())&&require('../src/config/task-coordinator.cjs').eligible(linked),eligible:checks.every(row=>row.eligible)};
 }
 const starterTemplates=Object.freeze([
  {id:'quick-build',name:'Development Team',description:'A coordinator and one editor.',writers:1,checker:false},
@@ -127,14 +127,17 @@ function save(state,owner,input,cfg,{evidence}={}){
   if(id===DEFAULT_TEAM_ID||entry?.name.toLocaleLowerCase()==='default team')throw failure('Default Team is reserved for the existing roster.',409);
   if(!entry||!entry.agents.every(id=>available.some(row=>row.id===id)))throw failure('Choose members and a valid team mode.');
   if(new Set(entry.agents.map(id=>available.find(a=>a.id===id)).filter(a=>a.legacyRole!==null).map(a=>a.legacyRole)).size!==entry.agents.map(id=>available.find(a=>a.id===id)).filter(a=>a.legacyRole!==null).length)throw failure('A team can use each existing agent only once.');
-  if(entry.mode==='delegating'&&!available.find(row=>row.id===entry.coordinator)?.requiredCapabilities.includes('delegate'))
-   throw failure('Choose one member with the Delegate and collect capability.');
+  if(entry.mode==='delegating'){
+   const selected=available.find(row=>row.id===entry.coordinator),native=cfg.agents.find(a=>a.role===selected?.legacyRole);
+   if(!selected||!selected.requiredCapabilities.includes('delegate')&&!require('../src/config/task-coordinator.cjs').eligible(native))throw failure('Choose a member with Delegate and collect or a supported Codex team member as coordinator.');
+  }
   if(existingId&&!current.teams.some(row=>row.id===id))throw failure('Team plan not found.',404);
   if(!existingId&&current.teams.length>=24)throw failure('Keep at most 24 team plans.');
   if(!nameUnique(current.teams,entry.name,id))throw failure('That planned team name is already used.');
   current.teams=existingId?current.teams.map(row=>row.id===id?entry:row):[...current.teams,entry];
  }else if(input.action==='delete-agent'||input.action==='delete-team'){
   if(!exact(input,['action','revision','id'])||!existingId)throw failure('Choose the saved plan to remove.');
+  if(input.action==='delete-team'&&input.id===DEFAULT_TEAM_ID)throw failure('Default Team cannot be removed. Disable it instead.',403);
   const list=input.action==='delete-agent'?'agents':'teams';
   if(list==='teams'&&Object.values(state.sessions||{}).some(session=>session.tasks?.some(task=>
     (task.directoryTeamId===input.id||task.approvedTeam?.id===input.id||task.approvedTeam?.teamId===input.id)&&

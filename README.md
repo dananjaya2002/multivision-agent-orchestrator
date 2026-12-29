@@ -17,6 +17,7 @@
 MultiVision is a Windows-first owner dashboard and CLI for local coding-agent work. A Codex coordinator delegates to specialists, tracks their progress and collects reports through [Herdr](https://github.com/herdrdev/herdr), the independently developed agent runtime.
 
 - **Coordinate a team.** Use Codex as the general coordinator and add eligible Codex or OpenCode specialists.
+- **Choose your coordinator.** In a saved directory team, select a supported Codex member by its stable ID to coordinate using its model and guidance for that team only. The member receives delegate-only authority for that task; other members keep their own capabilities. The scoped OpenCode coordinator remains limited to its separately reviewed read-only lane.
 - **Follow the work.** Review tasks, reports, agents and workspace state from the local dashboard.
 - **Keep control.** Review project access and lifecycle actions. Native sandbox and approval rules remain in force.
 - **Check compatibility.** Run reviewed synthetic Read, Edit, fixed QA and Delegate tests in a disposable team. An OpenCode Delegate pass covers that strict test only and does not establish general coordinator support.
@@ -26,12 +27,12 @@ MultiVision is a Windows-first owner dashboard and CLI for local coding-agent wo
 Use Node.js 20 or later (24 recommended), npm and a separately installed Codex CLI. Finish active work before replacing an installation. Run setup in an owner terminal outside Herdr.
 
 ~~~powershell
-npm install -g multivision-agent-orchestrator@1.0.9
+npm install -g multivision-agent-orchestrator
 multivision --version
 multivision init
 ~~~
 
-For the published 1.0.9 package, the version command prints <code>MultiVision 1.0.9</code>. This source branch also contains an unreleased 1.0.10 candidate. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
+The version command prints the installed package version. See the [releases](https://github.com/dananjaya2002/multivision-agent-orchestrator/releases) for the latest published version. The setup wizard can offer to install Herdr if it is missing. Review the optional Codex MCP and session hook changes, then review the hooks in Codex. Installing the npm package alone does not configure Codex. A registered project is not required for setup.
 
 If PowerShell blocks npm's script shims under your existing execution policy, use <code>npm.cmd</code> and <code>multivision.cmd</code> for these commands.
 
@@ -51,6 +52,10 @@ In **Settings → Connections**, check the tools you intend to use. Open a fresh
 
 Review the requested directory before approving it. Follow the assignment in **Tasks** and compare its report with the file. For a named project, use <code>multivision project init demo "C:\Work\Demo"</code> with your own key and path.
 
+## Reset local app settings
+
+In the 1.0.11 development build, **Settings → Diagnostics & maintenance → Reset MultiVision** lets you select which reviewed local MultiVision data to back up. Linked application settings and task data stay together; connection cache, the compatibility test workspace, and diagnostic/cleanup history can be selected separately. Unchecked categories are preserved. Finish or cancel active tasks and close other MultiVision sessions and MCP processes. The confirmation can include the verified idle default Herdr session, including a retained session from an earlier launch, with explicit consent; saved layout and data stay intact, but live idle shells end and unsaved terminal history may be lost. Stop other or unverified Herdr sessions separately before applying. The dashboard closes after a successful reset; run `multivision` to reopen it (and register projects again only if application settings were reset). Projects, worktrees, installed tools, native credentials and independent integrations are retained. To disconnect the MultiVision-owned Codex connection, review that separate action in Connections before resetting.
+
 ## Finish or remove
 
 Review idle targets in **Workspaces &amp; sessions** before closing them. On Ctrl+C, the launcher defaults to keeping Herdr running. Choosing <code>N</code> requests a stop only for the server that launch started, subject to idle and empty-workspace checks.
@@ -61,7 +66,7 @@ Finish active work and close dashboards, parent sessions and agents before remov
 multivision remove
 ~~~
 
-In the unreleased 1.0.10 candidate, the wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects and history remain in place. Direct npm uninstall bypasses integration cleanup.
+The removal wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects and history remain in place. Direct npm uninstall bypasses integration cleanup.
 
 Ordinary npm updates skip MultiVision's active-work check. For a verified local archive, use <code>multivision update &lt;local-package.tgz&gt; --sha256 &lt;release-checksum&gt;</code>. The npm package omits legacy Windows wrappers and scheduled cleanup.
 

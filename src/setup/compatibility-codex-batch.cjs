@@ -94,14 +94,15 @@ function actualFixture(data,ownerId,fixture){
  return s.approved===true&&s.mode==='fixture'&&['ready','edited'].includes(s.state)&&
   s.revision===fixture.revision&&ids.samePath(s.workspacePath,fixture.path);
 }
-function scores(proofValues,task,fixtureOk){
+const READ_DELEGATE_BUDGET_MS=300000,BATCH_BUDGET_MS=650000;
+function scores(proofValues,task,fixtureOk,timedOut=false){
  const block=task?.ceoStatus==='blocked'||task?.delegations?.notetaker==='blocked';
- const absent=()=>stage(block?'blocked':'failed',block?'native_owner_action':'native_proof_missing');
+ const absent=()=>stage(block||timedOut?'blocked':'failed',block?'native_owner_action':timedOut?'generation_blocked':'native_proof_missing');
  if(!fixtureOk)return only('fixture_unverified','verified').stages;
  const match=op=>HASH.test(proofValues?.[op]||'')?proof(op,proofValues[op]):absent();
  return {read:match('read'),delegate:match('delegate'),edit:unavailable(),test:unavailable()};
 }
-async function childMain(input,cancelled){
+async function childMain(input,cancelled,notify=()=>{}){
  const {token,selection,data,fixture,ownerId}=input;
  if(!TOKEN.test(token||'')||!supports(selection)||!actualFixture(data,ownerId,fixture))return only('fixture_unverified','verified');
  const env=scrubEnv(),root=rawRoot(token),project=p.join(root,'mv-managed-codex-'+token),state=p.join(root,'state');
@@ -151,6 +152,7 @@ async function childMain(input,cancelled){
    await sleep(300);
   }
   if(!ready||failed||cancelled())throw Error('Isolated endpoint not ready');
+  notify({kind:'live',value:{binary:herdr,socket:endpoint,pid:server.pid,session:label}});
   for(const k of Object.keys(process.env))if(!Object.hasOwn(env,k))delete process.env[k];
   Object.assign(process.env,env,{HERDR_SOCKET_PATH:endpoint,HSO_COMPAT_BATCH_TICKET:scope,HSO_COMPAT_BATCH_SECRET:secret});
   common=require('../common.cjs');history=require('../tasks/task-history.cjs');
@@ -162,9 +164,10 @@ async function childMain(input,cancelled){
   const payload={project_key:key,allow_file_edits:false,task_scope:{implementation:false,testing:false,required_roles:['notetaker']},
    goal:'Run one synthetic managed read and collect its result. Use only the scoped broker: list_workers, request_worker notetaker, delegate_worker notetaker a single task. Tell it to call exactly mvread read_fixture with no arguments. If Code Mode needs a wrapper, pass along this exact optional form: text(await tools.mcp__mvread__read_fixture({})); If tool discovery is necessary, use only const t = ALL_TOOLS.find(x => x.name === "mcp__mvread__read_fixture"); text(t ? t.name : "not found"); Skip discovery if available. Ask it to report the exact marker received once (prefer a standalone MARKER: line) plus its required assignment footer. Wait for that exact report and read it. Only if the exact report says the read completed with the real marker, release the worker and confirm its exit, then include that MARKER: line in your final answer. If missing, unsuccessful or blocked, report the blocker and do NOT request release or retry. Do not guess. No edits, shell, retries, other agents, or other tools.'};
   if(cancelled())throw Error('Cancelled before dispatch');
+  notify({kind:'phase',value:'read_delegate'});
   const request=await require('../manager.cjs').requestTask(auth.authorize(b,'multivision',payload),b);
   taskId=request.task_id;
-  const cutoff=Date.now()+145000;
+  const cutoff=Date.now()+READ_DELEGATE_BUDGET_MS;
   while(Date.now()<cutoff&&!cancelled()){
    teamState=common.readState().sessions[sessionId];last=teamState?.tasks.find(t=>t.id===taskId);
    if(!last)break;
@@ -182,7 +185,8 @@ async function childMain(input,cancelled){
   }
   const fixtureCurrent=()=>actualFixture(data,ownerId,fixture)&&fs.readdirSync(project).join(',')==='probe.txt'&&
    fs.readFileSync(p.join(project,'probe.txt'),'utf8')===bytes;
-  result=scores(cancelled()?null:evidence?.partial,last,fixtureCurrent());
+  const pending=last&&['queued','starting','running','awaiting_report'].includes(last.state);
+  result=scores(cancelled()?null:evidence?.partial,last,fixtureCurrent(),!!pending&&Date.now()>=cutoff);
   // The original coordinator workspace remains the group. Previous reader
   // exit, idle owned coordinator and no competing agent are independently
   // checked before later native stages in separate sibling folders.
@@ -224,14 +228,15 @@ async function childMain(input,cancelled){
       current.restart_needed!==true&&ids.samePath(current.socket,endpoint);
     }
    });
-   result.edit=await work.run('edit');
-   if(!cancelled()&&fixtureCurrent())result.test=await work.run('test');
+   notify({kind:'phase',value:'edit'});result.edit=await work.run('edit');
+   if(!cancelled()&&fixtureCurrent()){notify({kind:'phase',value:'test'});result.test=await work.run('test');}
   }
  }catch{
   // Retain positive receipts already obtained for independent stages.
   if(last&&!result.read?.proofSha256)result.read=stage('blocked','native_proof_missing');
  }
  finally{
+  notify({kind:'live',value:null});notify({kind:'phase',value:'cleanup'});
   if(!started)verified=true;
   else try{
    const own=require('./managed-opencode-rehearsal.cjs'),owned=x=>own.ownerSocket(x,label)?.replace(/^socket:\s*/i,'')===endpoint;
@@ -259,16 +264,20 @@ async function childMain(input,cancelled){
  }
  return {stages:result,cleanup:verified?'verified':'retained',rootIdentity,...(verified?{}:{cleanupReason})};
 }
-function run({data,selection,fixture,batchId,ownerId,timeoutMs=445000,spawnProcess=spawn}={}){
+function run({data,selection,fixture,batchId,ownerId,timeoutMs=BATCH_BUDGET_MS,spawnProcess=spawn,publishLive=()=>{},reportPhase=()=>{}}={}){
  if(!supports(selection)||!RUN.test(batchId||'')||!actualFixture(data,ownerId,fixture))return Promise.resolve(only('fixture_unverified','verified'));
  return new Promise(resolve=>{
   const token=crypto.randomBytes(12).toString('hex');
   let child,reply,invalid=false,expired=false,finished=false,timer,backup;
-  const finish=result=>{if(finished)return;finished=true;clearTimeout(timer);clearTimeout(backup);resolve(result);};
+  const finish=result=>{if(finished)return;finished=true;publishLive(null);clearTimeout(timer);clearTimeout(backup);resolve(result);};
   try{child=spawnProcess(process.execPath,[__filename,'--batch-child'],{env:{...process.env},windowsHide:true,stdio:['ignore','ignore','ignore','ipc']});}
   catch{return finish(only('runtime_unverified','verified'));}
   child.on('error',()=>finish(only('cleanup_unverified')));
   child.on('message',message=>{
+   if(message?.token===token&&message.kind==='live'){
+    if(!reply&&!finished&&!expired&&(message.value===null||message.value?.session==='mv-codex-batch-'+token))publishLive(message.value);return;
+   }
+   if(message?.token===token&&message.kind==='phase'){if(!reply&&!finished&&!expired)reportPhase(message.value);return;}
    if(reply||message?.token!==token||!(message.cleanup==='verified'||message.cleanup==='retained')||!message.stages){invalid=true;return;}
    reply=message;
   });
@@ -277,7 +286,7 @@ function run({data,selection,fixture,batchId,ownerId,timeoutMs=445000,spawnProce
    const {cleanup,cleanupReason,rootIdentity}=reply,stages=expired?only('generation_blocked').stages:reply.stages;
    return finish({stages,cleanup,cleanupReason,...(cleanup==='verified'&&rootIdentity?{removeOwnedScratch:()=>retryOwnedScratch(token,rootIdentity)}:{})});
   });
-  timer=setTimeout(()=>{expired=true;if(child.connected)try{child.send({cancel:true});}catch{}backup=setTimeout(()=>finish(only('cleanup_unverified')),25000);},timeoutMs);
+  timer=setTimeout(()=>{expired=true;publishLive(null);if(child.connected)try{child.send({cancel:true});}catch{}backup=setTimeout(()=>finish(only('cleanup_unverified')),25000);},timeoutMs);
   try{child.send({input:{data,selection,fixture,batchId,ownerId,token}});}catch{finish(only('cleanup_unverified'));}
  });
 }
@@ -289,10 +298,10 @@ if(require.main===module){
   process.on('message',x=>{
    if(x?.cancel||started){cancelled=true;return;}
    started=true;
-   childMain(x.input,()=>cancelled).catch(()=>only('cleanup_unverified')).then(out=>{
+   childMain(x.input,()=>cancelled,message=>{if(process.connected)process.send({...message,token:x.input?.token});}).catch(()=>only('cleanup_unverified')).then(out=>{
     if(process.connected)process.send({...out,token:x.input?.token},()=>{if(process.connected)process.disconnect();});
    });
   });
  }
 }
-module.exports={supports,team,run,scores,removeOwnedScratch,retryOwnedScratch,verifyBatchShutdown,confirmsChatGpt};
+module.exports={supports,team,run,scores,READ_DELEGATE_BUDGET_MS,BATCH_BUDGET_MS,removeOwnedScratch,retryOwnedScratch,verifyBatchShutdown,confirmsChatGpt};

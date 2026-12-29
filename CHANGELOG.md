@@ -1,6 +1,24 @@
 # Changelog
 
-## 1.0.10 (unreleased)
+## 1.0.11 (unreleased)
+
+- Protect Default Team members from individual removal in both the dashboard and roster API; retain enable/disable and editable agent settings, and leave custom directory-only agents removable.
+- Use a neutral unassigned model label and move reviewed reset controls to Diagnostics & maintenance.
+
+- Recognize a verified coordinator recovery in the same scoped diagnostic after ambiguous native delivery. Keep the original assignment, native receipt, collected report and verified exit mandatory.
+- Open the exact live compatibility test in Herdr without launching another agent or starting a server; retain compact test progress and results after cleanup. Protect the fixture from reset and separate native review while its test is running.
+
+- Fresh configurations include a documentation writer with Read + Edit for explicitly approved directory tasks so all three starter templates can be added. Existing agent permissions are not changed automatically.
+- Select a supported Codex team member as coordinator by stable agent ID. The selected member uses the existing read-only coordinator transport and its own model and guidance only for that task; global profiles and other teams stay intact.
+- Shorten coordinator guidance and explicitly disallow tool calls during initialization. Extend bounded compatibility startup observation, distinguish pending deadline from missing proof, and preserve exact native evidence requirements.
+
+- Offer owner-reviewed Herdr integrations during first setup when no server is running and all local sessions are verified stopped. Verify native Codex and the supported OpenCode 2.5.0 integration without expanding general managed runtime eligibility.
+- Stage compatibility test workspaces privately and publish only verified complete fixtures; failed creations are retryable and existing unverified contents remain protected.
+- Simplify Connections and Model compatibility, move verbose diagnostic history into Diagnostics, and use consistent operation notifications with fresh workspace checks.
+- Add selectable, owner-reviewed reset categories with recoverable backups; keep dependent application records together and retain unchecked categories. Wait for a delayed native Herdr shutdown confirmation without sending a second stop command.
+- Add an owner-reviewed application reset that backs up reviewed MultiVision settings, history, cache, client registrations and the test workspace, reviews and gracefully stops only the verified idle default Herdr session, including an existing retained session, with explicit confirmation, requires other sessions and active work to be resolved, and closes the dashboard for a fresh launch. User projects, installed tools and independent native integrations are retained.
+
+## 1.0.10
 
 - Run the existing guided setup automatically on a fresh interactive first launch; start the dashboard only once setup succeeds. Existing initialized installations open directly.
 

@@ -39,7 +39,7 @@ jobs:
         run: node --test tests/setup-version.test.cjs tests/setup-lifecycle.test.cjs tests/preflight.test.cjs tests/preflight-output.test.cjs tests/hook-first-run.test.cjs tests/first-run-cli.test.cjs tests/release-package.test.cjs tests/saved-role-session.test.cjs tests/team-layout.test.cjs tests/specialist-layout.test.cjs tests/workspace-lifecycle.test.cjs
       - name: Setup wizard and current-folder MCP approvals
         if: steps.scope.outputs.scope != 'docs'
-        run: node --test tests/setup-wizard.test.cjs tests/mcp.test.cjs
+        run: node --test tests/setup-wizard.test.cjs tests/mcp.test.cjs tests/application-reset.test.cjs
       - name: Offline npm package and CLI acceptance
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/packed-cli-smoke.test.cjs
@@ -58,7 +58,7 @@ jobs:
           tests/capability-test-terminal.test.cjs tests/capability-test-workspace-actions.test.cjs
           tests/capability-test-workspace.test.cjs tests/ceo-broker-routine-approvals.test.cjs tests/ceo-rehearsal.test.cjs
           tests/codex-direct-text.test.cjs tests/codex-direct-work.test.cjs
-          tests/compatibility-batch.test.cjs tests/compatibility-codex-batch.test.cjs
+          tests/compatibility-batch.test.cjs tests/compatibility-live-view.test.cjs tests/compatibility-codex-batch.test.cjs
           tests/compatibility-codex-native-work.test.cjs tests/compatibility-opencode-batch.test.cjs
           tests/dashboard-agent-team-plans.test.cjs tests/dashboard-approval-copy.test.cjs
           tests/dashboard-capability-compatibility.test.cjs tests/dashboard-owner.test.cjs
@@ -76,7 +76,7 @@ jobs:
         if: steps.scope.outputs.scope != 'docs'
         run: >-
           node --test --test-concurrency=2
-          tests/directory-checkpoint.test.cjs tests/execution-verification.test.cjs tests/coordinator-reports.test.cjs
+          tests/task-coordinator.test.cjs tests/directory-checkpoint.test.cjs tests/execution-verification.test.cjs tests/coordinator-reports.test.cjs
           tests/capability-approvals.test.cjs tests/client-adapters.test.cjs
           tests/background-history.test.cjs tests/owner-closed-team-history.test.cjs tests/default-connectors.test.cjs tests/private-data-dir.test.cjs
           tests/opencode-v2-project-checks.test.cjs
@@ -120,4 +120,4 @@ jobs:
         env:
           MV_REQUIRE_PLAYWRIGHT: "1"
           MV_BUNDLED_CHROMIUM: "1"
-        run: node --test --test-concurrency=1 tests/dashboard-connections-ui.test.cjs tests/dashboard-owner-management-ui.test.cjs tests/dashboard-task-density-ui.test.cjs tests/dashboard-agents-ui.test.cjs tests/dashboard-approval-ui.test.cjs tests/dashboard-specialist-capacity-ui.test.cjs tests/dashboard-team-templates-ui.test.cjs
+        run: node --test --test-concurrency=1 tests/dashboard-connections-ui.test.cjs tests/dashboard-owner-management-ui.test.cjs tests/dashboard-task-density-ui.test.cjs tests/dashboard-agents-ui.test.cjs tests/dashboard-approval-ui.test.cjs tests/dashboard-specialist-capacity-ui.test.cjs tests/dashboard-team-templates-ui.test.cjs tests/dashboard-reset-ui.test.cjs tests/dashboard-reset-live-browser.test.cjs

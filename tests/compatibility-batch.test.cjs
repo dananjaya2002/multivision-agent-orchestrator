@@ -97,3 +97,29 @@ test('compact cleanup records only whitelisted provider reasons after preserving
   assert.doesNotMatch(JSON.stringify(c.s),/untrusted text/);
  }
 });
+
+test('owner may open only the current published batch and never expose endpoint data',async()=>{
+ const s={};let job,release,started,opens=0;
+ const wait=new Promise(r=>release=r),ready=new Promise(r=>started=r);
+ const descriptor={socket:'private-socket',binary:'private-executable',pid:123};
+ const api=create({data:dir,readState:()=>s,withState:async cb=>cb(s),binding:()=>a,afterBinding:async()=>a,
+  workspace:newFixture,now:()=>123,observe:x=>job=x,random:n=>Buffer.alloc(n,1),
+  liveViewer:{bind:input=>input===descriptor?descriptor:null,open:async(b,still)=>{assert.equal(b,descriptor);assert.equal(still(),true);opens++;return {opened:true,reason:'Opened'};}},
+  providers:{codex:{team:()=>[],supports:()=>true,run:async({publishLive,reportPhase})=>{
+   publishLive(descriptor);reportPhase('read_delegate');reportPhase('read_delegate');reportPhase('private-socket');started();await wait;
+   publishLive(null);return {stages,cleanup:'verified'};
+  }}}});
+ const r=(await api.action(owner,review)).review;
+ const {batchId}=await api.action(owner,{action:'run',reviewId:r.id});await ready;
+ assert.equal(api.listing(owner)[0].liveAvailable,true);
+ assert.deepEqual(api.listing(owner)[0].activity.map(x=>x.phase),['starting','session_ready','read_delegate']);
+ assert.doesNotMatch(JSON.stringify(api.listing(owner)),/private-socket|private-executable/);
+ assert.equal((await api.action('other',{action:'open-live',batchId})).opened,false);
+ assert.equal((await api.action(owner,{action:'open-live',batchId:'abcdef0123'})).opened,false);
+ await assert.rejects(()=>api.action(owner,{action:'open-live',batchId,socket:'foreign'}),/exact running/);
+ assert.equal((await api.action(owner,{action:'open-live',batchId})).opened,true);
+ release();await job;
+ assert.equal((await api.action(owner,{action:'open-live',batchId})).opened,false);
+ assert.equal(api.listing(owner)[0].liveAvailable,false);assert.equal(opens,1);
+ assert.deepEqual(api.listing(owner)[0].activity.map(x=>x.phase),['starting','session_ready','read_delegate','cleanup','finished']);
+});

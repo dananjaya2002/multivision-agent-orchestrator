@@ -61,7 +61,7 @@ const { listCodexModels } = require('./connections/model-catalog.cjs');
 const { checkConnections, runtimeIds } = require('./connections/ai-connections.cjs');
 const { listMcpServers } = require('../src/runtimes/codex-cli.cjs');
 let codexCatalog, preparedEdit, reviewedEdit, reviewedWorkspace, reviewedTeam, reviewedConnection, reviewedTeamRun, reviewedOwnerManagement;
-let capabilityWorkspaceController,capabilityBatchController,idleCleanup;
+let capabilityWorkspaceController,capabilityBatchController,idleCleanup,applicationResetController,resetShuttingDown=false;
 const resourceInventoryReader=require('./resource-inventory.cjs').createResourceInventoryReader();
 
 function pilotReadRoles(cfg, canSubmit) {
@@ -247,6 +247,7 @@ const server = http.createServer(async (request, response) => {
     response.writeHead(403).end();
     return;
   }
+  if(resetShuttingDown){response.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Application reset completed. Run multivision to start again.'}));return;}
   // A resource refresh reads only. It is intentionally outside the mutation
   // serialization gate so overlapping authorized reads can share one scan
   // without delaying unrelated task polling. Recheck the owner before reply.
@@ -263,6 +264,7 @@ const server = http.createServer(async (request, response) => {
       return reply(data);
     }catch{return reply({error:'Resource inventory could not be verified. Refresh and try again.'},409);}
   }
+  const applicationReset=request.method==='POST'&&url.pathname==='/api/application-reset';
   const idleCleanupSettings=['GET','POST'].includes(request.method)&&url.pathname==='/api/idle-cleanup';
   const match = /^\/api\/tasks\/([0-9a-f]{10})(\/report)?$/.exec(url.pathname);
   const submit = request.method === 'POST' && url.pathname === '/api/tasks';
@@ -296,7 +298,7 @@ const server = http.createServer(async (request, response) => {
   const ceoBrokerApprovalChange = request.method === 'POST' && url.pathname === '/api/ceo-broker-approvals';
   const capabilityApprovals=['GET','POST'].includes(request.method)&&url.pathname==='/api/capability-approvals';
   const specialistCapacity=['GET','POST'].includes(request.method)&&url.pathname==='/api/specialist-capacity';
-  if (!ownerManagement && !teamRecovery && !extras && !roleTests && !capabilityTests && !capabilityBatches && !capabilityWorkspace && !agentTeams && !teamReviewRoute && !prepareEdit && !reviewEdit && !submit && !settings && !health && !roles && !models && !aiConnections && !mcp && !applyRole && !rosterChange && !ceoBrokerApprovalChange && !capabilityApprovals && !specialistCapacity && !idleCleanupSettings && !archiveTask && !openHerdr && !startHerdr && !cliHooks && !connectionSetup && (request.method !== 'GET' || (url.pathname !== '/api/tasks' && !match))) {
+  if (!applicationReset && !ownerManagement && !teamRecovery && !extras && !roleTests && !capabilityTests && !capabilityBatches && !capabilityWorkspace && !agentTeams && !teamReviewRoute && !prepareEdit && !reviewEdit && !submit && !settings && !health && !roles && !models && !aiConnections && !mcp && !applyRole && !rosterChange && !ceoBrokerApprovalChange && !capabilityApprovals && !specialistCapacity && !idleCleanupSettings && !archiveTask && !openHerdr && !startHerdr && !cliHooks && !connectionSetup && (request.method !== 'GET' || (url.pathname !== '/api/tasks' && !match))) {
     response.writeHead(404).end();
     return;
   }
@@ -307,6 +309,34 @@ const server = http.createServer(async (request, response) => {
   busy = true;
   response.setHeader('Content-Type', 'application/json; charset=utf-8');
   try {
+    if(applicationReset){
+      const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
+      if(!canReviewSetup()||!allowRoleSettings||common.CONFIG_PATH!==organization||process.env.HSO_CONFIG||process.env.HSO_DATA_DIR||process.env.HSO_TEST_MODE)
+        return reply({error:'Reset requires the normal private local Windows owner dashboard.'},403);
+      const backend=require('../src/setup/application-reset.cjs'),owner=common.localOwnerId(),enrollment=ownerMode==='unbound'?null:profile();
+      const verify=()=>{if(owner!==common.localOwnerId()||enrollment&&(profile().id!==enrollment.id||profile().ownerId!==owner))throw Error('Dashboard owner changed.');};
+      const checkCleanup=()=>{if(idleCleanup?.status().running)throw Object.assign(Error('Wait for idle cleanup to finish before resetting.'),{status:409});};
+      const idle=async()=>{checkCleanup();await backend.ensureNativeIdle();};
+      const before=async()=>{checkCleanup();await backend.ensureNativeWorkIdle();};
+      const reset=require('./application-reset.cjs');
+      applicationResetController ||= reset.create({
+        backend,context:()=>backend.nativeContext(),ensureIdle:idle,ensureBefore:before,
+        dependencies:reset.createDependencies({lifecycle:herdrLifecycle,readState:()=>common.readState()}),
+        lock:fn=>common.withStateLock(fn)
+      });
+      try{
+        const body=await readJson(request);
+        const result=await applicationResetController.action(owner,body,verify);
+        if(result.reset===true){
+          resetShuttingDown=true;idleCleanup?.stop();
+          response.once('finish',()=>{
+            console.log('MultiVision reset complete. A backup is retained. Run multivision to reopen the dashboard.');
+            server.close();server.closeIdleConnections?.();
+          });
+        }
+        return reply(result);
+      }catch(error){return reply({error:error.status?String(error.message).slice(0,400):'Reset could not be verified. No unapproved data was changed.'},error.status===400?400:409);}
+    }
     if(idleCleanupSettings){
       const reply=(data,code=200)=>response.writeHead(code).end(JSON.stringify(data));
       if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode)||common.CONFIG_PATH!==organization)return reply({error:'Open the normal private local owner dashboard.'},403);
@@ -394,6 +424,7 @@ const server = http.createServer(async (request, response) => {
         data:common.DATA_DIR,terminal:require('../src/setup/capability-test-terminal.cjs'),
         managedTerminal:require('../src/setup/capability-edit-terminal.cjs').create({data:common.DATA_DIR,readState:()=>common.readState(),
          readBinding:args=>require('../src/setup/capability-edit-terminal.cjs').read(args)||require('../src/setup/capability-qa-terminal.cjs').read(args)}),
+        batchActive:ownerId=>(common.readState().dashboardCompatibilityBatches||[]).some(r=>r.ownerId===ownerId&&(r.status==='running'||r.cleanup==='pending')),
         async verifyIdle(directory,ownerId){
           const same=require('../src/project-identity.cjs').samePath;
           const state=common.readState(),active=new Set(['queued','starting','running','awaiting_report','awaiting_owner_approval']);
@@ -424,7 +455,7 @@ const server = http.createServer(async (request, response) => {
           return reply({error:'Finish the compatibility batch before changing the test workspace.'},409);
         return reply(await controller.action(owner,body));
       }catch(error){
-        const safe=/^(Choose |Open the normal|Review the workspace|Confirm a current|Workspace reviews|The exact test workspace|The reviewed test workspace|The test workspace|The owned synthetic|The owned test workspace|The requested test workspace|The pending native approval|The isolated test terminal|No verified pending|Create and review|This action does not accept|Close any test workspace|The approved test workspace|Unowned test workspace|Unexpected entries|Test workspace owner|An approved local owner|The workspace belongs)/.test(error.message||'');
+        const safe=/^(Choose |Open the normal|Review the workspace|Confirm a current|Workspace reviews|The exact test workspace|The reviewed test workspace|The test workspace|The owned synthetic|The owned test workspace|The requested test workspace|The pending native approval|The isolated test terminal|No verified pending|Create and review|This action does not accept|Close any test workspace|The approved test workspace|Unowned test workspace|Unexpected entries|Test workspace creation|Test workspace owner|An approved local owner|The workspace belongs)/.test(error.message||'');
         return reply({error:safe?error.message:'The test workspace action could not be verified. No native approval was applied.'},error.status===400?400:error.status===403?403:409);
       }
     }

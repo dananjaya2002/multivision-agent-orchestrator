@@ -127,6 +127,7 @@ async function command(argv,env=process.env){
   if(['delegate','retry'].includes(action) && message.length!==1)throw new Error('delegate or retry requires exactly one quoted task argument');
   if(action==='release' && message.length!==1)throw new Error('release requires one bounded reason');
   const {session,task}=assertCeoCaller(c.readState(),env);
+  if(task.directoryCoordinatorRole&&!c.isTaskCoordinatorBound(task))return c.withTaskCoordinator(task,()=>command(argv,env));
   assertTeamAction(task,session,action,role,message);
   if(scope.fixedQa(task)&&(!['catalog','list','request','delegate','status','read','release'].includes(action)||action==='request'&&(message.length!==1||task.retiredRoles?.includes('qa'))))
    throw new Error('The fixed QA check permits one assignment to the scoped QA worker and no retries or replacements.');

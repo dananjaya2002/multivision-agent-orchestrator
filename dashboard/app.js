@@ -54,9 +54,35 @@ function confirmReview(message,details=[],review) {
   get('shared-confirmation-accept').textContent=review?.destructive||review?.accept|| (review?'Apply changes':'Confirm');
   const scope=get('workspace-scope'),alternative=get('review-eligible');
   scope.hidden=!review?.scope;
+  const resetScope=get('reset-scope');
+  resetScope.hidden=!review?.resetGroups;
+  resetScope.replaceChildren();
+  if(review?.resetGroups){
+    const legend=document.createElement('legend');legend.textContent='Choose what to reset';resetScope.append(legend);
+    for(const group of review.resetGroups){
+      const label=document.createElement('label'),checkbox=document.createElement('input'),text=document.createElement('span'),description=document.createElement('small');
+      checkbox.type='checkbox';checkbox.value=group.id;checkbox.checked=true;
+      text.textContent=group.label;description.textContent=group.items.join(' · ');text.append(description);
+      label.append(checkbox,text);resetScope.append(label);
+    }
+  }
   alternative.hidden=!review?.allowEligible;
   const body=get('shared-confirmation-message');
   body.textContent=message;
+  if(review?.warning){
+    const warning=document.createElement('p');
+    warning.textContent=review.warning;
+    body.prepend(warning);
+  }
+  if(review?.categories){
+    const list=document.createElement('ul');
+    for(const category of review.categories){
+      const item=document.createElement('li');
+      item.textContent=category;
+      list.append(item);
+    }
+    body.append(list);
+  }
   if(review?.rows){
     const table=document.createElement('table');
     table.className='agent-changes';
@@ -86,8 +112,10 @@ function confirmReview(message,details=[],review) {
     confirm.disabled=false;
     scope.onchange=()=>{confirm.disabled=!scope.querySelector('input:checked:enabled');};
     if(!scope.hidden)scope.onchange();
+    resetScope.onchange=()=>{confirm.disabled=!resetScope.querySelector('input:checked:enabled');};
+    if(!resetScope.hidden)resetScope.onchange();
     alternative.onclick=()=>{accepted='eligible';dialog.close();};
-    confirm.onclick=()=>{accepted=true;dialog.close();};
+    confirm.onclick=()=>{accepted=review?.resetGroups?[...resetScope.querySelectorAll('input:checked:enabled')].map(input=>input.value):true;dialog.close();};
     cancel.onclick=()=>dialog.close();
     dialog.addEventListener('close',finish);
     try { dialog.showModal(); (cancel.hidden?confirm:cancel).focus(); }
@@ -118,7 +146,9 @@ try {
 } catch {}
 if (ownerLink) window.history.replaceState(null, '', location.pathname + location.search);
 
+let resetComplete=false;
 async function read(url, options) {
+  if(resetComplete)throw Error('The dashboard has closed.');
   const headers = { 'X-Herdr-Dashboard': '1', ...options?.headers };
   if (ownerKey) headers['X-MultiVision-Owner'] = ownerKey;
   const response = await fetch(url, { ...options, headers });
@@ -196,6 +226,7 @@ dismissToast.disabled=true;
 dismissToast.addEventListener('click',hideToast);
 
 function notify(title,tone='success',detail=''){
+  if(resetComplete)return;
   hideToast();
   const paths={success:'M8 12l3 3 5-6',info:'M12 16v-5m0-3v0',error:'M12 8v5m0 3v0'};
   toast.dataset.tone=tone;
@@ -1173,6 +1204,7 @@ async function configuration() {
   get('roles').replaceChildren();
   try {
     settings = await read('/api/config');
+    get('application-reset').hidden=!(ownerKey && settings.canReviewSetup===true);
     get('settings-start-herdr').disabled = settings.canStartHerdr !== true;
     get('check-cli-hooks').disabled = settings.canCheckCliHooks !== true;
     herdrConfigState = 'ready';
@@ -1261,7 +1293,7 @@ async function checkConnections(runtime){
   const startPage=location.hash;
   const name=runtime?runtimeLabels[runtime]:'connections';
   notify('Checking '+name+'\u2026', 'info');
-  const checked=await refreshAiConnections(runtime,true);
+  const checked=await refreshAiConnections(runtime);
   if(location.hash!==startPage)return;
   if(checked)notify((runtime?name:'Connections')+' checked');
   else notify('Could not refresh '+name,'error','See Connections for details.');
@@ -1675,6 +1707,61 @@ async function loadDashboardPreferences(){
 function settingsPost(url,data){
   return read(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 }
+function resetSessionWarning(dependencies){
+  if(Array.isArray(dependencies)&&dependencies.length===0)return '';
+  const session=dependencies?.[0];
+  if(!Array.isArray(dependencies)||dependencies.length!==1||session?.name!=='Default Herdr session'||typeof session.existing!=='boolean'||
+     ![session.workspaceCount,session.shellCount].every(value=>Number.isSafeInteger(value)&&value>=0))
+    throw Error('Could not verify which Herdr session would stop. Review the reset again.');
+  const {workspaceCount,shellCount}=session;
+  const target=session.existing?'existing Default Herdr session':session.name;
+  return 'If you confirm, MultiVision will stop the '+target+' and close '+workspaceCount+' workspace'+(workspaceCount===1?'':'s')+
+    ' and '+shellCount+' live idle shell'+(shellCount===1?'':'s')+
+    '. Saved layouts and data remain. Unsaved terminal history may be lost.';
+}
+
+const resetButton=get('reset-review');
+resetButton.addEventListener('click',()=>run(async()=>{
+  const endpoint='/api/application-reset';
+  resetButton.disabled=true;
+  hideToast();
+  try{
+    const {review,items,groups,count,dependencies}=await settingsPost(endpoint,{action:'review'});
+    if(typeof review!=='string'||!review.trim()||!Array.isArray(items)||!items.length||
+       items.some(item=>typeof item!=='string'||!item.trim())||!Number.isSafeInteger(count)||count<items.length)
+      throw Error('Review the reset again to verify the backup contents.');
+    if(!Array.isArray(groups)||!groups.length||new Set(groups.map(group=>group?.id)).size!==groups.length||
+       groups.some(group=>!group||typeof group.id!=='string'||typeof group.label!=='string'||!Array.isArray(group.items)||!group.items.length||group.items.some(item=>typeof item!=='string'||!items.includes(item))))
+      throw Error('Could not verify the reset categories. Review again.');
+    const accepted=await confirmReview(
+      'Only checked categories move into a private, recoverable backup. Unchecked categories stay in place. The dashboard closes afterwards. If application settings are reset, register projects again. This review expires in two minutes.\n\n'+
+      'Projects, worktrees, independent Herdr data, CLI credentials and integrations, and installed packages stay in place. To disconnect Codex, use Connections before resetting.\n\n'+
+      'Finish or cancel active tasks and close other MultiVision dashboards and MCP servers. In Workspaces & sessions, stop active or named Herdr sessions and close any extra sessions.',
+      [],{title:'Reset MultiVision?',resetGroups:groups,warning:resetSessionWarning(dependencies),destructive:'Reset selected data'});
+    if(!accepted)return;
+    const result=await settingsPost(endpoint,{action:'apply',review,groups:accepted});
+    if(result.reset!==true||result.restartRequired!==true||!result.backup)
+      throw Error('Could not verify reset completion.');
+    resetComplete=true;
+    clearInterval(dashboardPolling);
+    clearTimeout(batchPolling);
+    clearTimeout(compatibilityPoll);
+    hideToast();
+    get('reset-backup').textContent=result.backup;
+    get('reset-next-step').textContent=accepted.includes('application')?'Run multivision to start fresh.':'Run multivision to reopen the dashboard. Unchecked categories were kept.';
+    const complete=get('reset-complete');
+    complete.addEventListener('cancel',event=>event.preventDefault());
+    complete.showModal();
+  }catch(error){
+    notify('Reset unavailable','error',error.message);
+  }finally{
+    if(!resetComplete){
+      resetButton.disabled=false;
+      resetButton.focus();
+    }
+  }
+}));
+
 get('dashboard-preferences').addEventListener('submit',event=>{
   event.preventDefault();
   if(!dashboardPrefs)return;
@@ -1774,6 +1861,7 @@ for(const view of settingsViews)view.addEventListener('click',()=>{
   for(const panel of document.querySelectorAll('[data-settings-panel]'))
     panel.hidden=panel.dataset.settingsPanel!==view.dataset.settingsView;
   resourceInventory?.syncVisibility();
+  if(view.dataset.settingsView==='diagnostics'){updateCompatibility();void refreshRoleTests();}
   if(view.dataset.settingsView==='preferences'){void loadAgentTeamPlans();void loadSpecialistCapacity();void loadIdleCleanup();}
 });
 
@@ -1941,11 +2029,8 @@ function makeConnectionRow(id,name) {
   data.append(connect);
   details.append(data);
 
-  const error=document.createElement('p');
-  error.className='runtime-refresh-error';
-  error.hidden=true;
-  card.append(header,details,error);
-  return {card,state,cli,integration,models,nativeBudget,nativeFailure,note,connect,connectSummary,refresh,error};
+  card.append(header,details);
+  return {card,state,cli,integration,models,nativeBudget,nativeFailure,note,connect,connectSummary,refresh};
 }
 
 function createConnectionCards() {
@@ -2094,7 +2179,7 @@ function renderCompatibilityRows(){
     if(focusedRow===action.dataset.check&&!action.disabled)restore=action;
     detail.className='muted';
     detail.textContent=stale?'Refresh the connection before testing.':attempt?.running?(waiting?workspaceState.workspace.reason:
-      testTerminalVisible?'Use Open test terminal to check for native prompts.':'Results refresh automatically.'):
+      testTerminalVisible?'Open the individual test terminal to check for native prompts.':'Results refresh automatically.'):
       !row.runnable?row.reason:fixtureMissing?(fixedQa?'Create the approved synthetic workspace, then check its status.':'Create or reset the approved test workspace, then check its status.'):!canRunDirectRoleTests()?'Open the normal owner dashboard to run this diagnostic.':
       attempt?.result&&attempt.reason?attempt.reason:'Use Run compatibility test to check the selected model.';
     if(attempt?.taskId)detail.textContent+=' Diagnostic ID: '+attempt.taskId+'.';
@@ -2134,17 +2219,77 @@ function batchSelection(){
   if(!['codex','opencode'].includes(runtime)||!model||!/^[a-f0-9]{64}$/.test(fingerprint||''))return null;
   return {runtime,model,fingerprint};
 }
+const activityLabels={
+  starting:'Starting test',session_ready:'Herdr session ready',read_delegate:'Read and delegate',
+  edit:'Edit the test file',test:'Run checks',cleanup:'Clean up test files',finished:'Test finished'
+};
+function activityRows(batch){
+  const rows=[];
+  if(!Array.isArray(batch.activity))return rows;
+  for(const event of batch.activity.slice(-7)){
+    if(!Object.hasOwn(activityLabels,event?.phase))continue;
+    const row=document.createElement('li'),date=new Date(event.at);
+    row.textContent=activityLabels[event.phase];
+    if(event.at&&Number.isFinite(date.getTime())){
+      const time=document.createElement('time');
+      time.dateTime=date.toISOString();time.title=date.toLocaleString();
+      time.textContent=date.toLocaleTimeString();row.append(time);
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+let openingLive=false,batchReadVersion=0;
+const runningBatch=()=>batchRecords.find(batch=>batch.status==='running');
+function liveReady(batch){
+  return canRunDirectRoleTests()&&batchLoad==='ready'&&batch?.status==='running'&&
+    !batch.stale&&batch.liveAvailable===true&&typeof batch.batchId==='string'&&/^[a-f0-9]{10}$/.test(batch.batchId);
+}
+function renderLiveTest(){
+  const batch=runningBatch(),panel=get('live-test'),button=get('view-live-test');
+  panel.hidden=!batch||!canRunDirectRoleTests();
+  button.disabled=openingLive||!liveReady(batch);
+  if(panel.hidden)return;
+  get('live-test-target').textContent='Running test: '+batch.selection.runtime+' / '+batch.selection.model;
+  const note=openingLive?'Opening Herdr...':batchLoad!=='ready'||batch.stale?
+    'Refresh results to verify the live session.':batch.liveAvailable===true&&!liveReady(batch)?
+    'Refresh results to verify the test ID.':batch.activity?.at(-1)?.phase==='cleanup'&&!batch.liveAvailable?
+    'Closing the test session. Results will update automatically.':batch.liveAvailable===true?
+    'Opens the existing Herdr test session. No new chat starts.':'Waiting for the Herdr session. This updates automatically.';
+  if(get('live-test-note').textContent!==note)get('live-test-note').textContent=note;
+  get('live-test-activity').replaceChildren(...activityRows(batch).slice(-3));
+}
+async function openLiveTest(){
+  const batch=runningBatch();
+  if(openingLive||!liveReady(batch))return;
+  openingLive=true;renderLiveTest();
+  try{
+    const result=await batchPost({action:'open-live',batchId:batch.batchId});
+    if(result?.opened===true)notify('Live test opening in Herdr','success',result.reason||'');
+    else notify('Live test unavailable','error',result?.reason||'Refresh results to check whether the test is still running.');
+  }catch(error){
+    notify('Could not open the live test','error',error.status===410?'The session ended. Check the test results.':'Refresh results and try again while the test is running.');
+  }finally{
+    await readCompatibilityBatch();
+    openingLive=false;renderLiveTest();
+  }
+}
 function renderCompatibilityBatch(){
   if(!get('capability-batch-review'))return;
+  renderLiveTest();
+  renderTestWorkspace();
   const selection=batchSelection(),fixture=workspaceState?.managedQaReview;
   const [runtime,model]=JSON.parse(get('role-compatibility-model').value||'[]');
   const batch=batchRecords.findLast(x=>runtime&&x.selection.runtime===runtime&&x.selection.model===model);
-  const outstanding=batchRecords.find(x=>x.status==='running'||['pending','retained'].includes(x.cleanup));
+  const outstanding=runningBatch()||batchRecords.find(x=>['pending','retained'].includes(x.cleanup));
   const stale=batch&&(batch.stale||failedReadinessChecks.has(runtime)||batch.selection.fingerprint!==selection?.fingerprint);
   const reason=!canRunDirectRoleTests()?'Open the owner dashboard to review a test.':
-    !model?'Use Refresh all to discover models.':failedReadinessChecks.has(runtime)?'Refresh the connection to verify availability.':
-    !selection?'Compatibility testing is unavailable for this model.':
-    !fixture?.revision?'Create or refresh the test workspace below.':'';
+    !model?(checkingConnections?'Checking connections...':'Use Refresh all to discover models.'):failedReadinessChecks.has(runtime)?'Refresh the connection to verify availability.':
+    !['codex','opencode'].includes(runtime)?'Compatibility tests require Codex or OpenCode.':
+    !selection?'No verified runtime fingerprint. Refresh the connection.':
+    !fixture?.revision&&workspaceState?.workspace?.status==='blocked'?'Review the native prompt in the test workspace below.':
+    !fixture?.revision?(workspaceState?.workspace?.status==='approved'?'Refresh workspace status to verify the test files.':
+      workspaceState?.workspace?.reason||'Create or refresh the test workspace below.'):'';
   get('capability-batch-review').disabled=batchBusy||!!outstanding||!!reason||batchLoad!=='ready';
   const option=get('role-compatibility-model').selectedOptions?.[0];
   const exact=option?.textContent.endsWith(' '+model)&&option.textContent.length<=32;
@@ -2164,6 +2309,7 @@ function renderCompatibilityBatch(){
   if(outstanding&&outstanding!==batch)messages.push(outstanding.selection.runtime+' / '+outstanding.selection.model+
     (outstanding.status==='running'?' is running.':outstanding.cleanup==='pending'?' has pending cleanup.':' needs cleanup review.'));
   if(reason)messages.push(reason);
+  else if(batchLoad==='idle')messages.push('Refresh results before reviewing a test.');
   state.textContent=messages.join(' ');
   list.replaceChildren();
   const notes=get('batch-notes');
@@ -2171,17 +2317,25 @@ function renderCompatibilityBatch(){
   if(details.dataset.batch!==batch?.batchId)details.open=false;
   details.dataset.batch=batch?.batchId||'';
   const note=text=>{const p=document.createElement('p');p.textContent=text;notes.append(p);};
+  if(batch&&batch.status!=='running'){
+    const rows=activityRows(batch);
+    if(rows.length){
+      const history=document.createElement('ol');
+      history.className='batch-activity';history.setAttribute('aria-label','Test activity');
+      history.append(...rows);notes.append(history);
+    }
+  }
   if(batch?.finishedAt)note('Finished '+new Date(batch.finishedAt).toLocaleString());
   if(batch?.cleanupDetail)note(batch.cleanupDetail);
   for(const [key,label] of Object.entries(batchLabels)){
     const stage=batch?.stages?.[key];
     const item=document.createElement('li'),name=document.createElement('strong'),scope=document.createElement('span'),status=document.createElement('b');
     name.textContent=label;
-    scope.textContent=batchScopes[key];
+    scope.textContent=stage?.reason&&['failed','blocked','unavailable'].includes(stage.status)?stage.reason:batchScopes[key];
     status.textContent=stage&&Object.hasOwn(batchStatuses,stage.status)?batchStatuses[stage.status]:
-      batch?.status==='running'?'Pending':batch?'Unavailable':batchLoad==='error'?'Unknown':batchLoad==='loading'?'Loading':!selection?'Unavailable':'Not run';
+      batch?.status==='running'?'Pending':batch?'Unavailable':batchLoad==='error'?'Unknown':batchLoad==='loading'||!model&&checkingConnections?'Loading':!model?'No model':!selection?'Unavailable':'Not run';
     status.dataset.status=stale||batchLoad!=='ready'?'older':stage?.status||'';
-    if(stage?.reason)note(label+' - '+stage.reason);
+    if(stage?.reason&&scope.textContent!==stage.reason)note(label+' - '+stage.reason);
     item.append(name,scope,status);
     list.append(item);
   }
@@ -2191,12 +2345,15 @@ let batchLoad='idle';
 const batchScopes={read:'Read a synthetic file and report the result.',edit:'Change only the approved test file.',
   test:'Run one fixed synthetic check. No arbitrary shell commands.',delegate:'Assign a task and collect the worker report.'};
 async function readCompatibilityBatch(){
+  if(resetComplete)return;
   clearTimeout(batchPolling);
+  const version=++batchReadVersion;
   if(!canRunDirectRoleTests()){renderCompatibilityBatch();return;}
   if(batchLoad==='idle'||batchLoad==='error')batchLoad='loading';
   renderCompatibilityBatch();
   try{
     const data=await read(batchEndpoint);
+    if(version!==batchReadVersion||resetComplete)return;
     if(!Array.isArray(data.batches))throw new Error();
     batchRecords=data.batches;
     batchLoad='ready';
@@ -2204,23 +2361,25 @@ async function readCompatibilityBatch(){
     if(batchRecords.some(x=>x.status==='running'||x.cleanup==='pending'))
       batchPolling=setTimeout(readCompatibilityBatch,3000);
   }catch{
+    if(version!==batchReadVersion||resetComplete)return;
     batchLoad='error';renderCompatibilityBatch();
     if(batchRecords.some(x=>x.status==='running'||x.cleanup==='pending'))batchPolling=setTimeout(readCompatibilityBatch,10000);
   }
 }
 const batchPost=body=>read(batchEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 function bindCompatibilityBatch(){
+  get('view-live-test').addEventListener('click',openLiveTest);
   const button=get('capability-batch-review'),dialog=get('capability-batch-dialog');
   button.addEventListener('click',async()=>{
     const selected=batchSelection(),fixture=workspaceState?.managedQaReview;
     if(button.disabled||batchBusy||!selected||!fixture?.revision)return;
-    get('batch-error').textContent='';batchBusy=true;renderCompatibilityBatch();
+    hideToast();batchBusy=true;renderCompatibilityBatch();
     try{
       const {review}=await batchPost({action:'review',...selected,workspaceRevision:fixture.revision});
       if(get('role-compatibility').hidden||get('ai-connections').hidden)return;
       const current=batchSelection();
       if(current?.runtime!==selected.runtime||current.model!==selected.model||current.fingerprint!==selected.fingerprint){
-        get('batch-error').textContent='Selection changed. Review the current model again.';return;
+        notify('Selection changed. Review the current model again.','info');return;
       }
       const validText=value=>typeof value==='string' && value.trim()!=='' && !/[\x00-\x1f\x7f]/.test(value);
       const folder=review?.fixture?.path;
@@ -2245,7 +2404,7 @@ function bindCompatibilityBatch(){
       get('capability-batch-scope').textContent=review.scope;
       get('capability-batch-scope-details').open=false;
       dialog.showModal();get('capability-batch-cancel').focus();
-    }catch(error){get('batch-error').textContent=error.message;}
+    }catch(error){notify(error.message,'error');}
     finally{batchBusy=false;renderCompatibilityBatch();}
   });
   get('capability-batch-cancel').addEventListener('click',()=>{if(!batchBusy)dialog.close();});
@@ -2258,7 +2417,7 @@ function bindCompatibilityBatch(){
     submit.disabled=true;cancel.disabled=true;
     get('capability-batch-error').textContent='Starting test. Please wait for confirmation.';
     try{await batchPost({action:'run',reviewId:id});dialog.close();await readCompatibilityBatch();}
-    catch(error){get('capability-batch-error').textContent=error.message; }
+    catch(error){dialog.close();notify(error.message,'error');await readCompatibilityBatch();}
     finally{batchBusy=false;cancel.disabled=false;submit.disabled=!batchReview&&dialog.open;renderCompatibilityBatch();}
   });
 }
@@ -2266,9 +2425,10 @@ const workspaceEndpoint='/api/capability-test-workspace';
 let workspaceState=null,workspaceReview=null,workspaceBusy=false;
 const workspaceLabels={missing:'No test workspace',approved:'Workspace approved',invalid:'Workspace needs attention',blocked:'Native approval required','coordinator-blocked':'Coordinator blocked before delegating'};
 const canCreateWorkspace=()=>workspaceState?.canCreate===true;
-const canResetWorkspace=()=>workspaceState?.workspace?.canReset===true;
+const workspaceIdle=()=>!batchBusy&&batchLoad==='ready'&&!batchRecords.some(batch=>batch.status==='running'||batch.cleanup==='pending');
+const canResetWorkspace=()=>workspaceIdle()&&workspaceState?.workspace?.canReset===true;
 const canOpenWorkspaceTerminal=()=>workspaceState?.workspace?.status==='blocked'&&workspaceState.workspace.canOpenTerminal===true;
-const canOpenNativeReview=()=>workspaceState?.workspace?.status==='approved'&&workspaceState.workspace.canOpenNativeReview===true;
+const canOpenNativeReview=()=>workspaceIdle()&&workspaceState?.workspace?.status==='approved'&&workspaceState.workspace.canOpenNativeReview===true;
 const reviewRuntimes=new Set(['codex','opencode']);
 function selectedReviewModel(){
   try{
@@ -2284,13 +2444,21 @@ function nativeReviewRuntime(){
 async function workspacePost(body){
   return read(workspaceEndpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 }
+function individualTerminalAvailable(runId){
+  if(!canRunDirectRoleTests()||typeof runId!=='string'||!/^[a-f0-9]{10}$/.test(runId))return false;
+  return !batchRecords.some(batch=>batch.status==='running')||
+    compatibilityTests.some(test=>test.latest?.running===true&&test.latest.taskId===runId);
+}
 function renderTestWorkspace(){
   const ws=workspaceState?.workspace;
   const status=get('test-workspace-status'),path=get('test-workspace-path'),reason=get('test-workspace-reason');
   status.textContent=ws&&Object.hasOwn(workspaceLabels,ws.status)?workspaceLabels[ws.status]:'Workspace status is not checked.';
   path.hidden=typeof ws?.path!=='string'||!ws.path;path.textContent=path.hidden?'':ws.path;
-  reason.textContent=typeof ws?.reason==='string'&&ws.reason?ws.reason:ws?.status==='approved'?'The test files are approved. Native approval is separate.':'';
+  const approved=ws?.status==='approved';
+  reason.textContent=approved&&(!ws.reason||ws.reason.startsWith('The synthetic workspace is owner-approved.'))?
+    'The test files are approved. Native approval is separate.':ws?.reason||'';
   reason.hidden=!reason.textContent;
+  get('test-workspace-prompt').hidden=approved;
   for(const [id,enabled] of [['create',canCreateWorkspace()],['reset',canResetWorkspace()],['terminal',canOpenWorkspaceTerminal()]]){
     const button=get('test-workspace-'+id);button.hidden=!enabled;button.disabled=workspaceBusy||!enabled;
   }
@@ -2299,12 +2467,18 @@ function renderTestWorkspace(){
   nativeButton.hidden=!showNative;nativeButton.disabled=workspaceBusy||!showNative||!nativeReviewRuntime();
   picker.hidden=!runtimeNeeded;picker.disabled=workspaceBusy||!runtimeNeeded;
   get('test-workspace-runtime-label').hidden=!runtimeNeeded;
-  get('test-workspace-native-note').hidden=!showNative;
-  get('test-workspace-refresh').disabled=workspaceBusy;
+  const nativeNote=get('test-workspace-native-note');
+  nativeNote.hidden=!showNative;
+  get('workspace-troubleshooting').hidden=!showNative;
+  get('test-workspace-refresh').disabled=workspaceBusy||!canRunDirectRoleTests();
+  if(!canRunDirectRoleTests())status.textContent='Owner access required';
+  nativeNote.textContent=(runtimeNeeded&&!nativeReviewRuntime()?'Choose a runtime. ':'')+
+    'Opens a separate CLI for native prompts. It cannot show the live test or grant approval.';
   const attached=get('test-workspace-managed-terminal'),runId=workspaceState?.managedTerminal?.runId;
-  attached.hidden=typeof runId!=='string'||!/^[a-f0-9]{10}$/.test(runId);
+  attached.hidden=!individualTerminalAvailable(runId);
   attached.disabled=attached.hidden||workspaceBusy;
-  if(attached.hidden){
+  if(attached.hidden||attached.dataset?.runId!==runId){
+    if(attached.dataset)attached.dataset.runId=runId||'';
     const command=get('test-workspace-managed-terminal-command');
     command.hidden=true;command.textContent='';
   }
@@ -2315,24 +2489,26 @@ function updateTestWorkspace(state){
   if(typeof renderCompatibilityRows==='function')renderCompatibilityRows();
   renderCompatibilityBatch();
 }
-async function refreshTestWorkspace(){
+function workspaceError(error,fallback){
+  return error?.status&&typeof error.message==='string'&&error.message.trim()?error.message:fallback;
+}
+async function refreshTestWorkspace(manual=false){
   if(workspaceBusy||!canRunDirectRoleTests())return;
   workspaceBusy=true;renderTestWorkspace();
-  try{updateTestWorkspace(await read(workspaceEndpoint));get('test-workspace-feedback').textContent='';}
-  catch{updateTestWorkspace(null);get('test-workspace-feedback').textContent='Could not check workspace status. Try again.';}
+  try{updateTestWorkspace(await read(workspaceEndpoint));if(manual)notify('Workspace status refreshed');}
+  catch(error){updateTestWorkspace(null);notify(workspaceError(error,'Could not check workspace status. Try again.'),'error');}
   finally{workspaceBusy=false;renderTestWorkspace();}
 }
 function bindTestWorkspace(){
-  const dialog=get('test-workspace-dialog'),submit=get('test-workspace-submit'),cancel=get('test-workspace-cancel'),
-    feedback=get('test-workspace-feedback'),reviewFeedback=get('test-workspace-review-feedback');
+  const dialog=get('test-workspace-dialog'),submit=get('test-workspace-submit'),cancel=get('test-workspace-cancel');
   async function requestReview(action,allowed){
     if(workspaceBusy||!canRunDirectRoleTests()||!allowed())return;
-    workspaceReview=null;workspaceBusy=true;renderTestWorkspace();feedback.textContent='';
+    workspaceReview=null;workspaceBusy=true;renderTestWorkspace();
     try{
       const {review}=await workspacePost({action});
       if(!review||typeof review.id!=='string'||!review.id||typeof review.path!=='string'||!review.path||
         !Array.isArray(review.fixtures)||review.fixtures.some(file=>typeof file!=='string'))throw Error('No review');
-      workspaceReview=review.id;
+      workspaceReview={id:review.id,action};
       get('test-workspace-review-title').textContent=action==='review-reset'?'Review test workspace reset':'Review test workspace';
       get('test-workspace-review-reason').textContent=review.reason||'Review the exact folder and owned fixtures before confirming.';
       get('test-workspace-review-path').textContent=review.path;
@@ -2341,57 +2517,57 @@ function bindTestWorkspace(){
         const item=document.createElement('li');item.textContent=file;return item;
       }));
       submit.textContent=action==='review-reset'?'Reset approved workspace':'Create approved workspace'; submit.disabled=false;
-      reviewFeedback.textContent='';dialog.showModal();cancel.focus();
-    }catch{feedback.textContent='Could not prepare this workspace review. Check the status and try again.';}
+      dialog.showModal();cancel.focus();
+    }catch(error){notify(workspaceError(error,'Could not prepare this workspace review.'),'error');}
     finally{workspaceBusy=false;renderTestWorkspace();}
   }
   get('test-workspace-create').addEventListener('click',()=>requestReview('review-create',canCreateWorkspace));
   get('test-workspace-reset').addEventListener('click',()=>requestReview('review-reset',canResetWorkspace));
-  get('test-workspace-refresh').addEventListener('click',refreshTestWorkspace);
+  get('test-workspace-refresh').addEventListener('click',()=>refreshTestWorkspace(true));
   get('test-workspace-managed-terminal').addEventListener('click',async()=>{
     const runId=workspaceState?.managedTerminal?.runId;
-    if(workspaceBusy||!canRunDirectRoleTests()||typeof runId!=='string'||!/^[a-f0-9]{10}$/.test(runId))return;
-    const feedback=get('test-workspace-managed-terminal-feedback'),command=get('test-workspace-managed-terminal-command');
-    workspaceBusy=true;renderTestWorkspace();feedback.textContent='';command.hidden=true;command.textContent='';
+    if(workspaceBusy||!individualTerminalAvailable(runId))return;
+    const command=get('test-workspace-managed-terminal-command');
+    workspaceBusy=true;renderTestWorkspace();command.hidden=true;command.textContent='';
     try{
       const response=await workspacePost({action:'open-managed-test-terminal',runId});
       updateTestWorkspace(response);
       const result=response.managedTerminalAction;
-      feedback.textContent=result?.reason||'The exact test terminal could not be verified.';
+      notify(result?.reason||'The exact test terminal could not be verified.',result?.opened?'success':'error');
       if(response.managedTerminal?.runId===runId&&typeof result?.manualCommand==='string'){
         command.textContent=result.manualCommand;command.hidden=false;
       }
-    }catch(error){feedback.textContent=error.message||'Could not open the isolated test terminal.';}
+    }catch(error){notify(workspaceError(error,'Could not open the isolated test terminal.'),'error');}
     finally{workspaceBusy=false;renderTestWorkspace();}
   });
   get('test-workspace-runtime').addEventListener('change',renderTestWorkspace);
   get('test-workspace-native-review').addEventListener('click',async()=>{
     const runtime=nativeReviewRuntime();
     if(workspaceBusy||!canRunDirectRoleTests()||!canOpenNativeReview()||!runtime)return;
-    const nativeFeedback=get('test-workspace-native-feedback'),command=get('test-workspace-manual-command');
-    workspaceBusy=true;renderTestWorkspace();nativeFeedback.textContent='';command.textContent='';command.hidden=true;
+    const command=get('test-workspace-manual-command');
+    workspaceBusy=true;renderTestWorkspace();command.textContent='';command.hidden=true;
     try{
       const response=await workspacePost({action:'open-native-review',runtime});
       if(response?.workspace)updateTestWorkspace(response);
       const result=response?.nativeReview;
-      nativeFeedback.textContent=result?.opened===true?'Review any native prompt in the terminal. No managed check was run.':
-        typeof result?.reason==='string'&&result.reason?result.reason:'Opening the native review terminal was not confirmed.';
+      if(result?.opened===true)notify('Native review opened','success','Review prompts in the separate CLI. No compatibility test started.');
+      else notify(result?.reason||'Opening the native review terminal was not confirmed.','error');
       if(result?.opened!==true&&typeof result?.manualCommand==='string'&&result.manualCommand){
         command.textContent=result.manualCommand;command.hidden=false;
       }
-    }catch{nativeFeedback.textContent='Could not open native review. Check workspace status and try again.';}
+    }catch(error){notify(workspaceError(error,'Could not open native review. Check workspace status and try again.'),'error');}
     finally{workspaceBusy=false;renderTestWorkspace();}
   });
   get('test-workspace-terminal').addEventListener('click',async()=>{
     if(workspaceBusy||!canRunDirectRoleTests()||!canOpenWorkspaceTerminal())return;
-    workspaceBusy=true;renderTestWorkspace();feedback.textContent='';
+    workspaceBusy=true;renderTestWorkspace();
     try{
       const response=await workspacePost({action:'open-terminal'});
       if(response?.workspace)updateTestWorkspace(response);
       const result=response?.terminal;
-      feedback.textContent=result?.opened===true?'Review the pending prompt in the terminal.':
-        typeof result?.reason==='string'&&result.reason?result.reason:'Opening the pending terminal was not confirmed.';
-    }catch{feedback.textContent='Could not open the pending terminal. Check workspace status again.';}
+      notify(result?.opened===true?'Review the pending prompt in the terminal.':
+        typeof result?.reason==='string'&&result.reason?result.reason:'Opening the pending terminal was not confirmed.',result?.opened===true?'info':'error');
+    }catch(error){notify(workspaceError(error,'Could not open the pending terminal. Check workspace status again.'),'error');}
     finally{workspaceBusy=false;renderTestWorkspace();}
   });
   cancel.addEventListener('click',()=>dialog.close());
@@ -2400,11 +2576,25 @@ function bindTestWorkspace(){
   get('test-workspace-form').addEventListener('submit',async event=>{
     event.preventDefault();
     if(workspaceBusy||!workspaceReview||!canRunDirectRoleTests())return;
-    const reviewId=workspaceReview;workspaceReview=null;
+    const {id:reviewId,action}=workspaceReview;workspaceReview=null;
+    if(action==='review-reset'&&!canResetWorkspace()){
+      dialog.close();notify('Reset unavailable','info','Refresh results and review the workspace again after cleanup.');return;
+    }
     workspaceBusy=true;submit.disabled=true;cancel.disabled=true;renderTestWorkspace();
-    try{updateTestWorkspace(await workspacePost({action:'apply',reviewId}));dialog.close();get('test-workspace-refresh').focus();}
-    catch{reviewFeedback.textContent='Could not apply this review. Close it, check workspace status, and review the action again.';}
-    finally{workspaceBusy=false;submit.disabled=!workspaceReview&&dialog.open;cancel.disabled=false;renderTestWorkspace();}
+    let failure;
+    try{updateTestWorkspace(await workspacePost({action:'apply',reviewId}));}
+    catch(error){failure=workspaceError(error,'Could not apply this review. Check the workspace before trying again.');}
+    dialog.close();
+    let refreshed=false;
+    try{updateTestWorkspace(await read(workspaceEndpoint));refreshed=true;}
+    catch{updateTestWorkspace(null);}
+    finally{workspaceBusy=false;cancel.disabled=false;renderTestWorkspace();}
+    const retry=canCreateWorkspace()?'create':canResetWorkspace()?'reset':null;
+    const success=workspaceState?.workspace?.status==='approved'?
+      (action==='review-create'?'Test workspace created and approved':'Test workspace reset and approved'):'Workspace updated';
+    notify(failure||success,failure||!refreshed?'error':'success',
+      !refreshed?'Refresh workspace status to verify the result.':failure&&retry?'Review the current files again before retrying.':'');
+    get('test-workspace-'+(failure&&retry||'refresh')).focus();
   });
 }
 function scheduleRoleTestRefresh(){
@@ -2413,8 +2603,11 @@ function scheduleRoleTestRefresh(){
     compatibilityPoll=setTimeout(refreshRoleTests,2500);
 }
 async function refreshRoleTests(){
+  if(resetComplete)return;
   if(compatibilityLoading)return;
   const refresh=get('role-tests-refresh'),status=get('role-test-results-status');
+  const historyRefresh=get('history-refresh');
+  if(historyRefresh)historyRefresh.disabled=true;
   if(!canRunDirectRoleTests()){
     refresh.disabled=true;
     status.textContent=settings?'Open the normal owner dashboard to view saved diagnostic results.':'';
@@ -2428,11 +2621,12 @@ async function refreshRoleTests(){
     const {tests}=await read(roleTestEndpoint);
     if(Array.isArray(tests)&&JSON.stringify(tests)!==JSON.stringify(compatibilityTests)){
       compatibilityTests=tests;renderCompatibilityRows();
+      if(get('test-workspace-refresh'))renderTestWorkspace();
     }
     status.textContent='';
     scheduleRoleTestRefresh();
-  }catch{status.textContent='Could not refresh test results. Try Refresh results.';}
-  finally{refresh.disabled=false;compatibilityLoading=false;}
+  }catch{notify('Could not refresh diagnostic results.','error');}
+  finally{refresh.disabled=false;if(historyRefresh)historyRefresh.disabled=false;compatibilityLoading=false;}
 }
 function bindCompatibilityTests(){
   const dialog=get('role-test-dialog'),submit=get('role-test-submit'),cancel=get('role-test-cancel');
@@ -2462,7 +2656,7 @@ function bindCompatibilityTests(){
       dialog.close();status.textContent='';renderCompatibilityRows();
       get('role-tests-refresh').focus({preventScroll:true});
       await refreshRoleTests();scheduleRoleTestRefresh();
-    }catch(error){status.textContent=error.message;}
+    }catch(error){dialog.close();notify(error.message,'error');}
     finally{compatibilitySubmitting=false;submit.disabled=false;cancel.disabled=false;}
   });
 }
@@ -2477,9 +2671,16 @@ function updateCompatibility(){
         JSON.stringify([provider.id,entry.id])));
     }
   }
-  model.replaceChildren(...options);
+  const empty=checkingConnections?'Checking connections...':'Refresh all to discover models';
+  model.replaceChildren(...(options.length?options:[new Option(empty,'')]));
   if(options.some(o=>o.value===previous))model.value=previous;
   model.disabled=!options.length;
+  const historyModel=get('history-model');
+  if(historyModel){
+    historyModel.replaceChildren(...(options.length?options.map(o=>new Option(o.textContent,o.value)):[new Option('Refresh AI Connections first','')]));
+    historyModel.value=model.value;
+    historyModel.disabled=model.disabled;
+  }
   if(get('capability-batch-review'))renderCompatibilityBatch();
   renderCompatibilityRows();
   if(get('test-workspace-native-review'))renderTestWorkspace();
@@ -2505,7 +2706,21 @@ function openInitialConnectionsView(){
   window.history.replaceState(null,'',location.pathname+location.search+'#ai-connections');
   showConnectionView(view==='role-tests',{refresh:false});
 }
-get('role-compatibility-model').addEventListener('change',()=>{get('batch-error').textContent='';renderCompatibilityRows();renderTestWorkspace();renderCompatibilityBatch();});
+get('role-compatibility-model').addEventListener('change',()=>{get('history-model').value=get('role-compatibility-model').value;renderCompatibilityRows();renderTestWorkspace();renderCompatibilityBatch();});
+get('history-model').addEventListener('change',event=>{
+  const model=get('role-compatibility-model');
+  model.value=event.target.value;
+  model.dispatchEvent(new Event('change'));
+});
+get('history-refresh').addEventListener('click',()=>refreshRoleTests());
+get('open-model-history').addEventListener('click',event=>{
+  event.preventDefault();
+  location.hash='configuration';route();
+  document.querySelector('[data-settings-view="diagnostics"]').click();
+  const history=get('model-history');
+  history.open=true;
+  history.querySelector('summary').focus();
+});
 bindCompatibilityTests();
 bindCompatibilityBatch();
 bindTestWorkspace();
@@ -2533,18 +2748,18 @@ async function loadCachedAiConnections(){
   }catch{/* The refresh controls still work if no saved result can be read. */}
 }
 
-async function refreshAiConnections(runtime,manual=false) {
+async function refreshAiConnections(runtime) {
   if(checkingConnections)return;
   createConnectionCards();
   checkingConnections=true;
+  updateCompatibility();
   const targets=runtime?[runtime]:Object.keys(runtimeLabels);
-  const name=runtime?runtimeLabels[runtime]:'connections';
   get('refresh-ai').disabled=true;
-  for(const [id,{card,refresh,error}] of connectionCards){
+  for(const [id,{card,refresh}] of connectionCards){
     refresh.setAttribute('aria-disabled','true');
-    if(targets.includes(id)){card.setAttribute('aria-busy','true');error.hidden=true;}
+    if(targets.includes(id))card.setAttribute('aria-busy','true');
   }
-  get('ai-status').textContent=manual?'':'Checking '+name+'\u2026';
+  get('ai-status').textContent='';
   try {
     const result=await read('/api/ai-connections'+(runtime?'?runtime='+encodeURIComponent(runtime):''));
     setModelInventory(result,runtime);
@@ -2557,22 +2772,13 @@ async function refreshAiConnections(runtime,manual=false) {
     if(role){mcpChoices=currentMcpChoices();renderModelOptions(role,get('model').value);setEffortOptions(role,get('effort').value);showMcpOptions(role);}
     renderAgentRoster();
     renderAssignmentReadiness();
-    get('ai-status').textContent='';
     return true;
   } catch {
-    for(const id of targets){
-      const {error}=connectionCards.get(id);
-      error.textContent=runtimeInventory.has(id)
-        ? 'Refresh failed. Showing the last result. Try again to verify current availability.'
-        : 'Check failed. Refresh to try again.';
-      error.hidden=false;
-    }
     for(const id of targets){failedReadinessChecks.add(id);renderConnection(id);}
     const currentRole=roleData?.agents.find(agent=>agent.role===get('role').value);
     if(currentRole){renderModelOptions(currentRole,get('model').value);setEffortOptions(currentRole,get('effort').value);}
     if(roleData)renderAgentRoster();
     updateConnectionGroups();
-    get('ai-status').textContent=manual?'':'Could not refresh '+name+'.';
     return false;
   } finally {
     for(const {card,refresh} of connectionCards.values()){
@@ -2581,11 +2787,15 @@ async function refreshAiConnections(runtime,manual=false) {
     }
     get('refresh-ai').disabled=false;
     checkingConnections=false;
+    updateCompatibility();
   }
 }
 createConnectionCards();
 get('refresh-ai').addEventListener('click',()=>run(()=>checkConnections()));
 
+function displayModel(id,prefix='',name=''){
+  return !id||id==='choose-with-codex'?'Choose a model':prefix+(name||id);
+}
 const plannedCapabilities=['read','edit','test','delegate'];
 let agentTeamPlans, planningAgent, planningTeam, savingAgentTeamPlans=false;
 const projectPlanCapability=id=>agentTeamPlans?.capabilities?.find(item=>item.id===id)?.label||id;
@@ -2605,7 +2815,7 @@ function plannedModelOptions(preferred=''){
   // An existing plan may be edited without changing its last model. Never put
   // an unchecked value into the picker for a newly created plan.
   if(preferred&&planningAgent?.runtime===runtime&&planningAgent.model===preferred&&!models.some(m=>m.id===preferred))
-    options.unshift(planNewOption(preferred+' (saved; not checked)',preferred));
+    options.unshift(planNewOption(displayModel(preferred,'',preferred+' (saved; not checked)'),preferred));
   const placeholder=planNewOption(options.length?'Choose a model':passes?'No model has passed the required capabilities':'Refresh AI Connections for models');
   placeholder.disabled=true;
   select.replaceChildren(placeholder,...options);
@@ -2629,6 +2839,7 @@ function editPlannedAgent(entry){
   if(entry){get('planned-agent-panel').open=true;get('planned-agent-name').focus();}
 }
 function editPlannedTeam(entry){
+  if(entry)returnTeam=null;
   planningTeam=entry||null;
   get('planned-team-form').reset();
   if(entry)get('add-agent-panel').hidden=true;
@@ -2637,41 +2848,91 @@ function editPlannedTeam(entry){
   get('planned-team-cancel').hidden=false;
   get('planned-team-name').value=entry?.name||'';
   get('planned-team-panel').hidden=!entry;
-  const list=get('planned-team-members');
-  list.replaceChildren();
-  for(const agent of reusableAgents().filter(a=>a.builtIn||entry?.agents.includes(a.id))){
-    const holder=document.createElement('label'),input=document.createElement('input');
-    input.type='checkbox';input.name='planned-team-member';input.value=agent.id;input.checked=entry?.agents.includes(agent.id)||false;
-    input.addEventListener('change',updatePlannedCoordinator);
-    const label=planLabel('span',agent.name),capabilities=planLabel('small',agent.requiredCapabilities.map(projectPlanCapability).join(', '));
-    capabilities.className='muted';label.append(document.createElement('br'),capabilities);
-    holder.append(input,label);list.append(holder);
-  }
-  if(!list.children.length)list.append(planLabel('p','Add an agent before choosing team members.'));
-  updatePlannedCoordinator(entry?.coordinator);
+  teamMemberIds=[...(entry?.agents||[])];
+  get('team-picker').open=false;
+  get('team-search').value='';
+  renderTeamMembers(entry?.coordinator||'');
   if(entry)focusTeamEditor();
 }
 function focusTeamEditor(){
   get('planned-team-name').focus({preventScroll:true});
   get('planned-team-panel').scrollIntoView({block:'start',behavior:'instant'});
 }
-function selectedPlannedMembers(){
-  return [...get('planned-team-members').querySelectorAll('input:checked')].map(input=>input.value);
+let teamMemberIds=[],returnTeam;
+const selectedPlannedMembers=()=>[...teamMemberIds];
+function renderTeamOptions(){
+  const options=get('team-options'),query=get('team-search').value.trim().toLowerCase();
+  options.replaceChildren();
+  for(const agent of agentTeamPlans?.rosterAgents||[]){
+    if(teamMemberIds.some(id=>id===agent.id||agent.legacyRole&&planMember(id)?.legacyRole===agent.legacyRole))continue;
+    const label=agent.name+' / '+displayModel(agent.model);
+    if(!label.toLowerCase().includes(query))continue;
+    const add=planLabel('button',label);
+    add.type='button';add.dataset.agentId=agent.id;
+    add.addEventListener('click',()=>{
+      teamMemberIds.push(agent.id);
+      get('team-search').value='';
+      get('team-picker').open=false;
+      renderTeamMembers();
+      get('team-picker').querySelector('summary').focus();
+    });
+    options.append(add);
+  }
+  if(!options.childElementCount)options.append(planLabel('p',query?'No matches.':'No more agents available.'));
 }
-function updatePlannedCoordinator(preferred){
-  const select=get('planned-team-coordinator'),value=typeof preferred==='string'?preferred:select.value;
+get('team-search').addEventListener('input',renderTeamOptions);
+get('team-picker').addEventListener('toggle',()=>{
+  // A queued toggle can arrive after Enter has already focused a result.
+  const picker=get('team-picker');
+  if(picker.open&&document.activeElement===picker.querySelector('summary'))get('team-search').focus();
+});
+get('team-picker').addEventListener('keydown',event=>{
+  if(event.key==='Escape'){
+    get('team-picker').open=false;get('team-picker').querySelector('summary').focus();
+  }else if(event.key==='Enter'&&event.target===get('team-search')){
+    event.preventDefault();get('team-options').querySelector('button')?.focus();
+  }
+});
+get('planned-team-coordinator').addEventListener('change',()=>renderTeamMembers());
+function renderTeamMembers(preferred=get('planned-team-coordinator').value){
+  const members=teamMemberIds.map(planMember).filter(Boolean);
   const delegating=planningTeam?.mode!=='solo';
-  const ids=selectedPlannedMembers();
-  const candidates=reusableAgents().filter(agent=>ids.includes(agent.id)&&agent.requiredCapabilities.includes('delegate'));
-  const placeholder=planNewOption(candidates.length?'Choose a coordinator':'Select members first');
+  const candidates=members.filter(agent=>agent.canCoordinate===true);
+  const select=get('planned-team-coordinator'),placeholder=planNewOption(candidates.length?'Choose a coordinator':'Add a Codex member');
   placeholder.disabled=true;
-  const options=candidates.map(agent=>planNewOption(agent.name,agent.id));
-  select.replaceChildren(placeholder,...options);
-  select.value=options.some(option=>option.value===value)?value:'';
-  select.required=delegating;select.disabled=!delegating||!candidates.length;
-  get('planned-team-coordinator-help').textContent=candidates.length?'The coordinator delegates work and collects reports.':'Select a member with Delegate and collect.';
-  get('planned-team-save').disabled=delegating&&(ids.length<2||!candidates.length);
+  select.replaceChildren(placeholder,...candidates.map(agent=>planNewOption(agent.name,agent.id)));
+  select.value=delegating&&candidates.some(a=>a.id===preferred)?preferred:'';
+  select.disabled=!delegating||!candidates.length;
+  select.required=delegating;
   get('planned-team-coordinator-field').hidden=!delegating;
+  const list=get('planned-team-members');
+  list.replaceChildren();
+  for(const agent of members){
+    const row=document.createElement('div'),copy=document.createElement('div');
+    row.dataset.agentId=agent.id;row.setAttribute('role','listitem');
+    const lead=agent.id===select.value;
+    row.classList.toggle('team-lead',lead);
+    copy.append(planLabel('strong',agent.name),planLabel('small',displayModel(agent.model)),
+      planLabel('small',lead?'Coordinator':agent.requiredCapabilities.map(projectPlanCapability).join(', ')));
+    const remove=planLabel('button','Remove');
+    remove.type='button';remove.className='member-remove';
+    remove.setAttribute('aria-label','Remove '+agent.name+' from team');
+    remove.addEventListener('click',()=>{
+      teamMemberIds=teamMemberIds.filter(id=>id!==agent.id);
+      renderTeamMembers();
+      get('team-picker').querySelector('summary').focus();
+    });
+    row.append(copy,remove);list.append(row);
+  }
+  const unused=members.find(a=>a.legacyRole==='ceo'&&a.id!==select.value);
+  get('planned-team-coordinator-help').textContent=unused?'Choose '+unused.name+' as coordinator or remove this member. It has no specialist capabilities.':
+    !candidates.length?'Add a supported Codex member to coordinate.':
+    members.length<2?'Add a specialist alongside the coordinator.':
+    'The coordinator only delegates and collects reports on this team. Global permissions stay unchanged.';
+  get('planned-team-save').disabled=savingAgentTeamPlans||members.length!==teamMemberIds.length||
+    (delegating?members.length<2||!select.value||!!unused:members.length!==1);
+  get('team-new-agent').hidden=!roleData?.canManage;
+  renderTeamOptions();
 }
 function treeIcon(kind){
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
@@ -2685,7 +2946,7 @@ function agentIdentity(copy,agent,coordinator){
   const heading=planLabel('span','');
   heading.className='agent-heading';
   heading.append(planLabel('strong',agent.name));
-  const modelLabel=planLabel('span',agent.model||'No model assigned');
+  const modelLabel=planLabel('span',displayModel(agent.model));
   modelLabel.className='agent-model-label';
   heading.append(modelLabel);
   if(coordinator){const badge=planLabel('small','Coordinator');badge.className='agent-coordinator-badge';heading.append(badge);}
@@ -2697,7 +2958,7 @@ function agentIdentity(copy,agent,coordinator){
     fields.replaceChildren();
     const field=(name,value)=>fields.append(planLabel('dt',name),planLabel('dd',value));
     field('Runtime',runtimeLabels[agent.runtime]||agent.runtime||'Unavailable');
-    field('Model',agent.model||'Unavailable');
+    field('Model',displayModel(agent.model));
     field('Capabilities',agent.requiredCapabilities.map(projectPlanCapability).join(', ')||'None assigned');
     if(coordinator)field('Responsibility','Team coordinator');
     if(agent.soloEnabled)field('Solo requests',agent.soloReason||'Enabled');
@@ -2774,7 +3035,7 @@ get('planned-run-form').addEventListener('submit',async event=>{
       get('planned-run-brief').value=review.goal;
       get('planned-run-brief').readOnly=true;
       get('planned-run-review-text').textContent='Project: '+review.project+'. Members: '+
-       review.members.map(member=>roleLabel(member.role)+' ('+member.model+')').join(', ')+
+       review.members.map(member=>roleLabel(member.role)+' ('+displayModel(member.model)+')').join(', ')+
        '. '+(review.approvalProfile==='Routine'?'Routine scoped coordination':'Standard worker prompts')+'. Native approvals remain unchanged. No shell, project file access, edits or tests are granted by this run.';
       button.textContent='Start reviewed team';
       status.textContent='Review these details before starting.';
@@ -2814,7 +3075,7 @@ function renderTeamTemplates(){
       const skills=member.capabilities.map(id=>labels[id]||projectPlanCapability(id)).join(' + ');
       const runtime=runtimeLabels[member.runtime]||member.runtime;
       item.append(planLabel('strong',member.name),planLabel('small',skills),
-        planLabel('span',runtime+' \u00b7 '+member.model));
+        planLabel('span',displayModel(member.model,runtime+' \u00b7 ')));
       modelList.append(item);
     }
     const button=planLabel('button',template.existingTeamId?'Added':'Add team');
@@ -2826,7 +3087,7 @@ function renderTeamTemplates(){
     button.addEventListener('click',async()=>{
       if(!agentTeamPlans?.canEdit||savingAgentTeamPlans)return;
       const revision=agentTeamPlans.revision;
-      if(!await confirmReview('Add '+template.name+' using these existing agents?\n'+template.members.map(a=>a.name+' - '+(runtimeLabels[a.runtime]||a.runtime)+' / '+a.model).join('\n')))return;
+      if(!await confirmReview('Add '+template.name+' using these existing agents?\n'+template.members.map(a=>a.name+' - '+displayModel(a.model,(runtimeLabels[a.runtime]||a.runtime)+' / ')).join('\n')))return;
       if(agentTeamPlans?.revision!==revision){status.textContent='Assignments changed. Refresh and review again.';return;}
       await saveAgentTeamPlan({action:'apply-template',id:null,template:template.id});
       status.textContent=get('agent-team-plans-status').textContent;
@@ -2839,6 +3100,12 @@ function renderTeamTemplates(){
       reason.className='template-reason';
       button.setAttribute('aria-describedby',reason.id);
       row.append(reason);
+      if(template.id==='demo-studio'&&/Edit-capable/i.test(template.reason)&&agentTeamPlans.canEdit){
+        reason.textContent='Product Delivery needs two different agents with Edit.';
+        const link=planLabel('a','Create or edit agents');
+        link.href='#agents';
+        reason.append(document.createElement('br'),link);
+      }
     }else if(!agentTeamPlans.canEdit)button.setAttribute('aria-describedby',status.id);
     row.append(button);list.append(row);
   }
@@ -2855,13 +3122,14 @@ function renderAgentTeamPlans(keepTeamDraft=false){
   agents.replaceChildren();teams.replaceChildren();
   const toggle=get('default-team-toggle'),builtIn=agentTeamPlans.defaultTeam;
   toggle.hidden=!canEdit||!builtIn?.id;
-  toggle.textContent=builtIn?.enabled===false?'Enable Default Team':'Disable Default Team';
+  toggle.title=builtIn?.enabled===false?'Enable Default Team':'Disable Default Team';
+  toggle.setAttribute('aria-label',toggle.title);
   get('default-team-disabled').hidden=builtIn?.enabled!==false;
   toggle.onclick=async()=>{
     const enabled=builtIn.enabled===false;
     if(!canEdit||savingAgentTeamPlans||!builtIn.id)return;
     if(!await confirmReview(enabled?'Make this team available for new tasks.':'New tasks cannot use this team. Agents and history are kept.',[],
-      {title:toggle.textContent+'?',accept:enabled?'Enable team':'Disable team'}))return;
+      {title:toggle.title+'?',accept:enabled?'Enable team':'Disable team'}))return;
     if(builtIn!==agentTeamPlans?.defaultTeam)return notify('Team settings changed','info','Review the latest settings.');
     toggle.disabled=true;
     try{await saveAgentTeamPlan({action:'set-default-team-enabled',id:builtIn.id,enabled});}
@@ -2936,11 +3204,12 @@ async function saveAgentTeamPlan(change){
   finally{
     savingAgentTeamPlans=false;renderTeamTemplates();
     for(const button of buttons)button.disabled=false;
+    if(!get('planned-team-panel').hidden)renderTeamMembers();
   }
 }
 get('refresh-agent-team-plans').addEventListener('click',()=>void loadAgentTeamPlans());
 get('refresh-team-templates').addEventListener('click',()=>void loadAgentTeamPlans());
-get('create-team-shortcut').addEventListener('click',()=>{get('add-agent-panel').hidden=true;editPlannedTeam(null);get('planned-team-panel').hidden=false;focusTeamEditor();});
+get('create-team-shortcut').addEventListener('click',()=>{returnTeam=null;get('add-agent-panel').hidden=true;editPlannedTeam(null);get('planned-team-panel').hidden=false;focusTeamEditor();});
 get('planned-agent-cancel').addEventListener('click',()=>editPlannedAgent(null));
 get('planned-team-cancel').addEventListener('click',()=>{
   const entry=[...get('planned-team-list').querySelectorAll('details[data-team-id]')].find(el=>el.dataset.teamId===planningTeam?.id);
@@ -2959,6 +3228,7 @@ get('planned-agent-form').addEventListener('submit',event=>{
 });
 get('planned-team-form').addEventListener('submit',event=>{
   event.preventDefault();
+  if(get('planned-team-save').disabled)return;
   const mode=planningTeam?.mode||'delegating';
   void saveAgentTeamPlan({action:'save-team',id:planningTeam?.id||null,name:get('planned-team-name').value.trim(),
    mode,agents:selectedPlannedMembers(),coordinator:mode==='delegating'?get('planned-team-coordinator').value:null});
@@ -2976,6 +3246,7 @@ async function loadRoles(preferred=get('role').value) {
   get('role').replaceChildren(...roleData.agents.map(agent => new Option(agent.displayName||roleLabel(agent.role), agent.role)));
   if(roleData.agents.some(agent=>agent.role===preferred))get('role').value=preferred;
   renderAgentRoster();
+  if(!get('planned-team-panel').hidden)renderTeamMembers();
   get('role').disabled = false;
   showRole();
 }
@@ -3016,7 +3287,7 @@ function modelOptionGroup({label,models}){
   return group;
 }
 const canSelectRoleModel=role=>canChooseCodex(role)||canChooseLocal(role);
-const modelLabel=(model)=>model?.name||model?.id||'';
+const modelLabel=model=>displayModel(model?.id,'',model?.name);
 const savedCapabilities=role=>role.capabilities??(role.capability?[role.capability]:[]);
 function localAssignmentScope(role){
  const caps=savedCapabilities(role);
@@ -3053,7 +3324,7 @@ function renderModelOptions(role,selectedModel) {
   select.value=selected;
   select.disabled=!roleData.canApply||!reported.length;
   get('model').value=selected;
-  get('current-role-model').textContent='Assigned: '+(reported.find(entry=>entry.id===role.model)?.name||catalogs.get(role.harness)?.models.find(entry=>entry.id===role.model)?.name||role.model);
+  get('current-role-model').textContent=displayModel(role.model,'Assigned: ',reported.find(entry=>entry.id===role.model)?.name||catalogs.get(role.harness)?.models.find(entry=>entry.id===role.model)?.name);
   get('model-source').textContent=reported.length===1?'1 available model':reported.length?reported.length+' available models':'Refresh models to check what is available now.';
   showAssignmentHint(role);
   syncAgentCapabilities(role);
@@ -3103,10 +3374,10 @@ function syncAgentCapabilities(role){
     restricted?'Only the model can change for this OpenCode agent. Its capabilities are fixed by the managed workflow.':
     coordinator?'The coordinator requires Delegate and collect.':
     !selectable.length?'Capability editing is unavailable for this assignment.':
-    'Choose at least one available capability. Execution requires a supported workflow and native approvals.';
+    'Choose at least one capability. Native approvals still apply.';
 }
 function showProfileSummary(role){
-  const profile=get('permission-profile').value;
+  const profile=role.permissionProfile;
   const selected=selectedAgentCapabilities();
   get('permission-summary').textContent=role.harness!=='codex'
     ?'Native permissions are configured in the runtime. Enforcement is unverified here.'
@@ -3127,10 +3398,6 @@ get('agent-capabilities').addEventListener('change',()=>{
  if(!role)return;
  showProfileSummary(role);
  showAssignmentHint(role);
-});
-get('permission-profile').addEventListener('change',()=>{
-  const role=roleData?.agents.find(agent=>agent.role===get('role').value);
-  if(role)showProfileSummary(role);
 });
 const guidanceDrafts=new Map();
 const guidanceInput=get('agent-guidance');
@@ -3224,12 +3491,6 @@ function showRole() {
   if(!roleData.canApply)get('assignment-title').textContent=role.displayName||roleLabel(role.role);
   get('role-editor').hidden = false;
   renderAssignmentReadiness(role);
-  const profile=get('permission-profile');
-  const profiles=role.role==='engineer'&&role.harness==='codex'
-    ?['engineer','backend-engineer','ui-ux-engineer']:[role.permissionProfile];
-  profile.replaceChildren(...profiles.map(id=>new Option(profileLabels[id]||id,id)));
-  profile.value=profiles.includes(role.permissionProfile)?role.permissionProfile:role.permissionProfile;
-  profile.disabled=!roleData.canApply||profiles.length===1;
   showAgentCapabilities(role);
   showProfileSummary(role);
   get('model').value = role.model;
@@ -3337,7 +3598,8 @@ function renderAgentRoster(){
   const configured=agentTeamPlans?.rosterAgents||[];
   for(const agent of roleData.agents){
     const info=configured.find(a=>a.legacyRole===agent.role);
-    const destinations=agent.directoryOnly||info?.directoryOnly?[]:[list];
+    const defaultMember=!(agent.directoryOnly||info?.directoryOnly);
+    const destinations=defaultMember?[list]:[];
     if(agent.soloEnabled||info?.soloEnabled)destinations.push(solo);
     if(!destinations.length)destinations.push(other);
     for(const destination of destinations){
@@ -3352,7 +3614,7 @@ function renderAgentRoster(){
       row.append(copy,agentIdentity(copy,identity,agent.role===coordinator));
       if(roleData.canManage){
         row.append(treeAction('edit','Edit '+name,()=>selectRosterAgent(agent.role)));
-        if(agent.role!==coordinator)row.append(treeAction('remove','Remove '+name,async()=>{
+        if(!defaultMember&&agent.role!==coordinator)row.append(treeAction('remove','Remove '+name,async()=>{
           if(await confirmReview('Past reports will be kept.',[],{title:'Remove '+(agent.displayName||roleLabel(agent.role))+'?',destructive:'Remove agent'}))run(()=>updateTeam({action:'remove',role:agent.role},'Agent removed.'));
         }));
       }
@@ -3381,8 +3643,11 @@ async function updateTeam(change,message){
     if(['add','add-local','use-local','use-codex'].includes(change.action))await refreshModels();
     await configuration();
     get('roster-status').textContent='';
+    if(['add','add-local'].includes(change.action)){
+      get('add-agent-form').reset();get('add-agent-panel').hidden=true;
+      if(returnTeam){await loadAgentTeamPlans();if(returnToTeam(change.role))return;}
+    }
     notify(message);
-    if(['add','add-local'].includes(change.action)){get('add-agent-form').reset();get('add-agent-panel').hidden=true;}
     if(['add','add-local','remove'].includes(change.action))get('role').focus();
   }catch(error){
     get('roster-status').textContent=error.message;
@@ -3402,20 +3667,43 @@ function syncNewAgent(){
     input.disabled=local;
     if(local)input.checked=input.value==='read';
   }
-  const skills=newSkills(),profile=skills.includes('edit')?'engineer':skills.includes('test')?'qa':'note-taker';
-  get('new-profile').replaceChildren(new Option(profileLabels[profile],profile));
+  const skills=newSkills();
   get('new-solo').disabled=runtime!=='codex'||!skills.includes('edit');
   if(get('new-solo').disabled)get('new-solo').checked=false;
   get('new-solo-help').textContent=local?'OpenCode creation supports verified readers only. Solo editing is unavailable.':
     get('new-solo').disabled?'Solo directory work requires a Codex editor.':'Allow direct requests by name, independently of team membership.';
   get('add-agent').disabled=!runtime||!skills.length;
 }
+const teamSignature=team=>JSON.stringify([team.name,team.mode,team.agents,team.coordinator]);
+function returnToTeam(role){
+  const draft=returnTeam;
+  if(!draft||!agentTeamPlans?.canEdit)return false;
+  returnTeam=null;
+  const entry=draft.id?agentTeamPlans.teams.find(team=>team.id===draft.id):null;
+  if(draft.id&&(!entry||teamSignature(entry)!==draft.signature)){
+    notify('Team changed','info','Reopen the latest team before adding members.');return true;
+  }
+  editPlannedTeam(entry);
+  get('planned-team-panel').hidden=false;
+  get('planned-team-name').value=draft.name;
+  teamMemberIds=draft.members;
+  const added=role&&agentTeamPlans.rosterAgents.find(agent=>agent.legacyRole===role);
+  if(added&&!teamMemberIds.includes(added.id))teamMemberIds.push(added.id);
+  renderTeamMembers(draft.coordinator);
+  get('team-picker').querySelector('summary').focus();
+  if(role)notify(added?'Agent added to draft':'Agent created',added?'success':'info',
+    added?'Save the team to keep this change.':'Refresh the roster to add this agent.');
+  return true;
+}
+get('team-new-agent').addEventListener('click',()=>get('new-agent').click());
 get('new-agent').addEventListener('click',()=>{
+  if(!get('planned-team-panel').hidden)returnTeam={id:planningTeam?.id,signature:planningTeam&&teamSignature(planningTeam),name:get('planned-team-name').value,
+    members:selectedPlannedMembers(),coordinator:get('planned-team-coordinator').value};
   get('planned-team-panel').hidden=true;get('add-agent-panel').hidden=false;get('agent-key').focus();
   if(!addAgentModels().length)void refreshModels();
 });
 get('new-agent-cancel').addEventListener('click',()=>{
-  get('add-agent-form').reset();syncNewAgent();get('add-agent-panel').hidden=true;get('new-agent').focus();
+  get('add-agent-form').reset();syncNewAgent();get('add-agent-panel').hidden=true;if(!returnToTeam())get('new-agent').focus();
 });
 get('new-skills').addEventListener('change',syncNewAgent);
 get('agent-model').addEventListener('change',syncNewAgent);
@@ -3428,10 +3716,10 @@ get('add-agent-form').addEventListener('submit',async event=>{
     get('roster-status').textContent='Start with a letter and use letters, spaces, numbers, hyphens or underscores. Choose an available model.';
     return;
   }
-  const local=runtime==='opencode',capabilities=newSkills(),profile=get('new-profile').value;
+  const local=runtime==='opencode',capabilities=newSkills(),profile=capabilities.includes('edit')?'engineer':capabilities.includes('test')?'qa':'note-taker';
   const agentOptions={name,guidance:get('new-guidance').value.trim(),profile,capabilities,solo:get('new-solo').checked};
   const summary=[runtimeLabels[runtime]+' / '+model,local?'Read and report only. No shell, edits or extra MCP allowed.':capabilities.map(id=>agentCapabilityNames[id]).join(', '),
-    'Permission profile: '+profileLabels[profile],agentOptions.solo?'Direct solo requests enabled.':'Team requests only.',agentOptions.guidance].filter(Boolean);
+    agentOptions.solo?'Direct solo requests enabled.':'Team requests only.',agentOptions.guidance].filter(Boolean);
   if(await confirmReview('Add '+name+'?\n\n'+summary.join('\n')))
     run(()=>updateTeam({action:local?'add-local':'add',role,model,agentOptions},'Agent added.'));
 });
@@ -3461,7 +3749,7 @@ function readRoleChange(){
   const selectedMcpServers=role.harness==='codex'&&role.mcpSelectionOnly&&codexMcpInventory()?.servers?selectedMcpNames():undefined;
   const mcpOverrides=role.harness==='codex'&&!role.mcpSelectionOnly&&codexMcpInventory()?.servers?reviewedMcpOverrides():undefined;
   const mcpServers=selectedMcpServers ? Object.fromEntries(selectedMcpServers.map(name=>[name,true])) : currentMcpChoices();
-  const draft = { role: role.role, harness: role.harness, permissionProfile:get('permission-profile').value, capabilities:selectedAgentCapabilities(), model, effort: get('effort').value, mcpServers, action,
+  const draft = { role: role.role, harness: role.harness, permissionProfile:role.permissionProfile, capabilities:selectedAgentCapabilities(), model, effort: get('effort').value, mcpServers, action,
     ...(selectedMcpServers ? {selectedMcpServers,mcpSelectionOnly:true} : {}),...(mcpOverrides ? {mcpOverrides} : {}) };
   return draft;
 }
@@ -3504,7 +3792,7 @@ get('apply-role').addEventListener('click', async () => {
   const change=(field,before,after)=>{
     if(before!==after)rows.push([field,before||'None',after||'None']);
   };
-  change('Model',role.model,draft.model);
+  change('Model',displayModel(role.model),displayModel(draft.model));
   if(!modelOnly){
     change('Permission profile',roleLabel(role.permissionProfile),roleLabel(draft.permissionProfile||role.permissionProfile));
     const describe=ids=>Object.keys(agentCapabilityNames).filter(id=>ids.includes(id))
@@ -3533,7 +3821,7 @@ get('apply-role').addEventListener('click', async () => {
         role.capabilities=draft.capabilities;
         showAssignmentHint(role);
       }
-      get('current-role-model').textContent='Assigned: '+(roleModelChoices(role).find(m=>m.id===role.model)?.name||role.model);
+      get('current-role-model').textContent=displayModel(role.model,'Assigned: ',roleModelChoices(role).find(m=>m.id===role.model)?.name);
       renderAssignmentReadiness(role);
       renderAgentRoster();
       if (overrides){
@@ -3725,7 +4013,7 @@ function syncTaskView(){
   refreshVisibleTasks();
 }
 document.addEventListener?.('visibilitychange',syncTaskView);
-setInterval(()=>{
+const dashboardPolling=setInterval(()=>{
   if(settings&&location.hash==='#configuration'&&!document.hidden&&document.querySelector('[data-settings-view="preferences"]')?.getAttribute('aria-pressed')==='true'&&!busy)void loadIdleCleanup();
   refreshVisibleTasks();
 },10000);

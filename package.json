@@ -1,6 +1,6 @@
 {
   "name": "multivision-agent-orchestrator",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "private": true,
   "license": "Apache-2.0",
   "description": "Session-scoped Codex-to-Herdr orchestration for Windows (no production dependencies)",

@@ -133,18 +133,54 @@ function privateDir(dir){
  directory(dir);verifyPrivate(dir);
 }
 function create(p,ownerHash,mode){
- // Create exclusive targets. A partial or foreign location never gets
- // adopted, overwritten, or silently cleaned up by this module.
- privateDir(p.container);privateDir(p.workspacePath);
- let probe=null,check=null;
- if(mode==='fixture'){
-  const f=path.join(p.workspacePath,PROBE),c=path.join(p.workspacePath,CHECK);
-  fs.writeFileSync(f,DRAFT,{flag:'wx',mode:0o600});
-  fs.writeFileSync(c,QA,{flag:'wx',mode:0o600});
-  probe=readExact(f).identity;check=readExact(c).identity;
+ // Prepare the entire verified fixture outside the canonical namespace. A
+ // failed ACL or file operation must not strand a half-created workspace.
+ // Keep any unverified remnants separate; never adopt or remove foreign data.
+ const container=path.join(path.dirname(p.container),DIR+'-pending-'+crypto.randomBytes(16).toString('hex'));
+ const stage={container,workspacePath:path.join(container,WORK),receipt:path.join(container,RECEIPT)};
+ let containerStamp,rootStamp,committed=false;
+ const created=[];
+ const write=(file,contents)=>{
+  fs.writeFileSync(file,contents,{flag:'wx',mode:0o600});
+  const info=readExact(file);created.push({file,identity:info.identity,bytes:info.bytes});return info.identity;
+ };
+ try{
+  privateDir(stage.container);containerStamp=directory(stage.container);
+  privateDir(stage.workspacePath);rootStamp=directory(stage.workspacePath);
+  let probe=null,check=null;
+  if(mode==='fixture'){
+   probe=write(path.join(stage.workspacePath,PROBE),DRAFT);
+   check=write(path.join(stage.workspacePath,CHECK),QA);
+  }
+  write(stage.receipt,JSON.stringify({schema:1,ownerHash,id:crypto.randomBytes(16).toString('hex'),mode,
+   container:containerStamp,root:rootStamp,probe,check}));
+  if(!['ready','empty'].includes(snapshot(stage,ownerHash).state)||!absent(p.container))
+   throw problem('The test workspace location changed during creation.');
+  // Windows refuses replacement of an existing directory. On other platforms
+  // these fixtures are test-only; the existence check also protects conflicts.
+  fs.renameSync(stage.container,p.container);committed=true;
+ }catch(error){
+  if(error?.status)throw error;
+  const detail=error?.code==='ENOSPC'?' There is not enough disk space.':
+   error?.code==='EACCES'||error?.code==='EPERM'?' Check the local folder permissions.':
+   /owner-only|ownership permissions|private Windows/i.test(error?.message||'')?' Check that Windows can verify owner-only folder permissions.':'';
+  throw problem('Test workspace creation could not finish.'+detail+' Check workspace status and try again.');
+ }finally{
+  // Roll back only exact temporary files that this attempt verified, never
+  // recursively delete, and leave any unexpected entries untouched.
+  if(!committed&&containerStamp)try{
+   if(equal(directory(stage.container),containerStamp)){
+    const rootSafe=rootStamp&&equal(directory(stage.workspacePath),rootStamp);
+    for(const item of created)try{
+     if(path.dirname(item.file)===stage.workspacePath&&!rootSafe)continue;
+     const now=readExact(item.file);
+     if(equal(now.identity,item.identity)&&now.bytes.equals(item.bytes))fs.unlinkSync(item.file);
+    }catch{}
+    if(rootSafe&&!fs.readdirSync(stage.workspacePath).length)fs.rmdirSync(stage.workspacePath);
+    if(!fs.readdirSync(stage.container).length)fs.rmdirSync(stage.container);
+   }
+  }catch{}
  }
- fs.writeFileSync(p.receipt,JSON.stringify({schema:1,ownerHash,id:crypto.randomBytes(16).toString('hex'),mode,
-  container:directory(p.container),root:directory(p.workspacePath),probe,check}),{flag:'wx',mode:0o600});
 }
 function apply({data,ownerId,plan,isIdle}={}){
  const p=paths(data),ownerHash=owner(ownerId);

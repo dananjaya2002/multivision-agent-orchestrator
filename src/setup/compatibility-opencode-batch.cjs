@@ -120,6 +120,7 @@ async function runIsolated(input,{open,approve=approved,now=Date.now,nonceToken=
   readiness=ev.verifyReadiness(acknowledgment,binding,{prompt,token,baseline,notBefore,deadline});
   if(!readiness||!await team.unarmed())throw blocked('native_proof_missing');
   try{
+   input.reportPhase?.('read_delegate');
    const intent=await request('request',assignmentId);
    const read=await runWorker({role:'reader',kind:'read',aid:assignmentId,requestIdle:intent.nativeIdle,
     verify:({raw,expected},b,requestIdle)=>ev.workerRead(raw,b,{...expected,fileHash:source.fileHash,feature:source.feature,requestIdle})});
@@ -139,6 +140,7 @@ async function runIsolated(input,{open,approve=approved,now=Date.now,nonceToken=
   }
   if(extended){
    try{
+    input.reportPhase?.('edit');
     if(!team.validFixture('editor','draft'))throw blocked('fixture_unverified');
     const aid=nonceToken(),asked=await request('request-edit',aid);
     const patch=await runWorker({role:'editor',kind:'edit',aid,requestIdle:asked.nativeIdle,verify:({raw,expected},b,requestIdle)=>{
@@ -149,6 +151,7 @@ async function runIsolated(input,{open,approve=approved,now=Date.now,nonceToken=
     stages.edit=label('passed','verified_native_edit',ev.sha(JSON.stringify([asked.receiptHash,patch.receiptHash,patch.exit.digest,input.selection.fingerprint])));
    }catch(e){stages.edit=blockedStage(e);}
    try{
+    input.reportPhase?.('test');
     if(!team.validFixture('qa','ready'))throw blocked('fixture_unverified');
     const aid=nonceToken(),asked=await request('request-check',aid);
     const probeHash=ev.sha('Feature status: ready\n'),checkHash=ev.sha(source.files['check-fixture.cjs']);

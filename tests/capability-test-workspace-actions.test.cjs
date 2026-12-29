@@ -77,3 +77,17 @@ test('isolated terminal action refuses the wrong owner, expired run, and injecte
  await assert.rejects(()=>c.action(owner,{action:'open-managed-test-terminal',runId:run}),/no longer verified/);
  assert.deepEqual(calls,[[owner,run]]);
 });
+
+test('active batch prevents separate native review and stale fixture reset without hiding approved status',async t=>{
+ const data=fixture(t),owner='owner-one';let running=false;
+ const c=create({data,platform:'win32',batchActive:()=>running,verifyIdle:async()=>true,
+  terminal:{openNativeReview:async()=>assert.fail('Must not start a new chat')}});
+ const {review}=await c.action(owner,{action:'review-create'});await c.action(owner,{action:'apply',reviewId:review.id});
+ fs.writeFileSync(p.join(review.path,'probe.txt'),'Feature status: ready\n');
+ const reset=await c.action(owner,{action:'review-reset'});running=true;
+ const state=await c.view(owner);assert.equal(state.workspace.status,'approved');assert.equal(state.workspace.canReset,false);
+ assert.equal(state.workspace.canOpenNativeReview,false);
+ await assert.rejects(()=>c.action(owner,{action:'open-native-review',runtime:'codex'}),/in use/);
+ await assert.rejects(()=>c.action(owner,{action:'apply',reviewId:reset.review.id}),/in use/);
+ running=false;assert.equal((await c.view(owner)).workspace.canReset,true);
+});

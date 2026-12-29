@@ -122,6 +122,7 @@ test('detection uses versions and status without reading or assigning roles',asy
  assert.equal(result.agents,0);
  assert.equal(result.providers[0].supported,true);
  assert.equal(result.providers[1].supported,false);
+ assert.equal(result.providers[1].integrationSupported,true,'Native 2.5.0 integration does not enable general managed capability');
 });
 
 test('OpenCode demo accepts only loopback, and cancellation does not write',async()=>{
@@ -248,4 +249,55 @@ test('init --check is JSON only and never inspects owner connection settings',as
   ask:()=>assert.fail('Unexpected prompt'),inspectConnection:()=>assert.fail('Unexpected inspection')});
  assert.equal(lines.length,1);
  assert.deepEqual(JSON.parse(lines[0]),{herdr_detected:true,herdr_reachable:true,clis:discovered('current').providers});
+});
+
+test('first install offers verified offline integrations without starting Herdr',async()=>{
+ const calls=[],prompts=[],output=[];
+ const snapshot=()=>({...discovered(calls.length?'current':'not installed',null),offlineIdle:true});
+ const result=await guidedSetup([],{
+  inspectRuntime:async()=>snapshot(),ask:async prompt=>{prompts.push(prompt);return ['1','y','n'][prompts.length-1];},
+  write:line=>output.push(line),run:async(file,args)=>calls.push([file,args]),lock:async fn=>fn(),idle:async()=>{}
+ });
+ assert.deepEqual(calls,[['herdr.exe',['integration','install','codex']]]);
+ assert.match(output.join('\n'),/Codex CLI connected to Herdr/);
+ assert.equal(result.completed,true);
+});
+
+test('offline integration requires verified stopped default and no running named sessions',async()=>{
+ for(const mode of ['stopped','named-running','unknown','wrong-endpoint','malformed']){
+  const socket='C:\\Fixture\\herdr.sock';
+  const result=await inspect({
+   find:()=> 'herdr.exe',codex:()=> 'codex.exe',openCode:()=>null,
+   run:async(file,args)=>{
+    if(file==='codex.exe')return 'codex-cli 0.180.0';
+    if(args[0]==='integration')return 'codex: not installed';
+    if(args[0]==='agent')throw Error('offline');
+    if(args[0]==='status')return JSON.stringify({status:mode==='unknown'?'unknown':'not_running',running:false,socket});
+    if(args[0]==='session')return JSON.stringify({sessions:[{name:'default',default:true,running:false,socket_path:mode==='wrong-endpoint'?'C:\\Other\\herdr.sock':socket},{name:'test',default:false,running:mode==='named-running'?true:mode==='malformed'?null:false,socket_path:'C:\\Fixture\\sessions\\test\\herdr.sock'}]});
+    throw Error('unexpected command');
+   }
+  });
+  assert.equal(result.agents,null);
+  assert.equal(result.offlineIdle,mode==='stopped',mode);
+ }
+});
+
+test('offline setup refuses an integration when its idle evidence changes after consent',async()=>{
+ let inspections=0;
+ const result=await guidedSetup([],{
+  inspectRuntime:async()=>({...discovered('not installed',null),offlineIdle:++inspections===1}),
+  ask:scripted(['1','y','n']),write:()=>{},run:()=>assert.fail('must not mutate'),
+  lock:async fn=>fn(),idle:async()=>{}
+ });
+ assert.equal(result.completed,false);
+});
+
+test('unverified Herdr inventory explains why integration was deferred',async()=>{
+ const lines=[];
+ await guidedSetup([],{
+  inspectRuntime:async()=>discovered('not installed',null),
+  ask:scripted(['n']),write:line=>lines.push(line),run:()=>assert.fail('must not mutate')
+ });
+ assert.match(lines.join('\n'),/Herdr integrations deferred/);
+ assert.match(lines.join('\n'),/multivision init/);
 });

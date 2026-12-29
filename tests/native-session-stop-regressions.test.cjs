@@ -11,7 +11,10 @@ function fixture(){
   if(args.join(' ')==='session list --json')return JSON.stringify({sessions:[{name,running:f.running,default:false,socket_path:socket,session_dir:f.dir}]});
   assert.deepEqual(args.slice(0,2),['--session',name]);
   const command=args.slice(2).join(' ');
-  if(command==='status server --json')return JSON.stringify({running:f.running,compatible:true,endpoint_compatible:true,socket});
+  if(command==='status server --json'){
+   if(f.stop&&f.delay>0){f.delay--;throw Error('endpoint closing');}
+   return JSON.stringify({running:f.running,compatible:true,endpoint_compatible:true,socket});
+  }
   if(command==='workspace list')return JSON.stringify({result:{workspaces:f.workspaces}});
   if(command==='agent list')return JSON.stringify({result:{agents:f.agents}});
   const pane={pane_id:id,workspace_id:'w1',terminal_id:f.terminal,cwd:f.cwd,tab_id:'t1',agent_status:f.agentStatus,restore_error:f.restoreError};
@@ -23,7 +26,7 @@ function fixture(){
   if(command==='workspace close w1'){f.workspaces=[];f.closed=true;return '';}
   assert.equal(command,'server stop');f.stop++;f.running=false;return '';
  };
- return {f,api:createSessionFinder({env,platform:'win32',run,exists:()=>true,missing:()=>!f.directoryRestored}),state:{sessions:{}}};
+ return {f,api:createSessionFinder({env,platform:'win32',run,exists:()=>true,missing:()=>!f.directoryRestored,sleep:async()=>{}}),state:{sessions:{}}};
 }
 test('native stop review binds a whole named session of verified idle shells; save layout and stop only confirmed endpoint',async()=>{
  const {f,api,state}=fixture(),review=await api.review(name,state);assert.equal(f.stop,0);assert.equal(review.workspaceCount,1);assert.equal(review.idlePanes.length,1);
@@ -54,4 +57,15 @@ test('session finder independently verifies the exact restore placeholder before
  const proof=await api.reviewWorkspace(name,'w1',state);assert.equal(proof.idlePanes[0][5],null);
  f.directoryRestored=true;await assert.rejects(api.applyWorkspace(proof,state));assert.equal(f.closed,undefined);
  f.directoryRestored=false;assert.equal((await api.applyWorkspace(proof,state)).state,'closed');assert.equal(f.closed,true);
+});
+
+test('shutdown waits for delayed endpoint confirmation without sending another stop',async()=>{
+ const {f,api,state}=fixture();f.delay=3;
+ const proof=await api.review(name,state);
+ assert.deepEqual(await api.apply(proof,state),{name,state:'stopped'});assert.equal(f.stop,1);
+});
+test('shutdown remains unverified if all bounded probes fail',async()=>{
+ const {f,api,state}=fixture();f.delay=20;
+ const proof=await api.review(name,state);
+ assert.deepEqual(await api.apply(proof,state),{name,state:'unverified'});assert.equal(f.stop,1);
 });

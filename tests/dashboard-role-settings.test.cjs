@@ -288,3 +288,22 @@ test('new agent saves scoped guidance and an explicit solo profile without alter
  assert.equal(worker.model,body.model);
  assert.equal(worker.appsEnabled,false);
 });
+
+test('default team members stay protected even when disabled, custom directory-only agents can be removed',t=>{
+ const {file,original,options}=fixture(t),{applyRoster}=require('../dashboard/role-settings.cjs');
+ const plans=require('../dashboard/agent-teams.cjs'),cfg=JSON.parse(fs.readFileSync(file));
+ const state={sessions:{}},owner='fixture';
+ const set=enabled=>plans.save(state,owner,{action:'set-default-team-enabled',id:plans.DEFAULT_TEAM_ID,enabled,revision:plans.view(state,owner,cfg).revision},cfg);
+ const remove=role=>applyRoster(file,{action:'remove',role,revision:revision(file)},{...options,state:()=>state});
+ for(const enabled of [true,false]){
+  set(enabled);
+  const prior=fs.readFileSync(file,'utf8');
+  assert.throws(()=>remove('qa'),{status:403});
+  assert.throws(()=>remove('ceo'),{status:403});
+  assert.equal(fs.readFileSync(file,'utf8'),prior);
+ }
+ applyRoster(file,{action:'add',role:'custom-reader',model:'example-model',revision:revision(file),agentOptions:{name:'Custom Reader',guidance:'Read and report.',profile:'note-taker',capabilities:['read'],solo:false}},options);
+ assert.equal(JSON.parse(fs.readFileSync(file)).agents.at(-1).directoryOnly,true);
+ assert.equal(remove('custom-reader').changed,true);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file)),original);
+});

@@ -357,6 +357,10 @@ test('init, preflight, status and dashboard share a private config from an unrel
   assert.ok(config.startsWith(env.HSO_DATA_DIR+path.sep));
   const before = fs.readFileSync(config,'utf8');
   assert.equal(JSON.parse(before).projects[0].path,project);
+  const freshConfig=JSON.parse(before);
+  assert.deepEqual(require('../src/config/permission-profiles.cjs').capabilitiesFor(freshConfig.agents.find(a=>a.role==='notetaker')),['read','edit']);
+  const starter=require('../dashboard/agent-teams.cjs').view({},'fixture',freshConfig).templates.find(t=>t.id==='demo-studio');
+  assert.equal(starter.available,true);assert.equal(starter.members.length,4);
   assert.equal(JSON.parse(run('init','demo',project).stdout).changed,false);
   assert.equal(JSON.parse(run('project','init','demo',project).stdout).changed,false);
   assert.equal(run('init','other',project).status,1);

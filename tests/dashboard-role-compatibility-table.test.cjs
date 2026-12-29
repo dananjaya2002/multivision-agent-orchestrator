@@ -32,7 +32,7 @@ test('managed-first capability table separates direct diagnostics and retains ex
  let results=[{...fixed,executionPath:'managed-worker',latest:{result:'passed'}},
   {...fixed,profileIdentity:'wrong',latest:{result:'passed'}},{...fixed,version:'old',latest:{result:'passed'}}];
  const context=vm.createContext({get:id=>ids[id],document:{createElement:make,get activeElement(){return focus;}},
-  settings:owner,runtimeInventory,runtimeLabels:{opencode:'OpenCode'},failedReadinessChecks:stale,
+  settings:owner,runtimeInventory,runtimeLabels:{opencode:'OpenCode'},failedReadinessChecks:stale,resetComplete:false,
   setTimeout(){return ++polls;},clearTimeout(){},async read(url,opts){
    requests.push({url,body:opts?.body?JSON.parse(opts.body):null});
    if(opts?.method==='POST'){results.push({...fixed,latest:{taskId:'abcdefabcd',running:true}});return {taskId:'abcdefabcd'};}

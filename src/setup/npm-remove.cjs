@@ -258,4 +258,4 @@ async function guidedRemove(args,{
   if(exact(work)&&path.dirname(work)===fs.realpathSync.native(os.tmpdir()))fs.rmSync(work,{recursive:true,force:true});
  }
 }
-module.exports={guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle,reviewIdleHerdrServer,stopIdleHerdrServer};
+module.exports={guidedRemove,herdrPlan,removeHerdr,ensurePackageIdle,reviewIdleHerdrServer,stopIdleHerdrServer,packageProcesses,herdrProcessCount};

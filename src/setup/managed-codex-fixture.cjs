@@ -166,7 +166,7 @@ function serve(args){
  let handle;
  try{handle=createReadTool(args[0],args[1],args.length===4?managedOptions(...args):{});}catch{process.exitCode=2;return;}
  const lines=require('node:readline').createInterface({input:process.stdin,crlfDelay:Infinity});
- const timer=setTimeout(()=>{lines.close();process.stdin.destroy();},args.length===4?220000:115000);
+ const timer=setTimeout(()=>{lines.close();process.stdin.destroy();},args.length===4?325000:115000);
  timer.unref();
  lines.on('close',()=>clearTimeout(timer));
  lines.on('line',line=>{
