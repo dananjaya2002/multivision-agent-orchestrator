@@ -8,6 +8,9 @@ const PREFIX='hso_client_',ID=/^hso_client_[a-f0-9]{32}$/,TOKEN=/^[a-f0-9]{64}$/
 const ACCESS=new Set(['read','submit','edit']),ACTIVE=new Set(['queued','starting','running','awaiting_report']);
 const TTL_MS=7*24*60*60*1000,MAX_PROFILES=32;
 const VERIFIED_PRIVATE_ACLS=new Map();
+// Windows PowerShell cold startup under CI/AV load can exceed 10s. Keep
+// one bounded creation attempt: a timeout may already have created the target.
+const PRIVATE_ACL_CREATE_TIMEOUT_MS=30000;
 const PRIVATE_ACL_SCRIPT=[
  "$ErrorActionPreference='Stop'",
  "$ProgressPreference='SilentlyContinue'",
@@ -91,11 +94,14 @@ function createPrivateWindowsTarget(target,contents){
  ].join(';');
  try{
   execFileSync(powershell,['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{
-   windowsHide:true,timeout:10000,encoding:'utf8',input:contents,
+   windowsHide:true,timeout:PRIVATE_ACL_CREATE_TIMEOUT_MS,encoding:'utf8',input:contents,
    stdio:['pipe','ignore','pipe'],
    env:{SystemRoot:systemRoot,windir:systemRoot,PATH:process.env.PATH,TEMP:process.env.TEMP,TMP:process.env.TMP,HSO_NEW_CREDENTIAL_TARGET:target},
   });
- }catch{throw new Error('Could not create owner-only Windows client '+(directory?'credential directory':'credential file')+'.');}
+ }catch(error){
+  const reason=error?.code==='ETIMEDOUT'?' (creation timed out; target was not verified)':'';
+  throw new Error('Could not create owner-only Windows client '+(directory?'credential directory':'credential file')+reason+'.');
+ }
 }
 function createPrivateWindowsDirectory(target){
  if(process.platform!=='win32'||typeof target!=='string'||!path.isAbsolute(target))

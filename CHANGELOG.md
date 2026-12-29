@@ -2,6 +2,8 @@
 
 ## 1.0.13 (unreleased)
 
+- Allow a bounded 30-second Windows owner-only credential creation attempt; preserve independent ACL verification and fail closed without retry on uncertain creation.
+
 - Simplify Doctor and Preflight: show stable Node.js 24 and newer as OK, retain actionable older-version warnings and optional update review below 24, use the neutral “Choose a model” label, and omit the verbose live-verification checklist from text output.
 - Address the delayed native dispatch race in synthetic Codex compatibility checks without weakening exact assignment, native capability and exit evidence requirements.
 

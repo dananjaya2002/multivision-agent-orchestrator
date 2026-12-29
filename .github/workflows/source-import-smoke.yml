@@ -55,7 +55,7 @@ jobs:
           node --test --test-concurrency=2
           tests/assignment-final-wait.test.cjs tests/capability-edit-grant.test.cjs
           tests/capability-edit-terminal.test.cjs tests/capability-qa-grant.test.cjs
-          tests/capability-test-terminal.test.cjs tests/capability-test-workspace-actions.test.cjs
+          tests/capability-test-terminal.test.cjs tests/capability-test-workspace-actions.test.cjs tests/client-acl-create-timeout.test.cjs
           tests/capability-test-workspace.test.cjs tests/ceo-broker-routine-approvals.test.cjs tests/ceo-rehearsal.test.cjs
           tests/codex-direct-text.test.cjs tests/codex-direct-work.test.cjs
           tests/compatibility-batch.test.cjs tests/compatibility-live-view.test.cjs tests/compatibility-codex-batch.test.cjs
@@ -152,7 +152,7 @@ jobs:
           tests/node-version-policy.test.cjs tests/verified-file.test.cjs tests/owned-native-paths.test.cjs
           tests/setup-version.test.cjs tests/setup-wizard.test.cjs tests/first-run-cli.test.cjs
           tests/preflight.test.cjs tests/preflight-output.test.cjs
-          tests/capability-test-workspace.test.cjs tests/capability-test-workspace-actions.test.cjs
+          tests/capability-test-workspace.test.cjs tests/capability-test-workspace-actions.test.cjs tests/client-acl-create-timeout.test.cjs
           tests/compatibility-codex-batch.test.cjs tests/compatibility-codex-native-work.test.cjs tests/compatibility-opencode-batch.test.cjs
           tests/managed-codex-fixture.test.cjs tests/opencode-v2-managed-qa.test.cjs
           tests/ceo-prompt-recovery.test.cjs tests/report-tool.test.cjs tests/saved-role-session.test.cjs tests/background-history.test.cjs
