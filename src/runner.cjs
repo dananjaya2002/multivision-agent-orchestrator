@@ -321,7 +321,9 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
    }
    return rec.resumeSessionId?adapter.resume(rec,startupTimeoutMs,options):adapter.start(rec,startupTimeoutMs,options);
   },
-  {maxSamples:Math.ceil(startupTimeoutMs/3000)+1});
+  {maxSamples:Math.ceil(startupTimeoutMs/3000)+1,
+   probe:args=>c.herdr(args,{timeoutMs:1500}),
+   readScreen:()=>c.readHerdrAgent(rec.paneId,'visible',40,{timeoutMs:1500})});
  rec.phase='started';rec.agentStartedAt=c.ISO();await saveAgent(sid,role,rec);
  const ready=await initializeAgent(sid,role,rec,s,cwd);
  await require('./layout/team-presentation.cjs').labelAgent(ready,s.projectKey);

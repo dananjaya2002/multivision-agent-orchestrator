@@ -2,7 +2,7 @@
 // Internal owner-reviewed one-shot fixed check. No owner chat/API can supply
 // this grant. Share the existing fixture lock with Edit/reset to prevent overlap.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const identity=require('../project-identity.cjs'),workspace=require('../setup/capability-test-workspace.cjs');
+const identity=require('../project-directory.cjs'),workspace=require('../setup/capability-test-workspace.cjs');
 const fixed=require('../evidence/fixed-qa-contract.cjs'),editLock=require('./capability-reservation-lock.cjs');
 const fingerprint=require('../runtimes/runtime-binding.cjs');
 const heldReviews=new WeakMap(),TTL=240000;
@@ -107,7 +107,7 @@ function allowsOverlay(cfg,file,env=process.env){
      !same(fs.realpathSync.native(root),root)||!same(fs.realpathSync.native(appData),appData)||
      !path.isAbsolute(env.HERDR_SOCKET_PATH||'')||env.HERDR_SESSION!=='mv-qa-'+runId||
      !env.HERDR_SOCKET_PATH.toLowerCase().replaceAll('/','\\').endsWith('\\sessions\\mv-qa-'+runId+'\\herdr.sock'))return false;
-  const saved=activeReservation(data,require('../common.cjs').localOwnerId());
+  const saved=activeReservation(data,require('../local-owner-id.cjs').localOwnerId());
   return saved?.runId===runId&&exact(cfg,overlay({model:saved.grant.model,ceoModel:saved.selected.ceoModel,
    projectKey:projectKey(runId),workspacePath:saved.grant.workspace.path}));
  }catch{return false;}

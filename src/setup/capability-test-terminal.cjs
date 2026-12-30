@@ -32,9 +32,8 @@ const messages={
  native_approval:'The native runtime is waiting for your decision in its existing test terminal.'
 };
 function depsFor(options){
- const common=()=>require('../common.cjs');
- return {owner:()=>common().localOwnerId(), sessionTag:id=>common().sessionTag(id),
-  run:(...args)=>common().runCommand(...args), projects:require('../project-identity.cjs'),
+ return {owner:require('../local-owner-id.cjs').localOwnerId, sessionTag:require('../session-identity.cjs').sessionTag,
+  run:require('../process-command.cjs').runCommand, projects:require('../project-directory.cjs'),
   assertAgent:(...args)=>require('../sessions/owned-agent.cjs').assertIdentity(...args),
   prepare:options=>require('../../dashboard/open-herdr.cjs').prepare(options),
   focus:(...args)=>require('../../dashboard/focus-herdr-window.cjs').focusWindowsTerminal(...args),

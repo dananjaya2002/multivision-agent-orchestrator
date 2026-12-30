@@ -2,7 +2,7 @@
 // Internal owner-dashboard grant for one synthetic OpenCode Edit. Never
 // accepts arbitrary projects, file lists, goals, CLI flags, or agent settings.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const identities=require('../project-identity.cjs');
+const identities=require('../project-directory.cjs');
 const workspace=require('../setup/capability-test-workspace.cjs');
 const planner=require('../../dashboard/connections/test-workspace-managed-edit.cjs');
 const bindings=require('../runtimes/runtime-binding.cjs');

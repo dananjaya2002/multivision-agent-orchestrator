@@ -147,7 +147,7 @@ function assignmentFinal(record,task,role,home){return require('../evidence/qa-t
 function legacyQaFinal(record,task){return require('../evidence/qa-transcript.cjs').qaFinal(record,task);}
 function observeExecution(record,task,report){return {...require('../evidence/codex-execution-evidence.cjs').observe(record,task,report),source:'codex_native_events'};}
 function interactiveBlocker(screen){return c().interactiveBlocker(screen);}
-function inspectFailedStartup(record){return require('./failed-startup-exit.cjs').inspect(record);}
+function inspectFailedStartup(record){return require('./failed-startup-exit.cjs').inspect(record,{herdr:(...args)=>c().herdr(...args),readHerdrPane:(...args)=>c().readHerdrPane(...args)});}
 function getCapabilities(){return {harness:'codex',runtime:'herdr',enabled:true,launch:true,delegate:true,graceful_exit:true,context_resume:'verified_native_session_only',execution_evidence:'supported_native_shell_events',approval_handling:'owner_interactive_only',usage:'unavailable',live_acceptance:'required'};}
 const {unavailableUsage:getUsage}=require('./usage.cjs');
 module.exports=Object.freeze({needsBroker,teamLaunchArgs,id:'codex',herdrKind:'codex',assertSession,start,resume,delegate,getStatus,getReport,getCapabilities,getUsage,stop,sandboxForRole,contextKey,candidateContext,rememberContext,archiveContext,discoverContext,waitForAcknowledgment,readOwnedPane,assignmentFinal,legacyQaFinal,observeExecution,interactiveBlocker,inspectFailedStartup,modelArgs,executableNames});

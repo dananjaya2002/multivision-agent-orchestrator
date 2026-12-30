@@ -1,7 +1,8 @@
 'use strict';
 const fs=require('node:fs');
 const path=require('node:path');
-const c=require('../common.cjs');
+const transport=require('../runtimes/herdr-transport.cjs');
+const {ISO}=require('../time.cjs');
 
 // Persist observations, never terminal text, argv, hook context or credentials.
 function summarize(result) {
@@ -29,13 +30,13 @@ function summarizeExplanation(result) {
  return out;
 }
 async function startWithDiagnostics(rec,directory,start,options={}) {
- const probe=options.probe||((args)=>c.herdr(args,{timeoutMs:1500}));
- const readScreen=options.readScreen||(()=>c.readHerdrAgent(rec.paneId,'visible',40,{timeoutMs:1500}));
+ const probe=options.probe||((args)=>transport.herdr(args,{timeoutMs:1500}));
+ const readScreen=options.readScreen||(()=>transport.readHerdrAgent(rec.paneId,'visible',40,{timeoutMs:1500}));
  const interval=options.intervalMs??3000;
  const file=path.join(directory,`${rec.role}-startup-${Date.now()}.jsonl`);
  try{fs.mkdirSync(directory,{recursive:true});}catch{return start();}
  let writeFailed=false;
- function write(row){try{fs.appendFileSync(file,JSON.stringify({at:c.ISO(),...row})+'\n','utf8');}catch{writeFailed=true;}}
+ function write(row){try{fs.appendFileSync(file,JSON.stringify({at:ISO(),...row})+'\n','utf8');}catch{writeFailed=true;}}
  async function sample(stage){
   for(const [kind,args] of [
    ['agent',['agent','get',rec.paneId]],
