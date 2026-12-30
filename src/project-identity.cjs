@@ -5,6 +5,7 @@ const {directoryIdentity}=require('./verified-file.cjs');
 const c=()=>require('./common.cjs');
 class IdentityMismatch extends Error {}
 const {samePath}=require('./path-comparison.cjs');
+const {equal}=require('./project-identity-comparison.cjs');
 function directory(value){
  if(typeof value!=='string'||!path.isAbsolute(value))throw new Error('Project directory must be absolute');
  try{const real=fs.realpathSync.native(value),st=fs.statSync(real,{bigint:true});if(!st.isDirectory()||st.ino===0n)throw Error();
@@ -16,7 +17,6 @@ function directory(value){
   return {schema:1,path:real,device,inode};
  }catch{throw new Error('Project directory identity unavailable; inspect the configured directory');}
 }
-function equal(a,b){return !!a&&!!b&&a.schema===1&&b.schema===1&&samePath(a.path,b.path)&&typeof a.device==='string'&&a.device===b.device&&typeof a.inode==='string'&&a.inode===b.inode;}
 function resolve(key){const p=c().projectForKey(key),identity=directory(p.path);return {...p,path:identity.path,identity};}
 function assertBinding(key,binding){if(!binding)throw new Error('Project directory binding missing; submit a fresh authorized task or re-enroll the client');const p=resolve(key);if(!equal(binding,p.identity))throw new IdentityMismatch('Project directory identity changed after authorization; obtain fresh owner authorization');return p;}
 function assertTask(t){

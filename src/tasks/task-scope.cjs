@@ -41,7 +41,7 @@ function fixedQa(t,role){
     t.allowFileEdits!==false||t.mode!=='read_only'||t.checkoutMode!=='direct'||t.artifactStorage!=='private_read_only'||t.gitCheckpoint||
     !s||s.implementation||s.testing||s.required_roles.length||s.qa_test_paths.length||s.opencode_read||s.opencode_edit||
     !/^[a-f0-9]{64}$/.test(f.revision||'')||!require('../runtimes/opencode-model.cjs').validManagedModel(f.model)||
-    !require('../project-identity.cjs').equal(t.checkoutIdentity,f.workspace))throw new Error('Invalid private fixed QA task scope');
+    !require('../project-identity-comparison.cjs').equal(t.checkoutIdentity,f.workspace))throw new Error('Invalid private fixed QA task scope');
  return role===undefined||role==='qa'?{role:'qa',version:'2.5.0',model:f.model,fixed:true}:null;
 }
 function nativeDirectoryEdit(t,role){

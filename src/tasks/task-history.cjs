@@ -49,7 +49,7 @@ function locateForCaller(callerId,taskId,state=c.readState(),mutate=false){
  const ownerId=assertCaller(callerId,state),found=locate(taskId,ownerId,state);
  if(clients.reserved(callerId)){
   const caller=state.sessions[callerId];
-  if(found.task.projectKey!==caller.projectKey||!require('../project-identity.cjs').equal(caller.projectIdentity,found.task.projectIdentity)||mutate&&found.session.id!==callerId)throw new Error('Task is outside this client profile');
+  if(found.task.projectKey!==caller.projectKey||!require('../project-identity-comparison.cjs').equal(caller.projectIdentity,found.task.projectIdentity)||mutate&&found.session.id!==callerId)throw new Error('Task is outside this client profile');
   if(mutate)clients.requireMutation(caller);
  }
  return found;
@@ -65,7 +65,7 @@ function list(callerId,options={},dashboard=null){
  if(options.project_key!==undefined)c.projectForKey(options.project_key);
  const identity=clients.reserved(callerId)&&!ownerView?state.sessions[callerId].projectIdentity:undefined;
  const needIdentity=clients.reserved(callerId)&&!ownerView;
- return taskList(state,ownerId,options,dashboard,ownerView?c.config().projects:null,needIdentity?task=>require('../project-identity.cjs').equal(identity,task.projectIdentity):()=>true);
+ return taskList(state,ownerId,options,dashboard,ownerView?c.config().projects:null,needIdentity?task=>require('../project-identity-comparison.cjs').equal(identity,task.projectIdentity):()=>true);
 }
 
 // Only the authenticated local owner dashboard may call this no-project view.
@@ -189,7 +189,7 @@ function dashboardOwnerRead(callerId,taskId,state,{overview=false,reportOnly=fal
  if(owner!==c.localOwnerId())throw new Error('Local dashboard owner does not match task history');
  const caller=state.sessions[callerId],entry=locate(taskId,owner,state);
  const inProject=!overview&&entry.task.projectKey===caller.projectKey&&
-  require('../project-identity.cjs').equal(entry.task.projectIdentity,caller.projectIdentity);
+  require('../project-identity-comparison.cjs').equal(entry.task.projectIdentity,caller.projectIdentity);
  return ownerTaskView(entry,c.config().projects,inProject,reportOnly);
 }
 function dashboardLocalRead(taskId,state,projects,reportOnly=false){

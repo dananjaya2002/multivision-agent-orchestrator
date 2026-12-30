@@ -210,7 +210,7 @@ function currentReadReport(session,task,home,lane){
     rows.slice(end+1).some(r=>user(r)||event(r,[...starts,...ends])))throw invalid();
  const contexts=rows.slice(start+1,end).filter(r=>r.type==='turn_context');
  if(!contexts.length||contexts.some(r=>r.payload?.turn_id!==turn||r.payload.model!==lane.selectedModel||
-    !require('../project-identity.cjs').samePath(r.payload.cwd,worker.cwd)))throw invalid();
+    !require('../path-comparison.cjs').samePath(r.payload.cwd,worker.cwd)))throw invalid();
  const proof=extractTurns(rows,worker,value=>match(value)&&sha(value)===assignment.promptHash,lane.selectedModel);
  if(!proof)throw invalid();
  const report=parseReport(proof.final,id,role);

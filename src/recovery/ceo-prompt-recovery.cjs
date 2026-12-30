@@ -1,5 +1,5 @@
 'use strict';
-const projects=require('../project-identity.cjs');
+const {samePath}=require('../path-comparison.cjs');
 const {readVerifiedPrefix}=require('../verified-file.cjs');
 const owned=require('../sessions/owned-agent.cjs');
 const c=require('../common.cjs');
@@ -17,7 +17,7 @@ function readTurn(file,sessionId,record,turnTag){
  }catch{return null;}
  try{
   const meta=JSON.parse(rows.shift());
-  if(meta.type!=='session_meta'||meta.payload?.id!==sessionId||!projects.samePath(meta.payload.cwd,record.cwd))return null;
+  if(meta.type!=='session_meta'||meta.payload?.id!==sessionId||!samePath(meta.payload.cwd,record.cwd))return null;
  }catch{return null;}
  let acknowledged=false,turnId=null,seen=false,final=null,complete=false;
  for(const line of rows){

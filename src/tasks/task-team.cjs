@@ -18,7 +18,7 @@ function useReview(grant,{state,session,project,goal,cfg,now=Date.now()}){
  reviews.delete(grant);
  if(saved.expires<=now||saved.owner!==session.ownerId||saved.enrollmentId!==session.id||
     saved.projectKey!==project.key||saved.goal!==goal||
-    !require('../project-identity.cjs').equal(saved.projectIdentity,project.identity))fail('approval expired or the owner, project or brief changed');
+    !require('../project-identity-comparison.cjs').equal(saved.projectIdentity,project.identity))fail('approval expired or the owner, project or brief changed');
  if([session.ceo,...Object.values(session.workers||{})].some(role=>role&&role.phase!=='exited'))
   fail('retire this project session’s existing team before starting the reviewed read-only run');
  const latest=saved.latest(state,cfg,now);
