@@ -15,9 +15,11 @@ function fixture(){
  return {dir,t,r,output};
 }
 let root;
-// Report-store is the only filesystem boundary substituted in these policy tests.
+// Substitute artifact location and metadata facade in these policy tests.
 const reportFile=require.resolve('../src/tasks/report-store.cjs');
 require.cache[reportFile]={id:reportFile,filename:reportFile,loaded:true,exports:{directory:()=>root}};
+const reportFiles=require.resolve('../src/tasks/report-files.cjs');
+require.cache[reportFiles]={id:reportFiles,filename:reportFiles,loaded:true,exports:{directory:()=>root}};
 function withFixture(fn){const f=fixture();root=f.dir;try{fn(f);}finally{fs.rmSync(f.dir,{recursive:true,force:true});}}
 test('release requires current settled assignment and a ready owned specialist',()=>withFixture(({t,r})=>{
  assert.doesNotThrow(()=>R.eligible(t,'cto',r));

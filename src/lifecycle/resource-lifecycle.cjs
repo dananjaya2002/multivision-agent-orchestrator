@@ -18,8 +18,8 @@ function eligible(t,role,r){
  if((t.handoverRequests||[]).some(x=>(x.sourceRole===role||x.targetRole===role)&&(x.blocking||x.status==='accepted')&&!assignments.resolved(t,x)))throw new Error('Specialist has an unresolved required handover; retain it');
 }
 function readOwned(task,file,expectedName){
- const dir=fs.realpathSync(require('../tasks/report-store.cjs').directory(task));
- if(typeof file!=='string'||!expectedName(path.basename(file))||path.dirname(fs.realpathSync(file))!==dir||path.dirname(path.resolve(file))!==path.resolve(require('../tasks/report-store.cjs').directory(task)))throw new Error('Report is not in the owned task directory');
+ const dir=fs.realpathSync(require('../tasks/report-files.cjs').directory(task));
+ if(typeof file!=='string'||!expectedName(path.basename(file))||path.dirname(fs.realpathSync(file))!==dir||path.dirname(path.resolve(file))!==path.resolve(require('../tasks/report-files.cjs').directory(task)))throw new Error('Report is not in the owned task directory');
  const stat=fs.lstatSync(file);
  if(!stat.isFile()||stat.isSymbolicLink()||stat.size>2*1024*1024)throw new Error('Report is not a bounded regular file');
  return fs.readFileSync(file);
@@ -58,12 +58,12 @@ function archiveReport(task,role,id){
  }
  if(!parsed||JSON.stringify(parsed)!==JSON.stringify(result?.report))throw new Error('Saved report does not match the current assignment');
  const file=role+'-release-'+id+'.txt';
- fs.writeFileSync(path.join(require('../tasks/report-store.cjs').directory(task),file),bytes,{flag:'wx',mode:0o600});
+ fs.writeFileSync(path.join(require('../tasks/report-files.cjs').directory(task),file),bytes,{flag:'wx',mode:0o600});
  return {file,sha256:hash(bytes),bytes:bytes.length};
 }
 function readArchive(task,r){
  if(!r||!ID.test(r.id)||!ROLE.test(r.role)||r.report?.file!==r.role+'-release-'+r.id+'.txt')throw new Error('Invalid release report reference');
- const bytes=readOwned(task,path.join(require('../tasks/report-store.cjs').directory(task),r.report.file),n=>n===r.report.file);
+ const bytes=readOwned(task,path.join(require('../tasks/report-files.cjs').directory(task),r.report.file),n=>n===r.report.file);
  if(bytes.length!==r.report.bytes||hash(bytes)!==r.report.sha256)throw new Error('Archived release report integrity mismatch');
  return bytes.toString('utf8');
 }

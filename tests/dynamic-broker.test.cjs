@@ -14,6 +14,8 @@ require('node:test').after(()=>fs.rmSync(root,{recursive:true,force:true}));
 const project=path.join(root,'project'),isolated=path.join(root,'task'),data=path.join(root,'data');
 fs.mkdirSync(project);
 fs.mkdirSync(data);
+// Direct artifact helpers may no longer go through the mocked common facade.
+process.env.HSO_DATA_DIR=data;
 const git=(...args)=>require('node:child_process').execFileSync('git',['-C',project,...args],{encoding:'utf8'}).trim();
 git('init','-b','main');fs.writeFileSync(path.join(project,'.gitignore'),'/.multivision-artifacts/\n');
 git('add','.gitignore');git('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','fixture');

@@ -250,7 +250,7 @@ function verifyNative(session,task,marker,home,{directory,statePath,nonce,expect
  const {exactCall,nativeRead,workerFinal}=workerReadChecks(workerProof,marker,id,role,selectedModel);
  const contains=x=>selectedModel?hasSyntheticMarker(x,marker):typeof x==='string'&&x.includes(marker);
  let report=false;
- try{report=contains(require('../tasks/report-store.cjs').readWorker(task,role,task.workerReports[role]));}catch{}
+ try{report=contains(require('../tasks/report-files.cjs').readWorker(task,role,task.workerReports[role]));}catch{}
  const final=workerFinal&&contains(ceoProof?.final);
  const read=!!(exactCall&&nativeRead&&report&&workerFinal);
  let brokerHandoff=!selectedModel;

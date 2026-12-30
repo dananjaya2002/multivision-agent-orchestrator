@@ -89,7 +89,7 @@ function record(t,role,report,transcript,file,receipt,now){
 function view(t){return {retry_limit_per_role:MAX_RETRIES,attempts:(t.assignmentAttempts||[]).map(a=>({assignment_id:a.id,role:a.role,...(a.agentId?{agent_id:a.agentId,purpose:a.purpose}:{}),kind:a.kind,previous_assignment_id:a.previous,started_at:a.startedAt,status:a.status,recorded_at:a.recordedAt||null,invalidated_at:a.invalidatedAt||null,report_file:a.reportFile||null,report_sha256:a.reportSha256||null,verification:a.verification||null,...(a.nativeReadEvidence?{native_read_evidence:a.nativeReadEvidence}:{}),execution_source_sha256:a.executionSourceSha256||null}))};}
 function assertReports(t){
  if(!V.required(t))return;
- const root=require('../tasks/report-store.cjs').directory(t);
+ const root=require('../tasks/report-files.cjs').directory(t);
  for(const a of t.assignmentAttempts||[]){
   if(!a.reportSha256)continue;
   if(typeof a.reportFile!=='string'||!a.reportFile.startsWith(a.role+'-read-')||!/^\d+\.txt$/.test(a.reportFile.slice(a.role.length+6))||path.basename(a.reportFile)!==a.reportFile)throw new Error('Invalid assignment history report reference');

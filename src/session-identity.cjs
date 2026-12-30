@@ -1,0 +1,6 @@
+'use strict';
+const crypto=require('node:crypto');
+// Preserve persisted session tags and the original session-ID validation contract.
+function sessionTag(sessionId) { return crypto.createHash('sha256').update(sessionId).digest('hex').slice(0, 10); }
+function assertSessionId(id) { if (typeof id !== 'string' || !/^[A-Za-z0-9_:.\-]{8,128}$/.test(id)) throw new Error('session_id must be the session ID from the Codex SessionStart hook'); }
+module.exports={sessionTag,assertSessionId};

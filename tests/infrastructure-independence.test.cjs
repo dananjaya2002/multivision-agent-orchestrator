@@ -65,3 +65,30 @@ test('state persistence and process-only checkout/endpoint helpers load without 
  assert.ifError(result.error);
  assert.equal(result.status,0,result.stderr);
 });
+
+test('report file operations, session tags and path comparison do not load application policy',t=>{
+ const data=fs.mkdtempSync(path.join(os.tmpdir(),'mv-report-files-'));
+ t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+ const script=`
+  const assert=require('node:assert/strict'),path=require('node:path');
+  const {sessionTag,assertSessionId}=require('./src/session-identity.cjs');
+  const {samePath}=require('./src/path-comparison.cjs');
+  const reports=require('./src/tasks/report-files.cjs');
+  const task={projectKey:'fixture',id:'0123456789',createdAt:'2026-12-29T00:00:00Z'};
+  assert.equal(sessionTag('fixture-session-0123'),'23e84b0654');
+  assert.doesNotThrow(()=>assertSessionId('fixture-session-0123'));
+  assert.ok(samePath(reports.ROOT,path.join(process.env.HSO_DATA_DIR,'reports')));
+  const final=reports.writeOwned(task,'REPORT.md','fixture result');
+  assert.equal(reports.readFinal({...task,reportPath:final}),'fixture result');
+  const capture=reports.workerCapture(task,'engineer','fixture capture');
+  assert.equal(reports.readWorker(task,'engineer',capture),'fixture capture');
+  for(const module of ['./src/common.cjs','./src/project-identity.cjs','./src/tasks/report-store.cjs',
+   './src/tasks/task-milestones.cjs','./src/lifecycle/resource-lifecycle.cjs','./src/monitoring/monitoring.cjs'])
+   assert.equal(Boolean(require.cache[require.resolve(module)]),false,'Report artifact I/O loaded '+module);
+ `;
+ const result=spawnSync(process.execPath,['-e',script],{
+  cwd:root,env:{...process.env,HSO_DATA_DIR:data,HSO_TEST_MODE:'1'},encoding:'utf8',windowsHide:true,timeout:10000
+ });
+ assert.ifError(result.error);
+ assert.equal(result.status,0,result.stderr);
+});

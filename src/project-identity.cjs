@@ -4,8 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {directoryIdentity}=require('./verified-file.cjs');
 const c=()=>require('./common.cjs');
 class IdentityMismatch extends Error {}
-const norm=v=>process.platform==='win32'?v.toLowerCase():v;
-function samePath(a,b){return typeof a==='string'&&typeof b==='string'&&norm(path.resolve(a))===norm(path.resolve(b));}
+const {samePath}=require('./path-comparison.cjs');
 function directory(value){
  if(typeof value!=='string'||!path.isAbsolute(value))throw new Error('Project directory must be absolute');
  try{const real=fs.realpathSync.native(value),st=fs.statSync(real,{bigint:true});if(!st.isDirectory()||st.ino===0n)throw Error();

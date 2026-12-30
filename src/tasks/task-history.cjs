@@ -204,7 +204,7 @@ function ownerTaskView({session,task},projects,inProject,reportOnly){
   in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session),
   attention:dashboardAttention(task),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
  if(!reportOnly)return {view:{...view,dashboard},inProject};
- const content=require('./report-store.cjs').readFinal(task,session);
+ const content=require('./report-files.cjs').readFinal(task,session);
  return {...view,report_excerpt:content.slice(-16000),report_available:!!content};
 }
 function dashboardDetails(callerId,taskId,state){
@@ -244,7 +244,7 @@ async function monitor(callerId,taskId,options={},binding=null,acceptedReceipt=n
 }
 function report(callerId,taskId,acceptedReceipt=null){
  const {session,task}=locateForRead(callerId,taskId,c.readState(),acceptedReceipt);
- const content=require('./report-store.cjs').readFinal(task,session);
+ const content=require('./report-files.cjs').readFinal(task,session);
  return {...statusView(session,task),report_excerpt:content.slice(-16000),
   report_available:!!content,notice:'Saved reports can outlive their agents. Verify claimed test results before merging.'};
 }

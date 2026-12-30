@@ -265,7 +265,7 @@ async function nativeCeoFinal(record,task){
  const role=roles[0],assignmentId=task.assignmentIds?.[role],buffer=task.workerReports?.[role];
  if(!buffer||!require('../assignments/assignment-evidence.cjs').completed(task,role))return null;
  let text;
- try{text=require('../tasks/report-store.cjs').readWorker(task,role,buffer).slice(-25000);}
+ try{text=require('../tasks/report-files.cjs').readWorker(task,role,buffer).slice(-25000);}
  catch{return null;}
  if(!text)return null;
  const live=await ready(record);

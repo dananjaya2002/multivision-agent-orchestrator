@@ -50,10 +50,6 @@
       ],
       [
         "src/assignments/assignment-attempts.cjs",
-        "src/tasks/report-store.cjs"
-      ],
-      [
-        "src/assignments/assignment-attempts.cjs",
         "src/tasks/task-scope.cjs"
       ],
       [
@@ -235,10 +231,6 @@
       [
         "src/evidence/managed-codex-proof.cjs",
         "src/sessions/saved-role-session.cjs"
-      ],
-      [
-        "src/evidence/managed-codex-proof.cjs",
-        "src/tasks/report-store.cjs"
       ],
       [
         "src/evidence/qa-transcript.cjs",
@@ -990,10 +982,6 @@
       ],
       [
         "src/runtimes/opencode.cjs",
-        "src/tasks/report-store.cjs"
-      ],
-      [
-        "src/runtimes/opencode.cjs",
         "src/tasks/task-scope.cjs"
       ],
       [
@@ -1326,19 +1314,11 @@
       ],
       [
         "src/tasks/report-store.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/tasks/report-store.cjs",
         "src/lifecycle/resource-lifecycle.cjs"
       ],
       [
         "src/tasks/report-store.cjs",
         "src/monitoring/monitoring.cjs"
-      ],
-      [
-        "src/tasks/report-store.cjs",
-        "src/project-identity.cjs"
       ],
       [
         "src/tasks/report-store.cjs",
@@ -1371,10 +1351,6 @@
       [
         "src/tasks/task-history.cjs",
         "src/project-identity.cjs"
-      ],
-      [
-        "src/tasks/task-history.cjs",
-        "src/tasks/report-store.cjs"
       ],
       [
         "src/tasks/task-history.cjs",
@@ -1689,8 +1665,16 @@
       "src/common.cjs"
     ],
     [
+      "src/assignments/assignment-attempts.cjs",
+      "src/tasks/report-store.cjs"
+    ],
+    [
       "src/diagnostics/cleanup-log.cjs",
       "src/common.cjs"
+    ],
+    [
+      "src/evidence/managed-codex-proof.cjs",
+      "src/tasks/report-store.cjs"
     ],
     [
       "src/lifecycle/specialist-lifecycle.cjs",
@@ -1709,6 +1693,10 @@
       "src/setup/herdr-task-environment.cjs"
     ],
     [
+      "src/runtimes/opencode.cjs",
+      "src/tasks/report-store.cjs"
+    ],
+    [
       "src/setup/capability-test-terminal.cjs",
       "dashboard/open-herdr.cjs"
     ],
@@ -1725,8 +1713,20 @@
       "src/common.cjs"
     ],
     [
+      "src/tasks/report-store.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/tasks/report-store.cjs",
+      "src/project-identity.cjs"
+    ],
+    [
       "src/tasks/task-history.cjs",
       "src/tasks/git-checkpoint.cjs"
+    ],
+    [
+      "src/tasks/task-history.cjs",
+      "src/tasks/report-store.cjs"
     ],
     [
       "src/tasks/task-workspace.cjs",
@@ -1771,7 +1771,6 @@
     "New circular edge: src/evidence/managed-codex-proof.cjs -> src/assignments/assignment-evidence.cjs",
     "New circular edge: src/evidence/managed-codex-proof.cjs -> src/project-identity.cjs",
     "New circular edge: src/evidence/managed-codex-proof.cjs -> src/sessions/saved-role-session.cjs",
-    "New circular edge: src/evidence/managed-codex-proof.cjs -> src/tasks/report-store.cjs",
     "New circular edge: src/evidence/qa-transcript.cjs -> src/assignments/report-tool.cjs",
     "New circular edge: src/evidence/qa-transcript.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/lifecycle/resource-lifecycle.cjs -> src/runtimes/opencode-v2-managed.cjs",
@@ -1833,7 +1832,6 @@
     "New circular edge: src/runtimes/opencode.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/tasks/capability-qa-grant.cjs",
-    "New circular edge: src/runtimes/opencode.cjs -> src/tasks/report-store.cjs",
     "New circular edge: src/runtimes/runtime-binding.cjs -> src/runtimes/codex-cli.cjs",
     "New circular edge: src/runtimes/runtime-binding.cjs -> src/runtimes/opencode-executable.cjs",
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/common.cjs",
