@@ -188,7 +188,7 @@ async function createProfile(record,{direct=false,qaFixture=null,ceoLaunch=null,
  if(!record.opencodeV2||!validManagedModel(record.model)||!record.checkoutIdentity)
   throw new Error('Unbound OpenCode 2.5 inspection request');
  const binding=record.opencodeV2,multi=binding.editPaths!==undefined,edit=multi||!!binding.editPath;
- const files=multi?require('../tasks/task-scope.cjs').nativeEditPaths({paths:binding.editPaths}):[binding.editPath||binding.readPath];
+ const files=multi?require('../tasks/task-scope-syntax.cjs').nativeEditPaths({paths:binding.editPaths}):[binding.editPath||binding.readPath];
  const creating=binding.create===true,plainEdit=binding.plainEdit===true,directoryEdit=binding.directoryEdit===true;
  if(directoryEdit&&(direct||creating||plainEdit||edit||binding.readPath||binding.ceo||binding.qa||qaTask||ceoLaunch||
     directoryTask?.id!==binding.taskId||require('../tasks/task-scope.cjs').nativeDirectoryEdit(directoryTask,record.role)?.model!==record.model||

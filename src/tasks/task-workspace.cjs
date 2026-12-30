@@ -145,7 +145,7 @@ function nativeTrackedFiles(project,baseline){
  const files=tree.split('\0').filter(Boolean).flatMap(line=>{
   const tab=line.indexOf('\t'), file=line.slice(tab+1);
   const [mode,type,,size]=line.slice(0,tab).split(/\s+/);
-  return type==='blob'&&['100644','100755'].includes(mode)&&Number(size)>0&&Number(size)<=65536&&scope.validRelativeFile(file)?[file]:[];
+  return type==='blob'&&['100644','100755'].includes(mode)&&Number(size)>0&&Number(size)<=65536&&require('./task-scope-syntax.cjs').validRelativeFile(file)?[file]:[];
  });
  const counts=new Map();
  for(const file of files)counts.set(file.toLowerCase(),(counts.get(file.toLowerCase())||0)+1);
@@ -169,7 +169,7 @@ function nativeEditOptions(project,nonce){
  return {workspace,files:nativeTrackedFiles(project,baseline)};
 }
 function reviewPlannedNativeEdit(project,approval,editScope){
- const selected=scope.nativeEditPaths(editScope);
+ const selected=require('./task-scope-syntax.cjs').nativeEditPaths(editScope);
  if(!selected||approval?.baseline!==currentBaseline(project))
   throw new Error('The project baseline changed. Reload the file list and review again.');
  provisioningTarget(project,approval);
@@ -181,7 +181,7 @@ function reviewPlannedNativeEdit(project,approval,editScope){
  return {checkout:{path:approval.path},checkpoint:{fingerprint:approval.baseline}};
 }
 async function reviewNativeEdit(project,approval,editScope){
- const files=scope.nativeEditPaths(editScope);
+ const files=require('./task-scope-syntax.cjs').nativeEditPaths(editScope);
  if(!approval||typeof approval.path!=='string'||!path.isAbsolute(approval.path)||
   typeof approval.baseline!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(approval.baseline)||
   Object.hasOwn(approval,'create_branch')||!files)

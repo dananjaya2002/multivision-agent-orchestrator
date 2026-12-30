@@ -117,7 +117,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  const edit=arg.allow_file_edits===true || (arg.mode==='implementation');
  if(arg.allow_file_edits!==undefined&&typeof arg.allow_file_edits!=='boolean')throw new Error('allow_file_edits must be boolean');
  if(arg.mode!==undefined&&!['read_only','implementation'].includes(arg.mode))throw new Error('Unsupported legacy mode');
- let taskScope=arg.task_scope===undefined?null:scope.normalize(arg.task_scope,arg.allow_file_edits,c.config().agents.map(a=>a.role));
+ let taskScope=arg.task_scope===undefined?null:require('./tasks/task-scope-syntax.cjs').normalize(arg.task_scope,arg.allow_file_edits,c.config().agents.map(a=>a.role));
  if(taskScope&&arg.mode!==undefined)throw new Error('Do not mix explicit task_scope with legacy mode');
  if(taskScope?.opencode_read&&!c.config().agents.some(a=>a.role===taskScope.opencode_read.role&&a.harness==='opencode'))throw new Error('opencode_read requires an OpenCode inspection role');
  const config=require('./config/task-coordinator.cjs').project(c.config(),oneTimeFolder?.directoryWork===true?oneTimeFolder.coordinatorRole:null),approvalPolicy=require('./config/capability-approvals.cjs'),routineApprovalPlan=approvalPolicy.plan(config);
@@ -214,7 +214,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
         [session.ceo,...Object.values(session.workers||{})].some(isLiveRecord)))throw Error('Release active workers before starting a solo assignment.');
      if(diagnostic||previousTask||clientBinding||(!plain&&!inPlace)||plain===!!oneTimeFolder.gitDirectory||!edit||goal!==oneTimeFolder.goal||
         oneTimeFolder.profile!==here.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true})||
-        JSON.stringify(taskScope)!==JSON.stringify(scope.normalize(here.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
+        JSON.stringify(taskScope)!==JSON.stringify(require('./tasks/task-scope-syntax.cjs').normalize(here.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
         arg.task_workspace.folder_fingerprint!==oneTimeFolder.fingerprint)
       throw new Error('Directory approval or configured capability profiles changed. Nothing was submitted.');
     }else{

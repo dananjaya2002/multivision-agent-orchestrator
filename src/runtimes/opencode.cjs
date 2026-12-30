@@ -161,7 +161,7 @@ function findTurn(data,record,id,promptHash,options){
  return matchedTurn(data,record,id,promptHash,options)?.text??null;
 }
 function findReadEvidence(data,record,id,promptHash,approvedPath){
- if(!require('../tasks/task-scope.cjs').validRelativeFile(approvedPath))return null;
+ if(!require('../tasks/task-scope-syntax.cjs').validRelativeFile(approvedPath))return null;
  const turn=matchedTurn(data,record,id,promptHash);
  if(!turn)return null;
  const expected=path.resolve(record.cwd,approvedPath);

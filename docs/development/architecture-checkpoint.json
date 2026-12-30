@@ -1017,10 +1017,6 @@
         "src/project-identity.cjs"
       ],
       [
-        "src/tasks/folder-checkpoint.cjs",
-        "src/tasks/task-scope.cjs"
-      ],
-      [
         "src/tasks/report-store.cjs",
         "src/lifecycle/resource-lifecycle.cjs"
       ],
@@ -1669,6 +1665,10 @@
     [
       "src/tasks/current-folder-task.cjs",
       "src/config/team-catalog.cjs"
+    ],
+    [
+      "src/tasks/folder-checkpoint.cjs",
+      "src/tasks/task-scope.cjs"
     ],
     [
       "src/tasks/git-checkpoint.cjs",

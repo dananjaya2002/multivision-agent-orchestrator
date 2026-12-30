@@ -2,7 +2,7 @@
 // Record hashes, not original bytes. Only named regular root files may be edited.
 // Git metadata is never an edit target. Newly initialized roots use read-only Git checks.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const {validRelativeFile}=require('./task-scope.cjs');
+const {validRelativeFile}=require('./task-scope-syntax.cjs');
 const {readVerified}=require('../verified-file.cjs');
 const unbornRoot=dir=>require('./checkout-git.cjs').unbornRoot(dir,require('../project-identity.cjs'));
 const KIND='plain-folder-v1', EDIT_KIND='plain-folder-edit-v1';

@@ -81,7 +81,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {readVerified}=require('../verified-file.cjs');
 const isHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function approvedFile(cwd,readPath){
- if(!require('../tasks/task-scope.cjs').validRelativeFile(readPath))return null;
+ if(!require('../tasks/task-scope-syntax.cjs').validRelativeFile(readPath))return null;
  try{
   let file=directory(cwd).path;
   for(const segment of readPath.split('/')){
@@ -212,7 +212,7 @@ function verifyV2FileChanges(raw,id,cwd,{hash,model,agent,beforeHashes,newFiles,
    files=require('./opencode-v2-managed.cjs').creationFiles(newFiles);
    const current=folder.inspect(cwd);folder.verify(current,files,true);manifest=current.manifest;
   }catch{return null;}
- }else files=scope.nativeEditPaths({paths:Object.keys(beforeHashes||{})});
+ }else files=require('../tasks/task-scope-syntax.cjs').nativeEditPaths({paths:Object.keys(beforeHashes||{})});
  if(!files||!expectBaseline()||!isHash(hash)||
     typeof model!=='string'||typeof agent!=='string'||!agent||
     !Number.isSafeInteger(notBefore)||notBefore<0)return null;
