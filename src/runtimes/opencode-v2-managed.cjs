@@ -211,7 +211,7 @@ async function createProfile(record,{direct=false,qaFixture=null,ceoLaunch=null,
   fs.writeFileSync(file,bytes,{flag:'wx',mode:0o600});
  }
  const qaProfile=qaFixture?require('./opencode-v2-direct-qa.cjs').qaProfile(qaFixture):null;
- const managedQaProfile=managedQa?require('./opencode-v2-managed-qa.cjs').createStore({profileRoot:base,grant:qaTask.capabilityQa}):null;
+ const managedQaProfile=managedQa?require('./opencode-v2-qa-store.cjs').createStore({profileRoot:base,grant:qaTask.capabilityQa}):null;
  const permissions=ceoProfile?.permissions||qaProfile?.permissions||managedQaProfile?.permissions||(directoryEdit?directoryPermissions(record,directoryTask):null)||[{action:'*',resource:'*',effect:'deny'},
   ...(creating?['edit']:edit?['read','edit']:['read']).flatMap(action=>checked.flatMap(({file,approved})=>
    [...new Set(creating?[file]:[file,approved.path,approved.path.replaceAll('\\','/')])]

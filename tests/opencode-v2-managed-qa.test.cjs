@@ -55,7 +55,7 @@ test('only fixed synthetic check is exposed; arming requires exact current state
  assert.deepEqual(f.profile.permissions,[{action:'*',resource:'*',effect:'deny'},{action:mod.NATIVE_TOOL,resource:'*',effect:'allow'}]);
  const server=f.profile.mcp.servers.mvmanagedqa;
  assert.equal(server.codemode,false);assert.equal(server.cwd,f.grant.workspace.path);
- assert.deepEqual(server.command.slice(-2),['--serve',f.store]);
+ assert.deepEqual(server.command,[process.execPath,require.resolve('../src/runtimes/opencode-v2-managed-qa.cjs'),'--serve',f.store]);
  assert.equal(f.call({}).error.code,-32000);
  assert.equal(f.arm(),mod.instruction(f.aId));
  assert.throws(f.arm);
@@ -186,4 +186,13 @@ test('available owner review explicitly advertises a fixed check, independent of
  const candidate=grant.candidate({cfg:{agents:[{role:'ceo',harness:'codex',model:'gpt-6-luna'},{role:'qa',harness:'codex',model:'gpt-6.1-sol'}]},
   model,runtimeFingerprint});
  assert.equal(candidate.model,model);
+});
+
+test('fixed QA store is independent of worker release verification and preserves the legacy CLI',()=>{
+ const {spawnSync}=require('node:child_process');
+ const script="const assert=require('node:assert/strict');const store=require('./src/runtimes/opencode-v2-qa-store.cjs');for(const name of ['./src/common.cjs','./src/runner.cjs','./src/manager.cjs','./src/lifecycle/resource-lifecycle.cjs','./src/runtimes/opencode-v2-managed-qa.cjs'])assert.equal(!!require.cache[require.resolve(name)],false,name);const facade=require('./src/runtimes/opencode-v2-managed-qa.cjs');for(const name of ['CONTRACT','NATIVE_TOOL','createStore','instruction','fixedReport','arm','createTool','verifyNative'])assert.equal(facade[name],store[name]);assert.equal(facade.readVerifiedReceipt,undefined);";
+ const result=spawnSync(process.execPath,['-e',script],{encoding:'utf8',cwd:path.resolve(__dirname,'..')});
+ assert.equal(result.status,0,result.stderr);
+ const cli=spawnSync(process.execPath,[require.resolve('../src/runtimes/opencode-v2-managed-qa.cjs'),'--serve','not-an-absolute-store'],{encoding:'utf8',timeout:5000});
+ assert.equal(cli.status,2);assert.equal(cli.stdout,'');
 });

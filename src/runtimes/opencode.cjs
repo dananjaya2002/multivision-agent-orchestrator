@@ -291,7 +291,7 @@ async function assignmentFinal(record,task,role){
    if(v2.identity(live)!==id)return null;
    const raw=await v2.exportSession(record,id);
    if(v2Evidence.verifyV2NoToolTurn(raw,id,record.cwd,{model:record.model,agent:v2.AGENT,hash:record.initializationPromptHash,latest:false})?.text!==record.initializationToken)return null;
-   const qa=require('./opencode-v2-managed-qa.cjs'),evidence=qa.verifyNative({store:v2.managedQaStore(record),raw});
+   const qa=require('./opencode-v2-qa-store.cjs'),evidence=qa.verifyNative({store:v2.managedQaStore(record),raw});
    const after=await getStatus(record);
    return evidence&&settled(after)&&v2.identity(after)===id?{text:qa.fixedReport(binding.assignmentId,evidence.outcome==='passed'?'PASS':'FAIL'),evidence}:null;
   }catch{return null;}

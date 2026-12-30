@@ -549,7 +549,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   if(fixedQa){
    const v2=require('./runtimes/opencode-v2-managed.cjs');
    const baselineRaw=await v2.exportSession(rec,rec.opencodeSessionId);
-   require('./runtimes/opencode-v2-managed-qa.cjs').arm({store:v2.managedQaStore(rec),sessionId:session.id,grant:task.capabilityQa,baselineRaw});
+   require('./runtimes/opencode-v2-qa-store.cjs').arm({store:v2.managedQaStore(rec),sessionId:session.id,grant:task.capabilityQa,baselineRaw});
   }
   let response;
   const submittedAt=Date.now();
