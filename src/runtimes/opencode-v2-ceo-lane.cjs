@@ -37,7 +37,7 @@ function scoped(config,scope){
 }
 
 function brokerProfile(record,task,grant,configPath,dataDir,env=process.env){
- const {digest}=require('../ceo-broker-mcp.cjs');
+ const {digest}=require('../ceo-broker-contract.cjs');
  if(!task||record.role!=='ceo'||record.harness!=='opencode'||record.opencodeV2?.ceo!==true||
     record.opencodeV2.taskId!==task.id||record.brokerMcp?.taskId!==task.id||record.brokerMcp.runtime!==OPEN_CODE_V2||
     !matchesApprovalProfile(record,task)||!/^mvceo_[a-f0-9]{64}$/.test(grant||'')||

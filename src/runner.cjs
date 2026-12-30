@@ -314,7 +314,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
    };
    if(useBrokerMcp){
     const brokerGrant='mvceo_'+crypto.randomBytes(32).toString('hex');
-    rec.brokerMcp={taskId:currentTask.id,digest:require('./ceo-broker-mcp.cjs').digest(brokerGrant),
+    rec.brokerMcp={taskId:currentTask.id,digest:require('./ceo-broker-contract.cjs').digest(brokerGrant),
      ...(routineApprovals?{routineApprovals:true}:{}),...(v2Ceo?{runtime:'opencode-v2',approvalProfile:nativeCeoApprovalProfile}:{})};
     await saveAgent(sid,role,rec);
     options={...options,brokerGrant,task:currentTask};

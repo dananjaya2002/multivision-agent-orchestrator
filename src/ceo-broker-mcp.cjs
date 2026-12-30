@@ -1,7 +1,7 @@
 'use strict';
-const crypto=require('node:crypto'),readline=require('node:readline'),path=require('node:path');
+const readline=require('node:readline'),path=require('node:path');
 const c=require('./common.cjs'),broker=require('./worker-bridge.cjs');
-const NAME='multivision_ceo';
+const {NAME,digest}=require('./ceo-broker-contract.cjs');
 const claimedBindings=new WeakSet();
 const isBound=value=>claimedBindings.has(value);
 const GRANT=/^mvceo_[a-f0-9]{64}$/, HASH=/^[a-f0-9]{64}$/, OPENCODE_ID=/^ses_[A-Za-z0-9_-]{6,128}$/;
@@ -25,7 +25,6 @@ const definitions=[
 const tools=definitions.map(([name,,description,properties])=>({
  name,description,inputSchema:{type:'object',properties,required:Object.keys(properties).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)),additionalProperties:false}
 }));
-const digest=grant=>crypto.createHash('sha256').update(grant).digest('hex');
 
 function createSession(env,grant){
  const caller={HERDR_ENV:env.HERDR_ENV,HERDR_PANE_ID:env.HERDR_PANE_ID,HERDR_WORKSPACE_ID:env.HERDR_WORKSPACE_ID};

@@ -27,7 +27,7 @@ const routineBrokerTools=Object.freeze([
  'delegate_worker','read_worker_report','decide_handover'
 ]);
 function brokerArgs(record,grant,batchEnv,task){
- const broker=require('../ceo-broker-mcp.cjs');
+ const broker=require('../ceo-broker-contract.cjs');
  if(record.role!=='ceo'||!/^mvceo_[a-f0-9]{64}$/.test(grant||'')||
     record.brokerMcp?.digest!==broker.digest(grant))throw new Error('Scoped CEO broker launch is not authorized');
  const path=require('node:path'),base='mcp_servers.'+broker.NAME;
