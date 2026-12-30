@@ -33,7 +33,7 @@ function sessionPublic(s) {
 }
 async function registerSession(payload) {
  const id=payload.session_id; c.assertSessionId(id);
- if(require('./client-auth.cjs').reserved(id))throw new Error('Local MCP client session IDs are reserved for explicit owner enrollment');
+ if(require('./session-identity.cjs').reservedClientId(id))throw new Error('Local MCP client session IDs are reserved for explicit owner enrollment');
  const session=await c.withState(async st=>{
   // Backfill private local-owner registry records without moving historical reports.
   const ownerId=c.localOwnerId();st.taskIndex=st.taskIndex||{};
@@ -107,9 +107,9 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  const config=require('./config/task-coordinator.cjs').project(c.config(),oneTimeFolder?.directoryWork===true?oneTimeFolder.coordinatorRole:null),approvalPolicy=require('./config/capability-approvals.cjs'),routineApprovalPlan=approvalPolicy.plan(config);
  const nativeCeo=require('./runtimes/opencode-v2-ceo-lane.cjs');
  const ceo=config.agents.find(a=>a.role==='ceo'),openCodeCeo=nativeCeo.configured(ceo);
- if((opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined)&&(!openCodeCeo||!clientBinding||!require('./client-auth.cjs').reserved(id)))
+ if((opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined)&&(!openCodeCeo||!clientBinding||!require('./session-identity.cjs').reservedClientId(id)))
   throw new Error('An explicit OpenCode CEO approval profile requires the enrolled local owner task flow.');
- if(teamReview!==undefined&&(!clientBinding||!require('./client-auth.cjs').reserved(id)||previousTask||oneTimeFolder||edit||
+ if(teamReview!==undefined&&(!clientBinding||!require('./session-identity.cjs').reservedClientId(id)||previousTask||oneTimeFolder||edit||
     arg.task_workspace!==undefined||preferredRoles.length||opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined))
   throw new Error('Team routing is limited to a fresh, reviewed read-only dashboard task.');
  const nativeCeoApprovalProfile=openCodeCeo?nativeCeo.selectApprovalProfile(opencodeCeoApprovalProfile??(routineApprovalPlan?.profiles.delegate?'routine':'standard')):null;
@@ -134,7 +134,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
      taskScope.required_roles.some(role=>role!=='engineer'))throw new Error('Plain-folder tasks require the reviewed Engineer only, with testing off.');
   taskScope={...taskScope,excluded_roles:config.agents.map(a=>a.role).filter(role=>!['ceo','engineer'].includes(role)).sort()};
  }
- if(inPlace&&(!diagnostic&&(clientBinding||require('./client-auth.cjs').reserved(id))||previousTask||!taskScope?.implementation||
+ if(inPlace&&(!diagnostic&&(clientBinding||require('./session-identity.cjs').reservedClientId(id))||previousTask||!taskScope?.implementation||
     config.agents.some(agent=>(agent.harness||'codex')!=='codex'&&
      !((plainOpenCode&&agent.role==='engineer'||directoryWork&&plain&&require('./runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(config,agent.role))&&agent.harness==='opencode')&&
      (agent.role==='ceo'||!directoryWork&&agent.role==='engineer'||!taskScope.excluded_roles.includes(agent.role)))))
@@ -166,7 +166,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   if(!session)throw new Error('SessionStart registration not found. Start a new Codex session with Herdr hooks.');
   if(session.ownerId!==c.localOwnerId())throw new Error('Local task owner mismatch');
   if(defaultRoute&&!diagnostic&&!qaGrant&&!require('./config/team-catalog.cjs').snapshot(st,session.ownerId).defaultTeamEnabled)throw Error('Default Team is disabled. Choose an enabled saved team or solo agent.');
-  if(require('./client-auth.cjs').reserved(id)){
+  if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(session,clientBinding,st);clients.requireSubmission(session,arg);
   }
   let approvedTeam,directoryTeam=null;
@@ -292,7 +292,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
   if(t.approvedTeam||t.capabilityEditDiagnostic===true||t.capabilityQa)throw new Error('A reviewed team or diagnostic run cannot be resumed without a fresh owner review.');
   if(require('./tasks/capability-edit-grant.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw new Error('A managed compatibility check reserves this test workspace.');
   if(t.opencodeCeoModel)throw new Error('The scoped OpenCode CEO probe cannot be resumed; inspect its saved result and use a fresh approved task.');
-  if(require('./client-auth.cjs').reserved(id)){
+  if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(s,clientBinding,st);clients.requireContinuation(s,t);
   }
   const checkout=require('./tasks/task-workspace.cjs').resolve(t);
@@ -325,7 +325,7 @@ async function approveTask(){throw new Error('Separate Herdr PowerShell approval
 async function markSessionEnd(id,source='owner') {
  c.assertSessionId(id);
  if(!['hook','owner'].includes(source))throw new Error('Invalid session-end source');
- if(source==='hook'&&require('./client-auth.cjs').reserved(id))throw new Error('Codex SessionEnd cannot end an enrolled local MCP client');
+ if(source==='hook'&&require('./session-identity.cjs').reservedClientId(id))throw new Error('Codex SessionEnd cannot end an enrolled local MCP client');
  const current=c.readState().sessions[id];
  if(!current)return {found:false,closing:false};
  if(source==='hook'){

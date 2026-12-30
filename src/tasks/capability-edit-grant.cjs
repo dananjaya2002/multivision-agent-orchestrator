@@ -80,7 +80,7 @@ function ready({data,saved,appData,configPath,sessionId,pinnedEndpoint,now=Date.
  if(!held(data,saved,now)||!same(path.dirname(configPath),path.dirname(appData))||
     !same(path.dirname(path.dirname(appData)),data)||path.basename(path.dirname(appData))!=='capability-edit-'+saved.runId||
     path.basename(appData)!=='state'||path.basename(configPath)!=='organization.json'||
-    !require('../client-auth.cjs').reserved(sessionId)||
+    !require('../session-identity.cjs').reservedClientId(sessionId)||
     typeof pinnedEndpoint!=='string'||!path.isAbsolute(pinnedEndpoint)||
     !pinnedEndpoint.toLowerCase().replaceAll('/','\\').endsWith('\\sessions\\mv-edit-'+saved.runId+'\\herdr.sock'))
    fail();

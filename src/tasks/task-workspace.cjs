@@ -357,7 +357,7 @@ function resolve(task,project=projects.assertTask(task)){
 function previewCurrentCheckout(sessionId,inPlace,newFiles) {
  const c=require('../common.cjs');
  const session=c.readState().sessions[sessionId];
- if(!session||require('../client-auth.cjs').reserved(sessionId)||session.ownerId!==c.localOwnerId()||
+ if(!session||require('../session-identity.cjs').reservedClientId(sessionId)||session.ownerId!==c.localOwnerId()||
     session.parentEndedAt||session.endRequestedAt||session.status==='closed')
   throw new Error('Start a fresh local Codex chat with MultiVision enabled before reviewing an edit.');
  const checkout=projects.directory(session.cwd);

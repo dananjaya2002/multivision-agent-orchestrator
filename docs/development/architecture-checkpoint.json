@@ -90,10 +90,6 @@
       ],
       [
         "src/common.cjs",
-        "src/client-auth.cjs"
-      ],
-      [
-        "src/common.cjs",
         "src/tasks/task-milestones.cjs"
       ],
       [
@@ -778,10 +774,6 @@
       ],
       [
         "src/tasks/current-folder-task.cjs",
-        "src/client-auth.cjs"
-      ],
-      [
-        "src/tasks/current-folder-task.cjs",
         "src/common.cjs"
       ],
       [
@@ -859,10 +851,6 @@
       [
         "src/tasks/task-team.cjs",
         "src/runtimes/runtime-binding.cjs"
-      ],
-      [
-        "src/tasks/task-workspace.cjs",
-        "src/client-auth.cjs"
       ],
       [
         "src/tasks/task-workspace.cjs",
@@ -1081,6 +1069,10 @@
     [
       "src/ceo-broker-mcp.cjs",
       "src/tasks/task-team.cjs"
+    ],
+    [
+      "src/common.cjs",
+      "src/client-auth.cjs"
     ],
     [
       "src/common.cjs",
@@ -1556,6 +1548,10 @@
     ],
     [
       "src/tasks/current-folder-task.cjs",
+      "src/client-auth.cjs"
+    ],
+    [
+      "src/tasks/current-folder-task.cjs",
       "src/config/agent-identity.cjs"
     ],
     [
@@ -1673,6 +1669,10 @@
     [
       "src/tasks/task-team.cjs",
       "src/runtimes/opencode-v2-ceo-lane.cjs"
+    ],
+    [
+      "src/tasks/task-workspace.cjs",
+      "src/client-auth.cjs"
     ],
     [
       "src/tasks/task-workspace.cjs",

@@ -37,6 +37,15 @@ test('mock MCP ignores a conflicting inherited client credential path',async()=>
   else process.env[key]=previous;
  }
 });
+test('malformed reserved client IDs cannot register or end through ordinary Codex hooks',async()=>{
+ const id='hso_client_malformed',data=path.join(tmp,'data');
+ await assert.rejects(hook('start',id),/reserved for explicit owner enrollment/);
+ assert.equal(fs.existsSync(path.join(data,'capability.key')),false);
+ assert.equal(fs.existsSync(path.join(data,'state.json')),false);
+ await assert.rejects(hook('end',id),/cannot end an enrolled local MCP client/);
+ assert.equal(fs.existsSync(path.join(data,'state.json')),false);
+ assert.equal(fs.readdirSync(data).some(name=>name.endsWith('.pending')),false);
+});
 test('SessionStart injects a per-conversation capability token but launches no agents',async()=>{
  const s=await hook('start',sid);const info=JSON.parse(s);const ctx=info.hookSpecificOutput.additionalContext;
  assert.match(ctx,/MultiVision is available/);

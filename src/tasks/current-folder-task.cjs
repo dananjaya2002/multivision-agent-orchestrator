@@ -3,7 +3,7 @@ const path=require('node:path'),os=require('node:os'),crypto=require('node:crypt
 const c=require('../common.cjs'),projects=require('../project-identity.cjs'),folder=require('./folder-checkpoint.cjs');
 
 function assertFresh(id,session,plan) {
- if(!session||require('../client-auth.cjs').reserved(id)||session.ownerId!==c.localOwnerId()||
+ if(!session||require('../session-identity.cjs').reservedClientId(id)||session.ownerId!==c.localOwnerId()||
     session.status!=='dormant'||session.endRequestedAt||session.parentEndedAt||session.projectKey||
     session.ceo||Object.keys(session.workers||{}).length||session.tasks?.length)
   throw new Error('Open a fresh local Codex chat in the empty folder for a one-time task.');
@@ -77,7 +77,7 @@ async function remember(plan){
 }
 async function forget(id){
  return c.withState(state=>{
-  if(require('../client-auth.cjs').reserved(id))throw new Error('Use the authenticated local owner chat.');
+  if(require('../session-identity.cjs').reservedClientId(id))throw new Error('Use the authenticated local owner chat.');
   const owner=require('./task-history.cjs').assertCaller(id,state);
   const cwd=state.sessions[id].cwd,identity=projects.directory(cwd);
   if(!projects.samePath(identity.path,cwd))throw new Error('Open the exact folder first.');
@@ -101,7 +101,7 @@ async function submit(id,goal,newFiles,askOwner){
   null,null,plan);
 }
 function assertEditable(id,session,plan) {
- if(!session||require('../client-auth.cjs').reserved(id)||session.ownerId!==c.localOwnerId()||
+ if(!session||require('../session-identity.cjs').reservedClientId(id)||session.ownerId!==c.localOwnerId()||
     !['dormant','active'].includes(session.status)||session.endRequestedAt||session.parentEndedAt)
   throw new Error('Use the active local Codex chat for this folder.');
  const identity=projects.directory(session.cwd);

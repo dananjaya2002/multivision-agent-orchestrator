@@ -111,7 +111,7 @@ function spawnRunner(sessionId,forceSweep=false,runnerEnv={}) {
 
 function capabilityToken(sessionId) {
   assertSessionId(sessionId);
-  if(require('./client-auth.cjs').reserved(sessionId))throw new Error('Local MCP client credentials cannot be issued through Codex SessionStart');
+  if(require('./session-identity.cjs').reservedClientId(sessionId))throw new Error('Local MCP client credentials cannot be issued through Codex SessionStart');
   fs.mkdirSync(DATA_DIR,{recursive:true});
   const keyPath=path.join(DATA_DIR,'capability.key');
   try {const handle=fs.openSync(keyPath,'wx',0o600);try{fs.writeFileSync(handle,crypto.randomBytes(32));}finally{fs.closeSync(handle);}}

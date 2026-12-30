@@ -4,7 +4,8 @@ const {SUBMIT_TOOL,canonicalTool}=require('./config/owner-mcp.cjs');
 // remote authentication claim, no secret issuance through MCP tools.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{execFileSync}=require('node:child_process');
 const c=()=>require('./common.cjs');
-const PREFIX='hso_client_',ID=/^hso_client_[a-f0-9]{32}$/,TOKEN=/^[a-f0-9]{64}$/;
+const {CLIENT_PREFIX: PREFIX,reservedClientId: reserved,validClientId}=require('./session-identity.cjs');
+const TOKEN=/^[a-f0-9]{64}$/;
 const ACCESS=new Set(['read','submit','edit']),ACTIVE=new Set(['queued','starting','running','awaiting_report']);
 const TTL_MS=7*24*60*60*1000,MAX_PROFILES=32;
 const VERIFIED_PRIVATE_ACLS=new Map();
@@ -23,7 +24,6 @@ const PRIVATE_ACL_SCRIPT=[
 ].join(';');
 const READ=new Set(['herdr_tasks_list','herdr_task_status','herdr_task_report','herdr_orchestration_status','herdr_orchestration_report','herdr_orchestration_wait']);
 const MUTATE=new Set([SUBMIT_TOOL,'herdr_task_cancel','herdr_orchestration_resume','herdr_orchestration_release_worker','herdr_orchestration_end']);
-const reserved=id=>typeof id==='string'&&id.startsWith(PREFIX);
 const digest=(id,token)=>crypto.createHash('sha256').update('herdr-local-mcp-v1\0'+id+'\0'+token).digest('hex');
 const root=()=>path.join(c().DATA_DIR,'clients');
 function publicProfile(s){const p=s.clientProfile;return {session_id:s.id,project_key:s.projectKey,access:p.access,created_at:p.createdAt,expires_at:p.expiresAt,revoked_at:p.revokedAt||null,active:!p.revokedAt&&!s.parentEndedAt&&Date.parse(p.expiresAt)>Date.now()};}
@@ -63,7 +63,7 @@ function assertPrivateWindowsAcl(target,additionalTarget){
  for(const item of unverified){const after=privateAclFingerprint(item.target);if(after.fingerprint!==item.fingerprint)throw new Error('Local MCP client credential ACLs changed during verification');VERIFIED_PRIVATE_ACLS.set(item.key,item.fingerprint);}
 }
 function assertActive(s){
- if(!s||!ID.test(s.id)||s.source!=='local_mcp_client'||s.ownerId!==c().localOwnerId()||!s.clientProfile||!ACCESS.has(s.clientProfile.access)||!TOKEN.test(s.clientProfile.tokenHash||'')||s.clientProfile.revokedAt||s.parentEndedAt||!(Date.parse(s.clientProfile.expiresAt)>Date.now()))throw new Error('Local MCP client is not enrolled, has expired or has been revoked');
+ if(!s||!validClientId(s.id)||s.source!=='local_mcp_client'||s.ownerId!==c().localOwnerId()||!s.clientProfile||!ACCESS.has(s.clientProfile.access)||!TOKEN.test(s.clientProfile.tokenHash||'')||s.clientProfile.revokedAt||s.parentEndedAt||!(Date.parse(s.clientProfile.expiresAt)>Date.now()))throw new Error('Local MCP client is not enrolled, has expired or has been revoked');
  require('./project-identity.cjs').assertBinding(s.projectKey,s.projectIdentity);
  return s.clientProfile;
 }
@@ -158,18 +158,18 @@ async function enroll(project,access){
  return {...result,credential_file:file,notice:'Configure this private file in the MCP server environment; never paste its contents into a conversation.'};
 }
 function readCredential(file){
- if(typeof file!=='string'||!path.isAbsolute(file)||!ID.test(path.basename(file,'.json'))||path.extname(file)!=='.json')throw new Error('Invalid local MCP client credential file');
+ if(typeof file!=='string'||!path.isAbsolute(file)||!validClientId(path.basename(file,'.json'))||path.extname(file)!=='.json')throw new Error('Invalid local MCP client credential file');
  try{
   const dir=fs.realpathSync(checkPrivateDir(false,false)),st=fs.lstatSync(file);
   if(!samePath(path.dirname(fs.realpathSync(file)),dir)||!st.isFile()||st.isSymbolicLink()||st.size>4096||st.nlink!==1||process.platform!=='win32'&&((st.mode&0o077)!==0||typeof process.getuid==='function'&&st.uid!==process.getuid()))throw Error();
   assertPrivateWindowsAcl(dir,file);
   const value=JSON.parse(fs.readFileSync(file,'utf8'));
-  if(value.schema!==1||!ID.test(value.session_id||'')||path.basename(file)!==value.session_id+'.json'||!TOKEN.test(value.token||'')||Object.keys(value).length!==3)throw Error();
+  if(value.schema!==1||!validClientId(value.session_id||'')||path.basename(file)!==value.session_id+'.json'||!TOKEN.test(value.token||'')||Object.keys(value).length!==3)throw Error();
   return Object.freeze({id:value.session_id,tokenHash:digest(value.session_id,value.token)});
  }catch{throw new Error('Cannot read a valid private local MCP client credential');}
 }
 function authenticate(binding,state=c().readState()){
- if(!binding||!ID.test(binding.id||'')||!TOKEN.test(binding.tokenHash||''))throw new Error('Invalid local MCP client binding');
+ if(!binding||!validClientId(binding.id||'')||!TOKEN.test(binding.tokenHash||''))throw new Error('Invalid local MCP client binding');
  const s=state.sessions[binding.id],p=assertActive(s);
  if(!crypto.timingSafeEqual(Buffer.from(p.tokenHash,'hex'),Buffer.from(binding.tokenHash,'hex')))throw new Error('Local MCP client credential does not match enrollment');
  return s;
@@ -220,7 +220,7 @@ function expireProfiles(state,now=c().ISO()){
  return ended;
 }
 async function revoke(id){
- if(!ID.test(id||''))throw new Error('Invalid local MCP client session ID');
+ if(!validClientId(id||''))throw new Error('Invalid local MCP client session ID');
  const result=await c().withState(st=>{
   const s=st.sessions[id];
   if(!s||s.source!=='local_mcp_client'||s.ownerId!==c().localOwnerId()||!s.clientProfile)throw new Error('Local MCP client profile not found');
