@@ -1089,10 +1089,6 @@
         "src/project-identity.cjs"
       ],
       [
-        "src/tasks/task-scope.cjs",
-        "src/tasks/folder-checkpoint.cjs"
-      ],
-      [
         "src/tasks/task-team.cjs",
         "src/project-identity.cjs"
       ],
@@ -1689,6 +1685,10 @@
     [
       "src/tasks/task-scope.cjs",
       "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/tasks/task-scope.cjs",
+      "src/tasks/folder-checkpoint.cjs"
     ],
     [
       "src/tasks/task-scope.cjs",

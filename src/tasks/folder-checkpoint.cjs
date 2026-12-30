@@ -2,19 +2,11 @@
 // Record hashes, not original bytes. Only named regular root files may be edited.
 // Git metadata is never an edit target. Newly initialized roots use read-only Git checks.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const {validRelativeFile}=require('./task-scope-syntax.cjs');
+const {validRelativeFile,plainFolderFiles:files}=require('./task-scope-syntax.cjs');
 const {readVerified}=require('../verified-file.cjs');
 const unbornRoot=dir=>require('./checkout-git.cjs').unbornRoot(dir,require('../project-identity.cjs'));
 const KIND='plain-folder-v1', EDIT_KIND='plain-folder-edit-v1';
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
-function files(input,{existing=false}={}){
- if(!Array.isArray(input)||input.length<1||input.length>8||
-    input.some(p=>!validRelativeFile(p)||p.includes('/')||/^desktop\.ini$|^thumbs\.db$/i.test(p))||
-    new Set(input.map(p=>p.toLowerCase())).size!==input.length)
-  throw new Error(existing?'Approve one to eight distinct existing file names at the folder root.':
-   'Approve one to eight distinct new file names at the root of the empty folder.');
- return [...input].sort();
-}
 function assertPlainRoot(dir,{existing=false}={}){
  if(!path.isAbsolute(dir)||!require('../project-identity.cjs').samePath(fs.realpathSync.native(dir),dir))
   throw new Error('Plain-folder edits require a verified local folder.');

@@ -47,3 +47,35 @@ test('stateless scope syntax has no authorization, filesystem, state or native a
  const result=spawnSync(process.execPath,['-e',script],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',windowsHide:true,timeout:10000});
  assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
 });
+
+test('approved root file lists preserve spelling and order, and reject path or metadata ambiguity',()=>{
+ const {files}=require('../src/tasks/folder-checkpoint.cjs');
+ const input=Object.freeze(['z.html','A.css','a-1.js']);
+ for(const existing of [false,true]){
+  assert.deepEqual(files(input,{existing}),['A.css','a-1.js','z.html']);
+  assert.deepEqual(input,['z.html','A.css','a-1.js']);
+  assert.equal(files(Array.from({length:8},(_,i)=>'file'+i+'.txt'),{existing}).length,8);
+  const message=existing?'Approve one to eight distinct existing file names at the folder root.':'Approve one to eight distinct new file names at the root of the empty folder.';
+  for(const invalid of [undefined,null,'file.txt',[],Array.from({length:9},(_,i)=>'file'+i),['A','a'],['src/a.js'],['src\\a.js'],['../x'],['.git'],['NUL.txt'],['Desktop.INI'],['Thumbs.db'],['a.'],[null]]){
+   assert.throws(()=>files(invalid,{existing}),{message});
+  }
+ }
+});
+test('worker and OpenCode folder prompts retain bounded file authority and extra runtime exclusions',()=>{
+ const {folderFiles,existingFolderPrompt,creationPrompt}=require('../src/runtimes/opencode-v2-managed.cjs');
+ const task={allowFileEdits:true,mode:'implementation',checkoutMode:'plain_folder',plainFolderFiles:['z.html','A.css'],goal:'Build a sample.',taskScope:{implementation:true,testing:false}};
+ assert.match(S.workerPolicy(task,'engineer'),/^Create only these owner-approved new files: A\.css, z\.html\. Do not make a Git repository, add any other files, or overwrite existing files\./);
+ assert.match(S.workerPolicy({...task,plainFolderEdit:true},'engineer'),/^Read or edit only these approved existing files: A\.css, z\.html\. No Git, backups, extra files, commands, or tests\./);
+ assert.throws(()=>S.workerPolicy({...task,plainFolderFiles:['src/x']},'engineer'),/distinct new file names/);
+ assert.throws(()=>S.workerPolicy({...task,plainFolderEdit:true,plainFolderFiles:['a','A']},'engineer'),/distinct existing file names/);
+ const assignment='b'.repeat(24);
+ assert.match(creationPrompt(task,assignment),/^Create only: A\.css, z\.html\./);
+ assert.match(existingFolderPrompt(task,assignment),/^Edit only these existing files: A\.css, z\.html\./);
+ for(const existing of [false,true])for(const name of ['opencode.json','OpenCode.JSONC','CLI.json','AGENTS.md'])assert.throws(()=>folderFiles([name],existing),/settings and instruction files are excluded/);
+});
+
+test('root filename normalization stays independent of filesystem checkpoint and native runtime modules',()=>{
+ const {execFileSync}=require('node:child_process');
+ const script="const assert=require('node:assert/strict');const S=require('./src/tasks/task-scope-syntax.cjs');assert.deepEqual(S.plainFolderFiles(['z.html','A.css']),['A.css','z.html']);for(const name of ['./src/tasks/folder-checkpoint.cjs','./src/tasks/task-scope.cjs','./src/verified-file.cjs','./src/project-identity.cjs','./src/runtimes/opencode-v2-managed.cjs','./src/common.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,name);assert.equal(require('./src/tasks/folder-checkpoint.cjs').files,S.plainFolderFiles);";
+ execFileSync(process.execPath,['-e',script],{cwd:process.cwd(),stdio:'pipe'});
+});

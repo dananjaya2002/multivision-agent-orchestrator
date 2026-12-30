@@ -2,7 +2,7 @@
 // Owner-authenticated, provider-neutral scope. Never derive permission from a
 // worker report or free-text goal. Omission preserves the legacy contract.
 const taskTeams=require('./team-review-policy.cjs');
-const {knownRole,validRelativeFile,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize}=require('./task-scope-syntax.cjs');
+const {knownRole,validRelativeFile,plainFolderFiles,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize}=require('./task-scope-syntax.cjs');
 const own=(o,k)=>Object.hasOwn(o,k);
 const dynamic=t=>own(t,'taskScope');
 const legacyEdit=t=>t.allowFileEdits===true||t.mode==='implementation';
@@ -147,8 +147,8 @@ function workerPolicy(t,role){
  const s=get(t);assertAllowed(t,role);
  if(fixedQa(t,role))return 'Run only the exact zero-argument fixed synthetic fixture tool. No shell, tests, edits, or other tools.';
  const rights=directoryCanEdit(t,role)?'Create and modify files and subdirectories inside the approved directory as required by the owner objective. Preserve unrelated work. Native approvals and sandbox remain authoritative; do not access other directories, initialize Git, deploy, or change approval settings.':
-  t.directoryWork?'No file edits authorized for this role, including note or vault files.':t.plainFolderEdit&&role==='engineer'?'Read or edit only these approved existing files: '+require('./folder-checkpoint.cjs').files(t.plainFolderFiles,{existing:true}).join(', ')+'. No Git, backups, extra files, commands, or tests.':
-  t.checkoutMode==='plain_folder'&&role==='engineer'?'Create only these owner-approved new files: '+require('./folder-checkpoint.cjs').files(t.plainFolderFiles).join(', ')+'. Do not make a Git repository, add any other files, or overwrite existing files.'+
+  t.directoryWork?'No file edits authorized for this role, including note or vault files.':t.plainFolderEdit&&role==='engineer'?'Read or edit only these approved existing files: '+plainFolderFiles(t.plainFolderFiles,{existing:true}).join(', ')+'. No Git, backups, extra files, commands, or tests.':
+  t.checkoutMode==='plain_folder'&&role==='engineer'?'Create only these owner-approved new files: '+plainFolderFiles(t.plainFolderFiles).join(', ')+'. Do not make a Git repository, add any other files, or overwrite existing files.'+
   (s.opencode_edit?' Use one small native write for each approved new filename. For longer files, extend the newly created content via small native edits of unique text. Never send a second write for an already-created file or repeat completed edits. No shell, formatting or other tools.':''):s.opencode_edit?.paths?'Read or edit only these owner-approved tracked files: '+nativeEditPaths(s.opencode_edit).join(', ')+
   '. Use built-in read and small targeted edit tools only. Do not replace whole files or repeat a completed edit. Do not write artifacts or change anything else.':
   s.opencode_edit?'Use the OpenCode edit tool on exactly '+s.opencode_edit.path+

@@ -14,6 +14,14 @@ function roleList(value,name,known){
 function validRelativeFile(p){
  return typeof p==='string'&&p.length<=240&&p.split('/').every(x=>/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(x)&&!x.endsWith('.')&&!/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(x));
 }
+function plainFolderFiles(input,{existing=false}={}){
+ if(!Array.isArray(input)||input.length<1||input.length>8||
+    input.some(p=>!validRelativeFile(p)||p.includes('/')||/^desktop\.ini$|^thumbs\.db$/i.test(p))||
+    new Set(input.map(p=>p.toLowerCase())).size!==input.length)
+  throw new Error(existing?'Approve one to eight distinct existing file names at the folder root.':
+   'Approve one to eight distinct new file names at the root of the empty folder.');
+ return [...input].sort();
+}
 const MAX_OPENCODE_EDIT_FILES=8;
 function nativeEditPaths(edit){
  if(!edit||typeof edit!=='object')return null;
@@ -62,4 +70,4 @@ function normalize(input,allowEdits,configuredRoles){
   throw new Error('OpenCode 2.5 Engineer requires one to eight distinct owner-approved files, with no other roles or testing');
  return {...(edit?{opencode_edit:{role:'engineer',...(own(edit,'path')?{path:edit.path}:{paths:nativeEditPaths(edit)}),version:edit.version,model:edit.model}}:{}),...(read?{opencode_read:{role:read.role,path:read.path,...(own(read,'version')?{version:read.version}:{})}}:{}),implementation:input.implementation,testing:input.testing,...(input.testing_optional?{testing_optional:true}:{}),...(input.directory_work?{directory_work:true}:{}),...(input.testing_role?{testing_role:input.testing_role}:{}),...(candidates?{testing_roles:candidates}:{}),required_roles:required.sort(),excluded_roles:excluded.sort(),qa_test_paths:[...files].sort()};
 }
-module.exports={knownRole,validRelativeFile,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize};
+module.exports={knownRole,validRelativeFile,plainFolderFiles,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize};
