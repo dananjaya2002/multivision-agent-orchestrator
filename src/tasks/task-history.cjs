@@ -239,7 +239,7 @@ async function monitor(callerId,taskId,options={},binding=null,acceptedReceipt=n
  const result=statusView(fresh.session,fresh.task);
  if(fresh.teamRetired)return result;
  result.monitoring.live=key===M.identityKey(fresh.session,fresh.task)?live:{status:'state_changed',observed_at:c.ISO(),agents:[],note:'Task or agent identity changed during observation; request a fresh status if needed.'};
- result.monitoring.global_specialist_capacity={reserved:require('../manager.cjs').occupiedKeys(fresh.state).size,limit:require('../manager.cjs').specialistLimit()};
+ result.monitoring.global_specialist_capacity={reserved:require('./task-reservations.cjs').occupiedKeys(fresh.state).size,limit:require('../config/specialist-capacity.cjs').configuredLimit(c.config())};
  return result;
 }
 function report(callerId,taskId,acceptedReceipt=null){

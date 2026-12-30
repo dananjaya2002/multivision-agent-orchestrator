@@ -1,6 +1,6 @@
 'use strict';
 const c=require('./common.cjs');
-const m=require('./manager.cjs');
+const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
 
 function observeIdleShell(record,roster,pane,processInfo) {
  if(!Array.isArray(roster))throw new Error('Agent roster unavailable');
@@ -50,7 +50,7 @@ async function reconcile(tag,role) {
   if(matches.length!==1)throw new Error('Owner session tag is missing or ambiguous');
   const s=matches[0],r=s.workers?.[role];
   if(s.tag!==c.sessionTag(s.id)||!s.endRequestedAt)throw new Error('Owner session must already be ending');
-  if((s.tasks||[]).some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner session still has pending work');
+  if((s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner session still has pending work');
   if(!r)throw new Error('No recorded worker');
 
   if(r.role!==role||r.name!==require('./runner.cjs').agentName(s,role))throw new Error('Recorded worker ownership mismatch');

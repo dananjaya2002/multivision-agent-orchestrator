@@ -1,6 +1,6 @@
 'use strict';
 const c=require('./common.cjs');
-const m=require('./manager.cjs');
+const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
 
 async function reconcile(tag,role,confirmation) {
  if(confirmation!=='--confirm-role-acknowledgment')throw new Error('Owner must inspect the current worker reply and pass --confirm-role-acknowledgment');
@@ -11,7 +11,7 @@ async function reconcile(tag,role,confirmation) {
   if(owners.length!==1)throw new Error('Missing or ambiguous owner');
   const s=owners[0],r=s.workers?.[role];
   if(s.tag!==c.sessionTag(s.id)||s.endRequestedAt||s.status==='closed')throw new Error('Owner session is not active');
-  if((s.tasks||[]).some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner still has pending work');
+  if((s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner still has pending work');
 
   if(!r||r.role!==role||r.name!==require('./runner.cjs').agentName(s,role))throw new Error('Worker ownership mismatch');
   if(r.initialized&&r.phase==='ready')return {role,already_initialized:true};

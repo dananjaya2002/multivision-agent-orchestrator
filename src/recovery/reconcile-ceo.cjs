@@ -1,7 +1,7 @@
 'use strict';
 const {isDeepStrictEqual}=require('node:util');
 const c=require('../common.cjs');
-const {ACTIVE_TASKS}=require('../manager.cjs');
+const {ACTIVE_TASKS}=require('../tasks/task-reservations.cjs');
 const {agentName}=require('../runner.cjs');
 const projects=require('../project-identity.cjs');
 const {layoutClaim,observe}=require('./ceo-recovery-ownership.cjs');

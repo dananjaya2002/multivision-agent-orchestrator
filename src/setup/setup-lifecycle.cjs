@@ -19,7 +19,7 @@ const node = process.execPath;
 const powershell = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
 const bridge = path.join(root,'src','mcp-server.cjs');
 const events = ['SessionStart','SessionEnd'];
-const {ACTIVE_TASKS} = require('../manager.cjs');
+const {ACTIVE_TASKS} = require('../tasks/task-reservations.cjs');
 const json = value => JSON.stringify(value,null,2)+'\n';
 const samePath = (a,b) => a.toLowerCase() === b.toLowerCase();
 const digest = value => value === null ? null : createHash('sha256').update(value).digest('hex');

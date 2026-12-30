@@ -1,7 +1,7 @@
 'use strict';
 const path=require('node:path');
 const c=require('./common.cjs');
-const {ACTIVE_TASKS}=require('./manager.cjs');
+const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
 const {observeIdleShell}=require('./reconcile-exited-worker.cjs');
 
 const records=s=>[...Object.entries(s.workers||{}),['ceo',s.ceo]].filter(([,r])=>r&&r.phase!=='exited');

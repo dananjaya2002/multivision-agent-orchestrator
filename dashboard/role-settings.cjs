@@ -127,7 +127,7 @@ function capacityView(cfg,revision,state,canChange){
  const policy=require('../src/config/specialist-capacity.cjs');
  const limit=policy.configuredLimit(cfg);
  if(!state?.sessions)throw failure(409,'Cannot verify the current owner state.');
- const reserved=require('../src/manager.cjs').occupiedKeys(state).size;
+ const reserved=require('../src/tasks/task-reservations.cjs').occupiedKeys(state).size;
  return {limit,min:policy.MIN_SPECIALISTS,max:policy.MAX_SPECIALISTS,reserved,canChange:canChange===true,revision};
 }
 function specialistCapacityStatus(file,state,canChange){

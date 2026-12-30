@@ -1,5 +1,7 @@
 'use strict';
-const c=require('../common.cjs'),m=require('../manager.cjs');
+const c=require('../common.cjs');
+const {occupiedKeys,createReservationPolicy}=require('../tasks/task-reservations.cjs');
+const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const scope=require('../tasks/task-scope.cjs'),assignments=require('../assignments/assignment-evidence.cjs');
 const path=require('node:path'),projects=require('../project-identity.cjs');
 function workerDirectory(session,task,role){
@@ -54,7 +56,7 @@ async function request(session,task,role,args,env){
   const st=c.readState(),s=st.sessions[session.id],t=s?.tasks.find(x=>x.id===task.id);
   if(!s||!t||s.endRequestedAt)throw new Error('Active task changed');
   if(s.workers[role]&&s.workers[role].phase!=='exited'||t.specialists.includes(role))throw new Error('Existing specialist or reservation can be reused; replacement unnecessary');
-  const reserved=m.occupiedKeys(st).size,limit=m.specialistLimit(); if(reserved<limit)throw new Error('Replacement is allowed only at capacity');if(reserved>limit)throw new Error('Capacity remains full after the limit was lowered; release settled workers before replacing an agent');
+  const reserved=occupiedKeys(st).size,limit=specialistLimit(); if(reserved<limit)throw new Error('Replacement is allowed only at capacity');if(reserved>limit)throw new Error('Capacity remains full after the limit was lowered; release settled workers before replacing an agent');
   const released=await require('./resource-lifecycle.cjs').release(session,task,replacement,[args[0].slice(0,1000)],env);
   const fresh=c.readState().sessions[session.id],current=fresh?.tasks.find(x=>x.id===task.id);
   if(!fresh||!current||fresh.endRequestedAt||current.cancelRequestedAt)throw new Error('Replacement released; task is no longer authorized to start another agent');
@@ -74,14 +76,14 @@ async function request(session,task,role,args,env){
   if(reuse)projects.assertWorker(t,s.workers[role]);
   if(reuse&&replacement)throw new Error('Existing specialist can be reused; replacement unnecessary');
   if(!reuse){
-   const occupied=m.occupiedKeys(st);
+   const occupied=occupiedKeys(st);
    if(replacement){
-    const limit=m.specialistLimit();if(occupied.size<limit)throw new Error('Replacement is allowed only at capacity');
+    const limit=specialistLimit();if(occupied.size<limit)throw new Error('Replacement is allowed only at capacity');
     const r=s.workers[replacement];
     if(!r||r.phase!=='ready'||!r.initialized||!t.reportsRead?.[replacement]||!['idle','done'].includes(t.delegations?.[replacement]))throw new Error('Read the completed assigned worker report before replacement');
     occupied.delete(s.id+':'+replacement);occupied.add(s.id+':'+role);
     if(occupied.size>limit)throw new Error('Capacity remains full');
-   }else m.assertCapacity(st,s.id,[role]);
+   }else assertCapacity(st,s.id,[role]);
    // Reserve before any external startup; failed starts retain the reservation.
    t.specialists=[...new Set([...t.specialists,role])];
   }

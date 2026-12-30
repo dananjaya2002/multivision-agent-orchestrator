@@ -2,7 +2,8 @@
 const fs=require('node:fs');
 const crypto=require('node:crypto');
 const c=require('./common.cjs');
-const ACTIVE_TASKS=new Set(['queued','starting','running','awaiting_report']);
+const {ACTIVE_TASKS,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
+const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
 const scope=require('./tasks/task-scope.cjs'),resources=require('./lifecycle/resource-lifecycle.cjs'),projects=require('./project-identity.cjs');
@@ -13,7 +14,6 @@ function executionMinutes(){
 }
 function hasBackground(s){return (s.tasks||[]).some(t=>t.background&&ACTIVE_TASKS.has(t.state)&&!t.cancelRequestedAt);}
 
-const terminalStatuses=new Set(['idle','done']);
 function rolesFrom(input) {
  if(input===undefined || input===null) return [];
  if(!Array.isArray(input)) throw new Error('specialists must be an array, e.g. ["engineer","qa"]');
@@ -21,22 +21,6 @@ function rolesFrom(input) {
  if(roles.length>require('./config/specialist-capacity.cjs').MAX_SPECIALISTS) throw new Error('At most eight specialist preferences per task');
  roles.forEach(role=>{c.assertRole(role);if(role==='ceo') throw new Error('ceo is not a specialist');});
  return roles;
-}
-function isLiveRecord(rec){return !!rec && rec.phase!=='exited';}
-function occupiedKeys(state) {
- const active=new Set();
- for(const [sid,s] of Object.entries(state.sessions)) {
-   for(const [role,record] of Object.entries(s.workers||{}))if(isLiveRecord(record))active.add(sid+':'+role);
-   for(const t of s.tasks||[])if(ACTIVE_TASKS.has(t.state))for(const role of t.specialists)active.add(sid+':'+role);
- }
- return active;
-}
-function specialistLimit(cfg=c.config()){return require('./config/specialist-capacity.cjs').configuredLimit(cfg);}
-function assertCapacity(state, sid, roles) {
- const active=occupiedKeys(state),before=active.size,limit=specialistLimit();
- roles.forEach(r=>active.add(sid+':'+r));
- // A lower limit never retires or invalidates already-reserved workers.
- if(active.size>before&&active.size>limit)throw new Error(`Specialist capacity full (${active.size}/${limit} reserved). Release settled workers or finish another session before adding these roles.`);
 }
 function sessionPublic(s) {
  return {session_id:s.id,client_source:s.source==='local_mcp_client'?'local_mcp_client':'codex_hook',...(s.clientProfile?{client_profile:require('./client-auth.cjs').publicProfile(s)}:{}),project:s.projectKey||null,status:s.status,task_count:(s.tasks||[]).length,

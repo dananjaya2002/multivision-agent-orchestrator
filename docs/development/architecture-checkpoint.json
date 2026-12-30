@@ -222,10 +222,6 @@
       ],
       [
         "src/lifecycle/specialist-lifecycle.cjs",
-        "src/manager.cjs"
-      ],
-      [
-        "src/lifecycle/specialist-lifecycle.cjs",
         "src/project-identity.cjs"
       ],
       [
@@ -363,10 +359,6 @@
       [
         "src/reconcile-exited-worker.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/reconcile-exited-worker.cjs",
-        "src/manager.cjs"
       ],
       [
         "src/reconcile-exited-worker.cjs",
@@ -1030,10 +1022,6 @@
       ],
       [
         "src/team-recovery.cjs",
-        "src/manager.cjs"
-      ],
-      [
-        "src/team-recovery.cjs",
         "src/project-identity.cjs"
       ],
       [
@@ -1079,10 +1067,6 @@
       [
         "src/worker-bridge.cjs",
         "src/lifecycle/specialist-lifecycle.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/manager.cjs"
       ],
       [
         "src/worker-bridge.cjs",
@@ -1323,6 +1307,10 @@
     ],
     [
       "src/lifecycle/specialist-lifecycle.cjs",
+      "src/manager.cjs"
+    ],
+    [
+      "src/lifecycle/specialist-lifecycle.cjs",
       "src/tasks/git-checkpoint.cjs"
     ],
     [
@@ -1356,6 +1344,10 @@
     [
       "src/manager.cjs",
       "src/tasks/task-scope.cjs"
+    ],
+    [
+      "src/reconcile-exited-worker.cjs",
+      "src/manager.cjs"
     ],
     [
       "src/recovery/ceo-prompt-recovery.cjs",
@@ -1707,11 +1699,19 @@
     ],
     [
       "src/team-recovery.cjs",
+      "src/manager.cjs"
+    ],
+    [
+      "src/team-recovery.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
       "src/worker-bridge.cjs",
       "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
+      "src/manager.cjs"
     ],
     [
       "src/worker-bridge.cjs",
@@ -1818,7 +1818,6 @@
     "New circular edge: src/tasks/task-workspace.cjs -> src/tasks/directory-checkpoint.cjs",
     "New circular edge: src/team-recovery.cjs -> src/agent-adapters.cjs",
     "New circular edge: src/team-recovery.cjs -> src/common.cjs",
-    "New circular edge: src/team-recovery.cjs -> src/manager.cjs",
     "New circular edge: src/team-recovery.cjs -> src/project-identity.cjs",
     "New circular edge: src/team-recovery.cjs -> src/reconcile-exited-worker.cjs",
     "New circular edge: src/team-recovery.cjs -> src/runner.cjs",

@@ -51,3 +51,27 @@ test('owner change saves only the live limit, supports decrease above active res
  assert.deepEqual(m.rolesFrom(['engineer','qa','security']),['engineer','qa','security'],'preferences are not concurrent reservations');
  assert.doesNotThrow(()=>m.assertCapacity({sessions:{}},'new',['security']));
 });
+
+test('reserved slots are unique per session and role, and active task status is distinct from exit',()=>{
+ fs.writeFileSync(file,JSON.stringify({...cfg,maxActiveSpecialists:1}));
+ const state={sessions:{
+  alpha:{ceo:{phase:'ready'},workers:{engineer:{phase:'ready'},qa:{phase:'exiting'},reader:{phase:'exited'},security:{phase:'blocked'}},
+   tasks:[{state:'running',specialists:['engineer','qa','reader','reader']},{state:'awaiting_owner_approval',specialists:['unapproved']},{state:'completed',specialists:['done']}]},
+  beta:{ceo:{phase:'ready'},workers:{engineer:{phase:'exited'},qa:null},
+   tasks:[{state:'queued',specialists:['engineer']},{state:'starting',specialists:['notetaker']},{state:'awaiting_report',specialists:['reviewer']}]},
+  gamma:{workers:{engineer:{phase:'exited'}},tasks:[{state:'needs_attention',specialists:['engineer']}]}
+ }};
+ const before=structuredClone(state);
+ assert.deepEqual([...m.ACTIVE_TASKS],['queued','starting','running','awaiting_report']);
+ assert.deepEqual([...m.terminalStatuses],['idle','done']);
+ assert.deepEqual([...m.occupiedKeys(state)],['alpha:engineer','alpha:qa','alpha:security','alpha:reader','beta:engineer','beta:notetaker','beta:reviewer']);
+ assert.doesNotThrow(()=>m.assertCapacity(state,'alpha',['engineer','engineer','reader']));
+ assert.throws(()=>m.assertCapacity(state,'beta',['security']),/8\/1 reserved/);
+ assert.deepEqual(state,before);
+});
+
+test('live reservation policy reads config lazily after counting and does not load orchestration commands',()=>{
+ const {execFileSync}=require('node:child_process');
+ const script="const assert=require('node:assert/strict');const R=require('./src/tasks/task-reservations.cjs');const calls=[];let limit=2;const policy=R.createReservationPolicy(()=>{calls.push('config');return {maxActiveSpecialists:limit}});const state={get sessions(){calls.push('count');return {alpha:{workers:{qa:{phase:'ready'}},tasks:[{state:'running',specialists:['qa']}]}}}};assert.deepEqual(calls,[]);assert.equal(policy.specialistLimit({maxActiveSpecialists:8}),8);assert.deepEqual(calls,[]);policy.assertCapacity(state,'alpha',['engineer']);assert.deepEqual(calls,['count','config']);limit=1;assert.throws(()=>policy.assertCapacity(state,'alpha',['engineer']),/2\\/1 reserved/);assert.deepEqual(calls,['count','config','count','config']);policy.assertCapacity(state,'alpha',['qa']);assert.throws(()=>R.createReservationPolicy(),/config/);for(const name of ['./src/common.cjs','./src/manager.cjs','./src/runner.cjs','./src/worker-bridge.cjs','./src/tasks/task-scope.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,name);const legacy=require('./src/manager.cjs');assert.equal(legacy.ACTIVE_TASKS,R.ACTIVE_TASKS);assert.equal(legacy.terminalStatuses,R.terminalStatuses);assert.equal(legacy.occupiedKeys,R.occupiedKeys);";
+ execFileSync(process.execPath,['-e',script],{cwd:process.cwd(),stdio:'pipe'});
+});
