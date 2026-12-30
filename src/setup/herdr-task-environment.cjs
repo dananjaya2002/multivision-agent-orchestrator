@@ -1,8 +1,8 @@
 'use strict';
 const path=require('node:path');
-const c=require('../common.cjs');
+const {runCommand}=require('../process-command.cjs');
 // Pin an endpoint only for a scoped submission, using Herdr's own status probe.
-async function taskEnvironment(config,{env=process.env,run=c.runCommand,requireBroker=false}={}){
+async function taskEnvironment(config,{env=process.env,run=runCommand,requireBroker=false}={}){
  if((!requireBroker&&!config.agents.some(a=>a.role==='ceo'&&(a.ceoBrokerMcp===true||a.ceoBrokerRoutineApprovals===true)))||env.HERDR_SESSION||env.HERDR_SOCKET_PATH)return {};
  const probe=async environment=>{
   const mock=environment.HSO_TEST_MODE==='1'&&environment.HSO_MOCK_HERDR;

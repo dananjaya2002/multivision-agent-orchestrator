@@ -41,7 +41,7 @@ function ready(child,socket,timeout=12000){
 }
 
 function createHerdrLifecycle({platform=process.platform,env=process.env,find=binary,run=runCommand,launch=spawn,waitReady=ready,
- lock=fn=>require('../common.cjs').withStateLock(fn),
+ lock=fn=>require('../state-repository.cjs').withStateLock(fn),
  ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
  createFinder=options=>require('../../dashboard/herdr-sessions.cjs').createSessionFinder(options)}={}){
  let pending,ownership,closing=false;

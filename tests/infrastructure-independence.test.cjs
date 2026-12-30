@@ -30,3 +30,38 @@ test('native window attachment and cleanup diagnostics do not load the orchestra
  assert.ifError(result.error);
  assert.equal(result.status,0,result.stderr);
 });
+
+test('state persistence and process-only checkout/endpoint helpers load without the orchestration facade',t=>{
+ const data=fs.mkdtempSync(path.join(os.tmpdir(),'mv-persistence-'));
+ t.after(()=>fs.rmSync(data,{recursive:true,force:true}));
+ const script=`
+  const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+  const {taskEnvironment}=require('./src/setup/herdr-task-environment.cjs');
+  const checkpoint=require('./src/tasks/git-checkpoint.cjs');
+  assert.equal(typeof taskEnvironment,'function');
+  assert.equal(typeof checkpoint.inspect,'function');
+  assert.equal(Boolean(require.cache[require.resolve('./src/common.cjs')]),false,
+   'Process-only helpers must not load orchestration');
+  const {createStateRepository,readState,withStateLock}=require('./src/state-repository.cjs');
+  assert.throws(()=>createStateRepository({}),/State repository requires/);
+  const events=[];
+  const repo=createStateRepository({
+   applyPendingEnds:s=>{events.push('intent');s.intent=(s.intent||0)+1;},
+   beforeWrite:s=>{events.push('project');s.projected=s.intent;}
+  });
+  (async()=>{
+   assert.deepEqual(readState(),{version:4,sessions:{}});
+   await repo.withState(s=>{events.push('mutate');assert.equal(s.intent,1);});
+   assert.deepEqual(events,['intent','mutate','intent','project']);
+   assert.deepEqual(readState(),{version:4,sessions:{},intent:2,projected:2});
+   await withStateLock(()=>assert.ok(fs.existsSync(path.join(process.env.HSO_DATA_DIR,'.state-lock','owner.txt'))));
+   assert.equal(Boolean(require.cache[require.resolve('./src/common.cjs')]),false,
+    'State mechanics must not load orchestration policy');
+  })().catch(e=>{console.error(e);process.exitCode=1});
+ `;
+ const result=spawnSync(process.execPath,['-e',script],{
+  cwd:root,env:{...process.env,HSO_DATA_DIR:data,HSO_TEST_MODE:'1'},encoding:'utf8',windowsHide:true,timeout:10000
+ });
+ assert.ifError(result.error);
+ assert.equal(result.status,0,result.stderr);
+});

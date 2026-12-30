@@ -1,11 +1,11 @@
 'use strict';
 // Snapshot only: never changes Git index, worktree, branches or refs.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const c=require('../common.cjs');
+const {runCommand}=require('../process-command.cjs');
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
 function git(directory,args){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
- return c.runCommand('git',['--no-optional-locks','-C',directory,...args],{env});
+ return runCommand('git',['--no-optional-locks','-C',directory,...args],{env});
 }
 async function inspect(directory) {
  // Git for Windows may report MSYS or slash-normalized absolute paths. Use
@@ -44,7 +44,7 @@ async function inspect(directory) {
  manifest[relative]=hash(fs.readFileSync(target));
  }
  const fingerprint=hash(JSON.stringify({head,branch,status,diff,files}));
- return {head,branch,dirty:entries.length>0,trackedChanges:entries.filter(x=>!x.startsWith('?? ')).length,untrackedFiles:untracked.length,fingerprint,indexFingerprint:hash(indexDiff),manifest,recordedAt:c.ISO()};
+ return {head,branch,dirty:entries.length>0,trackedChanges:entries.filter(x=>!x.startsWith('?? ')).length,untrackedFiles:untracked.length,fingerprint,indexFingerprint:hash(indexDiff),manifest,recordedAt:new Date().toISOString()};
 }
 function sameSnapshot(a,b) {
  return !!a&&!!b&&a.head===b.head&&a.branch===b.branch&&a.fingerprint===b.fingerprint;

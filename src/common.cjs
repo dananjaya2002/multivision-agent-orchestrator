@@ -4,10 +4,8 @@ const path = require('node:path');
 const os = require('node:os');
 const crypto = require('node:crypto');
 const {spawn} = require('node:child_process');
-const {AsyncLocalStorage}=require('node:async_hooks');
-const stateContext=new AsyncLocalStorage();
 
-const {ROOT,DATA_DIR,LOCAL_CONFIG_PATH,STATE_PATH,LOCK_DIR}=require('./data-paths.cjs');
+const {ROOT,DATA_DIR,LOCAL_CONFIG_PATH,STATE_PATH}=require('./data-paths.cjs');
 let CONFIG_PATH = path.resolve(process.env.HSO_CONFIG || (fs.existsSync(LOCAL_CONFIG_PATH) ? LOCAL_CONFIG_PATH : path.join(ROOT, 'organization.json')));
 const ISO = () => new Date().toISOString();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -31,28 +29,6 @@ function selectPrivateConfig(){
  CONFIG_PATH=LOCAL_CONFIG_PATH;
  return true;
 }
-function readState() {try {return JSON.parse(fs.readFileSync(STATE_PATH,'utf8'));} catch(e) {if(e.code === 'ENOENT') return {version:4,sessions:{}}; throw e;}}
-// Windows sharing violations (for example a concurrent reader or antivirus)
-// can transiently deny atomic rename. Retry only that same prepared file while
-// the caller holds the state lock. Keep this synchronous so nested state writes
-// cannot interleave while waiting; never delete or truncate the existing state.
-const STATE_RENAME_DELAYS_MS=[25,50,100,200,400,400,400];
-function replaceStateFile(tmp){
- const sleeper=new Int32Array(new SharedArrayBuffer(4));
- for(let attempt=0;;attempt++){
-  try{fs.renameSync(tmp,STATE_PATH);return;}
-  catch(e){
-   if(process.platform!=='win32'||!['EPERM','EACCES','EBUSY'].includes(e.code)||attempt>=STATE_RENAME_DELAYS_MS.length)throw e;
-   Atomics.wait(sleeper,0,0,STATE_RENAME_DELAYS_MS[attempt]);
-  }
- }
-}
-function writeState(st) {
- require('./tasks/task-milestones.cjs').syncTrackedTasks(st,ISO());fs.mkdirSync(DATA_DIR,{recursive:true});
- const tmp=path.join(DATA_DIR,`state-${process.pid}-${crypto.randomBytes(5).toString('hex')}.tmp`);
- fs.writeFileSync(tmp,JSON.stringify(st,null,2),{encoding:'utf8',flag:'wx',mode:0o600});
- try{replaceStateFile(tmp);}catch(e){try{fs.rmSync(tmp,{force:true});}catch{}throw e;}
-}
 function pendingEndPath(id){return path.join(DATA_DIR,'end-'+sessionTag(id)+'.pending');}
 function applyPendingEnds(state){
  for(const s of Object.values(state.sessions||{})){
@@ -75,46 +51,10 @@ function applyPendingEnds(state){
   }
  }
 }
-async function withState(fn, timeoutMs=10000) {
-  const held=stateContext.getStore();
-  if(held){const result=await fn(held);writeState(held);return result;}
-  return withStateLock(async ()=>{
-    const state=readState();applyPendingEnds(state);
-    const result=await stateContext.run(state,()=>fn(state));
-    applyPendingEnds(state);writeState(state);return result;
-  },timeoutMs);
-}
-async function withStateLock(fn, timeoutMs=10000) {
-  fs.mkdirSync(DATA_DIR,{recursive:true}); const start=Date.now();
-  while (true) {
-    const candidate=fs.mkdtempSync(path.join(DATA_DIR,'.state-candidate-'));
-    try {
-      fs.writeFileSync(path.join(candidate,'owner.txt'), `${process.pid}\n${ISO()}\n`);
-      // Publish owner metadata and the lock together; a crash cannot leave a
-      // newly acquired lock without its PID. Existing locks are nonempty.
-      fs.renameSync(candidate,LOCK_DIR);break;
-    }
-    catch(e) {
-      fs.rmSync(candidate,{recursive:true,force:true});
-      if(!fs.existsSync(LOCK_DIR))throw e;
-      // Age alone cannot prove abandonment. Serialize recovery so a competing
-      // reclaimer cannot remove the next owner's lock. Missing owners fail closed.
-      const recovery=LOCK_DIR+'.recovery';
-      let recovering=false;
-      try {
-        fs.mkdirSync(recovery);recovering=true;
-        const pid=Number(fs.readFileSync(path.join(LOCK_DIR,'owner.txt'),'utf8').split('\n')[0]);
-        let dead=false;
-        if(Number.isInteger(pid)&&pid>0){try{process.kill(pid,0);}catch(err){dead=err.code==='ESRCH';}}
-        if(dead){fs.rmSync(LOCK_DIR,{recursive:true,force:true});continue;}
-      }catch(err){if(!['ENOENT','EEXIST'].includes(err.code))throw err;}
-      finally{if(recovering)fs.rmdirSync(recovery);}
-      if(Date.now()-start>timeoutMs) throw new Error('State busy: another orchestration operation is running');
-      await sleep(35 + Math.floor(Math.random()*45));
-    }
-  }
-  try {return await fn();} finally {try {fs.rmSync(LOCK_DIR,{recursive:true,force:true});}catch {}}
-}
+const {readState,withState,withStateLock}=require('./state-repository.cjs').createStateRepository({
+ applyPendingEnds,
+ beforeWrite:st=>require('./tasks/task-milestones.cjs').syncTrackedTasks(st,ISO())
+});
 const {runCommand}=require('./process-command.cjs');
 async function herdr(args,opt={}) {
  const mock=process.env.HSO_MOCK_HERDR;
