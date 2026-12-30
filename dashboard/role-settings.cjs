@@ -39,7 +39,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     throw failure(409,'This role must have model overrides enabled.');
   if(harness==='opencode'){
     const pilot=require('../src/runtimes/opencode-v2-managed.cjs');
-    if(!(pilot.eligibleReadRoles(config).includes(role.role)||pilot.eligibleDirectoryEditor(config,role.role)||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(role))||
+    if(!(pilot.eligibleReadRoles(config).includes(role.role)||pilot.eligibleDirectoryEditor(config,role.role)||require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(role))||
        role.opencodeReviewed!==true||role.appsEnabled!==false||Object.values(role.mcpServers||{}).some(Boolean))
       throw failure(409,'Only reviewed OpenCode roles support model changes.');
     if(!validManagedModel(body.model)||body.effort!==role.effort||['permissionProfile','selectedMcpServers','mcpOverrides','capabilities'].some(key=>Object.hasOwn(body,key)))
@@ -384,7 +384,7 @@ function modelAvailability(config,connection,{state,owner}={}){
    if(established.includes(a.role))modelsByRole[a.role]=offered;
    else if((pilot.eligibleDirectoryEditor(config,a.role)||canUseLocalEditor(config,a))&&verifiedEditors.length)modelsByRole[a.role]=verifiedEditors;
    else if(canUseLocalReader(config,a)&&verified.length)modelsByRole[a.role]=verified;
-   else if((canUseLocalCoordinator(config,a)||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(a)&&hasCodexReader(config))&&delegates.length)modelsByRole[a.role]=delegates;
+   else if((canUseLocalCoordinator(config,a)||require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a)&&hasCodexReader(config))&&delegates.length)modelsByRole[a.role]=delegates;
   }
   roles=Object.keys(modelsByRole).filter(id=>modelsByRole[id].length);
   models=offered.filter(m=>roles.some(id=>modelsByRole[id].some(x=>x.id===m.id))||creationModels.some(x=>x.id===m.id));

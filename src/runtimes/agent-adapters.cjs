@@ -1,9 +1,10 @@
 'use strict';
 // Trusted, static harness allowlist. Never load a plugin path, executable or
 // arguments from a task or worker report. Owner authentication is separate.
+const {harnessId,plan}=require('./runtime-policy.cjs');
 const REQUIRED=['start','resume','delegate','getStatus','getReport','getCapabilities','getUsage','stop','sandboxForRole','contextKey','candidateContext','rememberContext','archiveContext','discoverContext','waitForAcknowledgment','readOwnedPane','assignmentFinal','legacyQaFinal','observeExecution','interactiveBlocker','inspectFailedStartup','modelArgs','executableNames'];
 function resolve(id){
- if(id===undefined)id='codex'; // Compatibility with historical role/session records.
+ id=harnessId(id);
  const adapter=id==='codex'?require('./codex.cjs'):id==='opencode'?require('./opencode.cjs'):null;
  if(!adapter)throw new Error('Unsupported agent harness; use a reviewed built-in adapter');
  if(adapter.id!==id||REQUIRED.some(k=>typeof adapter[k]!=='function'))throw new Error('Invalid built-in harness adapter contract');
@@ -20,14 +21,6 @@ function assertLive(record,live){
  return adapter;
 }
 function list(){return [...new Set(require('../common.cjs').config().agents.map(a=>a.harness||'codex'))].sort().map(id=>resolve(id).getCapabilities());}
-function plan(cfg,taskScope){
- const roles=Object.fromEntries(cfg.agents.map(a=>[a.role,resolve(a.harness).id]));
- if(!Object.values(roles).includes('opencode'))return null;
- if(!taskScope)throw new Error('Multi-harness tasks require explicit owner task_scope');
- const checkRoles=taskScope.testing_roles||[taskScope.testing_role||'qa'];
- if(taskScope.testing&&checkRoles.some(role=>roles[role]!=='codex'||!require('../config/capability-policy.cjs').capabilitiesFor(cfg.agents.find(a=>a.role===role)).includes('test')))throw new Error('Verified testing requires a configured Codex check-capable specialist');
- return roles;
-}
 function assertTaskRole(task,role,id){
  if(task?.directoryAgentPlan){const cfg=require('../common.cjs').config();require('../config/agent-binding.cjs').assertBinding(task,cfg.agents.find(a=>a.role===role),cfg);}
  if(task?.permissionProfilePlan){

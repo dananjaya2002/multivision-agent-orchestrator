@@ -137,10 +137,6 @@
         "src/agent-adapters.cjs"
       ],
       [
-        "src/config/organization-config.cjs",
-        "src/runtimes/opencode-v2-ceo-lane.cjs"
-      ],
-      [
         "src/config/permission-profiles.cjs",
         "src/common.cjs"
       ],
@@ -1134,10 +1130,6 @@
       ],
       [
         "src/tasks/task-team.cjs",
-        "src/runtimes/opencode-v2-ceo-lane.cjs"
-      ],
-      [
-        "src/tasks/task-team.cjs",
         "src/runtimes/runtime-binding.cjs"
       ],
       [
@@ -1395,6 +1387,10 @@
     [
       "src/config/organization-config.cjs",
       "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/config/organization-config.cjs",
+      "src/runtimes/opencode-v2-ceo-lane.cjs"
     ],
     [
       "src/config/task-coordinator.cjs",
@@ -1717,6 +1713,10 @@
       "src/config/permission-profiles.cjs"
     ],
     [
+      "src/tasks/task-team.cjs",
+      "src/runtimes/opencode-v2-ceo-lane.cjs"
+    ],
+    [
       "src/tasks/task-workspace.cjs",
       "src/tasks/git-checkpoint.cjs"
     ],
@@ -1743,7 +1743,6 @@
     "New circular edge: src/ceo-broker-mcp.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/ceo-broker-mcp.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/ceo-broker-mcp.cjs -> src/tasks/task-team.cjs",
-    "New circular edge: src/config/organization-config.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/assignments/report-tool.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/evidence/managed-codex-proof.cjs -> src/assignments/assignment-evidence.cjs",
@@ -1830,7 +1829,6 @@
     "New circular edge: src/tasks/task-scope.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/task-scope.cjs -> src/tasks/task-team.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/project-identity.cjs",
-    "New circular edge: src/tasks/task-team.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/runtimes/runtime-binding.cjs",
     "New circular edge: src/tasks/task-workspace.cjs -> src/tasks/directory-checkpoint.cjs",
     "New circular edge: src/team-recovery.cjs -> src/agent-adapters.cjs",

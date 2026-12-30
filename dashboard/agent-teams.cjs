@@ -8,7 +8,7 @@ function permissionFor(a,capability){
   const profiles=require('../src/config/capability-policy.cjs'),runtime=a.harness||'codex';
   if(!profiles.capabilitiesFor(a).includes(capability)||!(runtime==='codex'?profiles.supportsDirectoryRuntime(a):profiles.supportsRuntimeCapability(a,runtime)||profiles.supportsOpenCodeDirectoryEdit(a)))return false;
   if(capability==='edit'&&runtime==='opencode')return a.opencodeReviewed===true;
-  if(capability==='delegate')return a.ceoBrokerMcp===true&&(runtime==='codex'||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(a));
+  if(capability==='delegate')return a.ceoBrokerMcp===true&&(runtime==='codex'||require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a));
   return true;
  }catch{/* Ineligible legacy profiles are never promoted. */}
  return false;

@@ -886,7 +886,7 @@ const server = http.createServer(async (request, response) => {
       const {mcpNames, agents, useModelOverrides} = describeRoles();
       const canApply = canEditAgents(enrollment) && useModelOverrides===true;
       const pilot=require('../src/runtimes/opencode-v2-managed.cjs'),cfg=config();
-      const opencodeModelRoles=ownerToken?[...pilot.eligibleReadRoles(cfg),...cfg.agents.filter(a=>pilot.eligibleDirectoryEditor(cfg,a.role)).map(a=>a.role),...cfg.agents.filter(require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured).map(a=>a.role)]:[];
+      const opencodeModelRoles=ownerToken?[...pilot.eligibleReadRoles(cfg),...cfg.agents.filter(a=>pilot.eligibleDirectoryEditor(cfg,a.role)).map(a=>a.role),...cfg.agents.filter(require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator).map(a=>a.role)]:[];
       response.end(JSON.stringify({mcpNames, canApply, canManage:!!ownerToken&&ownerMode!=='preview'&&canApply,
         canUseLocalEngineer:!!ownerToken&&roleSettings.canUseLocalEngineer(cfg),
         canRestoreCodexEngineer:!!ownerToken&&!!roleSettings.canRestoreCodex(cfg.agents.find(a=>a.role==='engineer')),

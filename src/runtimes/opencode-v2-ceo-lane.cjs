@@ -2,7 +2,7 @@
 
 // Scoped OpenCode CEO lane: one read-only task and one Codex reader.
 // The dashboard must not present this as an assignable capability without E2E proof.
-const {validManagedModel}=require('./opencode-model.cjs');
+const {configuredOpenCodeCoordinator:configured}=require('./runtime-policy.cjs');
 const profiles=require('../config/capability-policy.cjs');
 const OPEN_CODE_V2='opencode-v2';
 const path=require('node:path'),os=require('node:os');
@@ -22,13 +22,6 @@ function matchesApprovalProfile(record,task,expected){
  const recorded=broker?.approvalProfile===undefined?'standard':broker.approvalProfile;
  return !!profile&&!!broker&&broker.routineApprovals!==true&&recorded===profile&&
   (expected===undefined||expected===profile);
-}
-
-function configured(agent){
- return agent?.role==='ceo'&&profiles.supportsLegacyLane(agent)&&profiles.capabilitiesFor(agent).includes('delegate')&&agent.harness==='opencode'&&agent.ceoBrokerMcp===true&&
-  agent.opencodeReviewed===true&&agent.appsEnabled===false&&agent.ceoBrokerRoutineApprovals!==true&&
-  !Object.hasOwn(agent,'permissionProfile')&&!agent.mcpSelectionOnly&&
-  !Object.values(agent.mcpServers||{}).some(Boolean)&&validManagedModel(agent.model);
 }
 
 function scoped(config,scope){

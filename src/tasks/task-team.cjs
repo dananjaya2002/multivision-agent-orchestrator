@@ -31,7 +31,7 @@ function pin(role,cfg){
  if(cfg.useModelOverrides!==true||a.appsEnabled!==false||Object.keys(a.mcpServers||{}).length||runtime==='codex'&&a.mcpSelectionOnly!==true)
   fail('linked roles must already have explicit model overrides, apps off, and no extra MCP tools');
  const capability=profiles.capabilitiesFor(a)[0],policy=require('../config/capability-approvals.cjs'),explicit=Object.hasOwn(cfg,'capabilityApprovals'),routine=explicit&&policy.settings(cfg).profiles.delegate;
- if(!profiles.supportsLegacyLane(a)||(capability==='delegate'?(role!=='ceo'||a.ceoBrokerMcp!==true&&!(runtime==='codex'&&routine)||!explicit&&a.ceoBrokerRoutineApprovals===true||runtime==='opencode'&&!require('../runtimes/opencode-v2-ceo-lane.cjs').configured(a)):(capability!=='read'||runtime!=='codex'||a.ceoBrokerMcp===true)))
+ if(!profiles.supportsLegacyLane(a)||(capability==='delegate'?(role!=='ceo'||a.ceoBrokerMcp!==true&&!(runtime==='codex'&&routine)||!explicit&&a.ceoBrokerRoutineApprovals===true||runtime==='opencode'&&!require('../runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a)):(capability!=='read'||runtime!=='codex'||a.ceoBrokerMcp===true)))
   fail('role permission is not supported by this read-only team path');
  return {role,runtime,model:a.model,capability,
   executionPath:capability==='delegate'?'managed-coordinator':'managed-worker',profileIdentity:profiles.identity(a)};

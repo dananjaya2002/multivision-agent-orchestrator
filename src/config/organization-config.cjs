@@ -17,7 +17,7 @@ function config() {
     require('./capability-policy.cjs').capabilitiesFor(a);
     const adapter=require('../agent-adapters.cjs').resolve(a.harness); // fixed reviewed allowlist, never a dynamic executable
     if(a.ceoBrokerMcp!==undefined&&(typeof a.ceoBrokerMcp!=='boolean'||
-       a.ceoBrokerMcp&&(a.role!=='ceo'||adapter.id!=='codex'&&!require('../runtimes/opencode-v2-ceo-lane.cjs').configured(a))))
+       a.ceoBrokerMcp&&(a.role!=='ceo'||adapter.id!=='codex'&&!require('../runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a))))
       throw new Error('ceoBrokerMcp requires Codex CEO or the narrowly reviewed OpenCode CEO lane');
     if(a.ceoBrokerRoutineApprovals!==undefined&&(typeof a.ceoBrokerRoutineApprovals!=='boolean'||
        a.ceoBrokerRoutineApprovals&&(a.role!=='ceo'||adapter.id!=='codex')))

@@ -161,7 +161,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  const roster=defaultRoute?config.agents.filter(a=>!a.directoryOnly):config.agents;
  if(defaultRoute&&[...preferredRoles,...(taskScope?.required_roles||[])].some(role=>config.agents.some(a=>a.role===role&&a.directoryOnly)))
   throw Error('Choose this agent through its assigned team or approved solo route.');
- const harnessPlan=qaGrant?{ceo:'codex',qa:'opencode'}:require('./agent-adapters.cjs').plan({...config,agents:roster},taskScope);
+ const harnessPlan=qaGrant?{ceo:'codex',qa:'opencode'}:require('./runtimes/runtime-policy.cjs').plan({...config,agents:roster},taskScope);
  const permissionProfilePlan=require('./config/capability-policy.cjs').plan(config);
  const directoryEditors=directoryWork?config.agents.filter(a=>harnessPlan?.[a.role]==='opencode'&&!taskScope.excluded_roles.includes(a.role)):[];
  if(directoryEditors.length>1)throw Error('Choose one reviewed OpenCode directory editor');
