@@ -37,22 +37,6 @@
         "src/assignments/assignment-evidence.cjs"
       ],
       [
-        "src/assignments/assignment-attempts.cjs",
-        "src/evidence/execution-verification.cjs"
-      ],
-      [
-        "src/assignments/assignment-attempts.cjs",
-        "src/runtimes/opencode-v2-failures.cjs"
-      ],
-      [
-        "src/assignments/assignment-evidence.cjs",
-        "src/evidence/execution-verification.cjs"
-      ],
-      [
-        "src/assignments/assignment-evidence.cjs",
-        "src/runtimes/opencode-v2-failures.cjs"
-      ],
-      [
         "src/assignments/assignment-evidence.cjs",
         "src/runtimes/opencode-v2-managed-qa.cjs"
       ],
@@ -154,10 +138,6 @@
       ],
       [
         "src/lifecycle/resource-lifecycle.cjs",
-        "src/evidence/execution-verification.cjs"
-      ],
-      [
-        "src/lifecycle/resource-lifecycle.cjs",
         "src/lifecycle/specialist-lifecycle.cjs"
       ],
       [
@@ -235,10 +215,6 @@
       [
         "src/manager.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/evidence/execution-verification.cjs"
       ],
       [
         "src/manager.cjs",
@@ -378,10 +354,6 @@
       ],
       [
         "src/runner.cjs",
-        "src/evidence/execution-verification.cjs"
-      ],
-      [
-        "src/runner.cjs",
         "src/evidence/managed-codex-proof.cjs"
       ],
       [
@@ -427,10 +399,6 @@
       [
         "src/runner.cjs",
         "src/runtimes/codex.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/runtimes/opencode-v2-failures.cjs"
       ],
       [
         "src/runner.cjs",
@@ -559,10 +527,6 @@
       [
         "src/runtimes/opencode-v2-direct-read.cjs",
         "src/runtimes/opencode-v2-session.cjs"
-      ],
-      [
-        "src/runtimes/opencode-v2-failures.cjs",
-        "src/evidence/execution-verification.cjs"
       ],
       [
         "src/runtimes/opencode-v2-managed-qa.cjs",
@@ -826,10 +790,6 @@
       ],
       [
         "src/tasks/task-milestones.cjs",
-        "src/evidence/execution-verification.cjs"
-      ],
-      [
-        "src/tasks/task-milestones.cjs",
         "src/lifecycle/resource-lifecycle.cjs"
       ],
       [
@@ -910,10 +870,6 @@
       ],
       [
         "src/worker-bridge.cjs",
-        "src/runtimes/opencode-v2-failures.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
         "src/runtimes/opencode-v2-managed-qa.cjs"
       ],
       [
@@ -987,7 +943,6 @@
         "src/runtimes/opencode-v2-direct-edit.cjs",
         "src/runtimes/opencode-v2-direct-qa.cjs",
         "src/runtimes/opencode-v2-direct-read.cjs",
-        "src/runtimes/opencode-v2-failures.cjs",
         "src/runtimes/opencode-v2-managed-qa.cjs",
         "src/runtimes/opencode-v2-managed.cjs",
         "src/runtimes/opencode-v2-qa-tool.cjs",
@@ -1024,11 +979,27 @@
     ],
     [
       "src/assignments/assignment-attempts.cjs",
+      "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/assignments/assignment-attempts.cjs",
+      "src/runtimes/opencode-v2-failures.cjs"
+    ],
+    [
+      "src/assignments/assignment-attempts.cjs",
       "src/tasks/report-store.cjs"
     ],
     [
       "src/assignments/assignment-attempts.cjs",
       "src/tasks/task-scope.cjs"
+    ],
+    [
+      "src/assignments/assignment-evidence.cjs",
+      "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/assignments/assignment-evidence.cjs",
+      "src/runtimes/opencode-v2-failures.cjs"
     ],
     [
       "src/assignments/assignment-evidence.cjs",
@@ -1148,6 +1119,10 @@
     ],
     [
       "src/lifecycle/resource-lifecycle.cjs",
+      "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/lifecycle/resource-lifecycle.cjs",
       "src/tasks/directory-checkpoint.cjs"
     ],
     [
@@ -1189,6 +1164,10 @@
     [
       "src/manager.cjs",
       "src/config/team-catalog.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/evidence/execution-verification.cjs"
     ],
     [
       "src/manager.cjs",
@@ -1240,7 +1219,15 @@
     ],
     [
       "src/runner.cjs",
+      "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/runner.cjs",
       "src/runtimes/opencode-v2-ceo-lane.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/runtimes/opencode-v2-failures.cjs"
     ],
     [
       "src/runner.cjs",
@@ -1293,6 +1280,10 @@
     [
       "src/runtimes/opencode-v2-ceo-lane.cjs",
       "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/runtimes/opencode-v2-failures.cjs",
+      "src/evidence/execution-verification.cjs"
     ],
     [
       "src/runtimes/opencode-v2-failures.cjs",
@@ -1632,6 +1623,10 @@
     ],
     [
       "src/tasks/task-milestones.cjs",
+      "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/tasks/task-milestones.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
@@ -1712,6 +1707,10 @@
     ],
     [
       "src/worker-bridge.cjs",
+      "src/runtimes/opencode-v2-failures.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
       "src/tasks/git-checkpoint.cjs"
     ],
     [
@@ -1726,9 +1725,6 @@
     "New circular edge: dashboard/connections/test-workspace-managed-edit.cjs -> src/lifecycle/resource-lifecycle.cjs",
     "New circular edge: dashboard/connections/test-workspace-managed-edit.cjs -> src/project-identity.cjs",
     "New circular edge: dashboard/connections/test-workspace-managed-edit.cjs -> src/runtimes/opencode-v2-managed.cjs",
-    "New circular edge: src/assignments/assignment-attempts.cjs -> src/runtimes/opencode-v2-failures.cjs",
-    "New circular edge: src/assignments/assignment-evidence.cjs -> src/evidence/execution-verification.cjs",
-    "New circular edge: src/assignments/assignment-evidence.cjs -> src/runtimes/opencode-v2-failures.cjs",
     "New circular edge: src/assignments/assignment-evidence.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/assignments/report-tool.cjs -> src/assignments/assignment-evidence.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/assignments/report-tool.cjs",
@@ -1740,7 +1736,6 @@
     "New circular edge: src/manager.cjs -> src/tasks/capability-qa-grant.cjs",
     "New circular edge: src/manager.cjs -> src/tasks/task-team.cjs",
     "New circular edge: src/runner.cjs -> src/evidence/managed-codex-proof.cjs",
-    "New circular edge: src/runner.cjs -> src/runtimes/opencode-v2-failures.cjs",
     "New circular edge: src/runner.cjs -> src/setup/capability-test-terminal.cjs",
     "New circular edge: src/runner.cjs -> src/setup/compatibility-codex-binding.cjs",
     "New circular edge: src/runner.cjs -> src/tasks/current-folder-task.cjs",
@@ -1756,7 +1751,6 @@
     "New circular edge: src/runtimes/opencode-v2-direct-qa.cjs -> src/runtimes/opencode-v2-qa-tool.cjs",
     "New circular edge: src/runtimes/opencode-v2-direct-qa.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-direct-read.cjs -> src/runtimes/opencode-v2-session.cjs",
-    "New circular edge: src/runtimes/opencode-v2-failures.cjs -> src/evidence/execution-verification.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/lifecycle/resource-lifecycle.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/setup/capability-test-workspace.cjs",
@@ -1800,11 +1794,10 @@
     "New circular edge: src/team-recovery.cjs -> src/reconcile-exited-worker.cjs",
     "New circular edge: src/team-recovery.cjs -> src/runner.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/evidence/managed-codex-proof.cjs",
-    "New circular edge: src/worker-bridge.cjs -> src/runtimes/opencode-v2-failures.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/setup/compatibility-codex-binding.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/current-folder-task.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/task-team.cjs",
-    "New or expanded cyclic component: dashboard/connections/runtime-binding.cjs, dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/assignments/assignment-attempts.cjs, src/assignments/assignment-evidence.cjs, src/assignments/report-tool.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/codex-execution-evidence.cjs, src/evidence/execution-verification.cjs, src/evidence/managed-codex-proof.cjs, src/evidence/qa-transcript.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex-cli.cjs, src/runtimes/codex-direct-text.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-ceo-evidence.cjs, src/runtimes/opencode-v2-direct-edit.cjs, src/runtimes/opencode-v2-direct-qa.cjs, src/runtimes/opencode-v2-direct-read.cjs, src/runtimes/opencode-v2-failures.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode-v2-qa-tool.cjs, src/runtimes/opencode-v2-session.cjs, src/runtimes/opencode.cjs, src/runtimes/runtime-binding.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/setup/compatibility-codex-binding.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-team.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
+    "New or expanded cyclic component: dashboard/connections/runtime-binding.cjs, dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/assignments/assignment-attempts.cjs, src/assignments/assignment-evidence.cjs, src/assignments/report-tool.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/codex-execution-evidence.cjs, src/evidence/execution-verification.cjs, src/evidence/managed-codex-proof.cjs, src/evidence/qa-transcript.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex-cli.cjs, src/runtimes/codex-direct-text.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-ceo-evidence.cjs, src/runtimes/opencode-v2-direct-edit.cjs, src/runtimes/opencode-v2-direct-qa.cjs, src/runtimes/opencode-v2-direct-read.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode-v2-qa-tool.cjs, src/runtimes/opencode-v2-session.cjs, src/runtimes/opencode.cjs, src/runtimes/runtime-binding.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/setup/compatibility-codex-binding.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-team.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
   ]
 }

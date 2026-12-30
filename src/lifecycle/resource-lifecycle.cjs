@@ -13,7 +13,7 @@ function eligible(t,role,r){
  scope.assertAllowed(t,role);
  if(!r||r.phase!=='ready'||!r.initialized||r.exitRequestedAt)throw new Error('Specialist is not verified ready for release');
  if(!assignments.completed(t,role)||!t.workerReports?.[role])throw new Error('Read the current completed specialist report before release');
- if(scope.isCheckRole(t,role)&&!scope.fixedQa(t,role)&&require('../evidence/execution-verification.cjs').required(t)&&(!assignments.qaValid(t)||!scope.coordinatorReports(t)&&!require('../evidence/execution-verification.cjs').passed(t)))throw new Error('QA evidence remains failed or unverified; retain QA for a targeted retry or owner review');
+ if(scope.isCheckRole(t,role)&&!scope.fixedQa(t,role)&&require('../evidence/execution-receipts.cjs').required(t)&&(!assignments.qaValid(t)||!scope.coordinatorReports(t)&&!require('../evidence/execution-receipts.cjs').passed(t)))throw new Error('QA evidence remains failed or unverified; retain QA for a targeted retry or owner review');
  const bound=t.assignmentWorkers?.[role];
  if(bound?.assignmentId!==t.assignmentIds?.[role]||!sameWorker(r,bound))throw new Error('Completed report is not bound to the current worker; a fresh assignment is required before release');
  if((t.handoverRequests||[]).some(x=>(x.sourceRole===role||x.targetRole===role)&&(x.blocking||x.status==='accepted')&&!assignments.resolved(t,x)))throw new Error('Specialist has an unresolved required handover; retain it');

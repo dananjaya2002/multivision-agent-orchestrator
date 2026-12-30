@@ -12,7 +12,7 @@ function current(task,role){const row=task?.nativeAssignmentFailures?.[role];ret
 function safeRetryLane(task,role,code){
  if(task.checkoutMode!=='plain_folder'||!task.approvedAt)return false;
  if(code==='readiness-echo')return !!scope.nativeDirectoryEdit(task,role);
- return !!scope.nativeV2Edit(task,role)&&!require('../evidence/execution-verification.cjs').required(task)&&
+ return !!scope.nativeV2Edit(task,role)&&!require('../evidence/execution-receipts.cjs').required(task)&&
   ['output-limit','context-overflow','malformed-call'].includes(code);
 }
 function record(task,role,failure,checkpoint,model,budget,now){

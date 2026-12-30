@@ -296,7 +296,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
    const clients=require('./client-auth.cjs');clients.assertBinding(s,clientBinding,st);clients.requireContinuation(s,t);
   }
   const checkout=require('./tasks/task-workspace.cjs').resolve(t);
-  const evidenceTracked=require('./evidence/execution-verification.cjs').required(t);
+  const evidenceTracked=require('./evidence/execution-receipts.cjs').required(t);
   const unfinished=Object.keys(t.delegations||{}).some(role=>!['idle','done'].includes(t.delegations[role])||!t.reportsRead?.[role]);
   const retryable=evidenceTracked&&milestones.completionGaps(t).length>0&&!t.scopeViolation&&!t.lifecycleRequest&&!t.cancelRequestedAt&&(!t.background||Date.now()<Date.parse(t.deadlineAt));
   const interruptedRetirement=t.state==='failed'&&t.resumePending===true&&t.error==='Agent retirement is pending; inspect the owned pane before reuse';

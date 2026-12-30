@@ -4,7 +4,7 @@
 // Do not infer owner exclusions or grant permissions from a free-text goal.
 const scope=require('./task-scope.cjs');
 const assignments=require('../assignments/assignment-evidence.cjs');
-const verification=require('../evidence/execution-verification.cjs'),attempts=require('../assignments/assignment-attempts.cjs');
+const verification=require('../evidence/execution-receipts.cjs'),attempts=require('../assignments/assignment-attempts.cjs');
 const SCHEMA=1;
 const SETTLED=new Set(['idle','done']);
 const ROLE=/^[a-z][a-z0-9_-]{0,23}$/;
