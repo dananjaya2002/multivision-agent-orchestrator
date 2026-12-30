@@ -1,7 +1,7 @@
 'use strict';
 const c=require('../common.cjs');
 const projects=require('../project-identity.cjs');
-const {verifyShell}=require('../reconcile-exited-worker.cjs');
+const {verifyShell}=require('../lifecycle/worker-exit-proof.cjs');
 const hasId=value=>typeof value==='string'&&value.trim().length>0;
 class AllocationChanged extends Error {}
 

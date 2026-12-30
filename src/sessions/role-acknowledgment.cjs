@@ -57,7 +57,7 @@ async function waitForAcknowledgment(rec,token,options={}){
    const all=(await c.herdr(['agent','list'],{timeoutMs:3000})).result?.agents;
    const pane=(await c.herdr(['pane','get',rec.paneId],{timeoutMs:3000})).result?.pane;
    const info=(await c.herdr(['pane','process-info','--pane',rec.paneId],{timeoutMs:3000})).result?.process_info;
-   require('../reconcile-exited-worker.cjs').verifyShell(rec,all,pane,info);return true;
+   require('../lifecycle/worker-exit-proof.cjs').verifyShell(rec,all,pane,info);return true;
   }catch{return false;}
  });
  const deadline=Date.now()+(options.timeoutMs??180000);

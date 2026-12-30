@@ -138,10 +138,6 @@
       ],
       [
         "src/lifecycle/workspace-lifecycle.cjs",
-        "src/reconcile-exited-worker.cjs"
-      ],
-      [
-        "src/lifecycle/workspace-lifecycle.cjs",
         "src/tasks/task-milestones.cjs"
       ],
       [
@@ -237,10 +233,6 @@
         "src/tasks/task-workspace.cjs"
       ],
       [
-        "src/reconcile-exited-worker.cjs",
-        "src/common.cjs"
-      ],
-      [
         "src/recovery/ceo-prompt-recovery.cjs",
         "src/common.cjs"
       ],
@@ -259,10 +251,6 @@
       [
         "src/recovery/ceo-recovery-ownership.cjs",
         "src/project-identity.cjs"
-      ],
-      [
-        "src/recovery/ceo-recovery-ownership.cjs",
-        "src/reconcile-exited-worker.cjs"
       ],
       [
         "src/runner.cjs",
@@ -307,10 +295,6 @@
       [
         "src/runner.cjs",
         "src/project-identity.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/reconcile-exited-worker.cjs"
       ],
       [
         "src/runner.cjs",
@@ -402,10 +386,6 @@
       ],
       [
         "src/runtimes/opencode-v2-managed.cjs",
-        "src/reconcile-exited-worker.cjs"
-      ],
-      [
-        "src/runtimes/opencode-v2-managed.cjs",
         "src/runtimes/opencode-v2-managed-qa.cjs"
       ],
       [
@@ -439,10 +419,6 @@
       [
         "src/sessions/role-acknowledgment.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/sessions/role-acknowledgment.cjs",
-        "src/reconcile-exited-worker.cjs"
       ],
       [
         "src/sessions/saved-role-session.cjs",
@@ -582,10 +558,6 @@
       ],
       [
         "src/team-recovery.cjs",
-        "src/reconcile-exited-worker.cjs"
-      ],
-      [
-        "src/team-recovery.cjs",
         "src/runner.cjs"
       ],
       [
@@ -663,7 +635,6 @@
         "src/monitoring/monitoring.cjs",
         "src/monitoring/process-metrics.cjs",
         "src/project-identity.cjs",
-        "src/reconcile-exited-worker.cjs",
         "src/recovery/ceo-prompt-recovery.cjs",
         "src/recovery/ceo-recovery-ownership.cjs",
         "src/runner.cjs",
@@ -928,6 +899,10 @@
       "src/tasks/task-scope.cjs"
     ],
     [
+      "src/lifecycle/workspace-lifecycle.cjs",
+      "src/reconcile-exited-worker.cjs"
+    ],
+    [
       "src/manager.cjs",
       "src/config/agent-identity.cjs"
     ],
@@ -973,6 +948,10 @@
     ],
     [
       "src/reconcile-exited-worker.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/reconcile-exited-worker.cjs",
       "src/manager.cjs"
     ],
     [
@@ -986,6 +965,10 @@
     [
       "src/recovery/ceo-prompt-recovery.cjs",
       "src/sessions/saved-role-session.cjs"
+    ],
+    [
+      "src/recovery/ceo-recovery-ownership.cjs",
+      "src/reconcile-exited-worker.cjs"
     ],
     [
       "src/runner.cjs",
@@ -1018,6 +1001,10 @@
     [
       "src/runner.cjs",
       "src/evidence/managed-codex-proof.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/reconcile-exited-worker.cjs"
     ],
     [
       "src/runner.cjs",
@@ -1181,6 +1168,10 @@
     ],
     [
       "src/runtimes/opencode-v2-managed.cjs",
+      "src/reconcile-exited-worker.cjs"
+    ],
+    [
+      "src/runtimes/opencode-v2-managed.cjs",
       "src/runtimes/opencode-executable.cjs"
     ],
     [
@@ -1294,6 +1285,10 @@
     [
       "src/sessions/owned-agent.cjs",
       "src/project-identity.cjs"
+    ],
+    [
+      "src/sessions/role-acknowledgment.cjs",
+      "src/reconcile-exited-worker.cjs"
     ],
     [
       "src/sessions/role-acknowledgment.cjs",
@@ -1653,6 +1648,10 @@
     ],
     [
       "src/team-recovery.cjs",
+      "src/reconcile-exited-worker.cjs"
+    ],
+    [
+      "src/team-recovery.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
@@ -1732,10 +1731,9 @@
     "New circular edge: src/team-recovery.cjs -> src/agent-adapters.cjs",
     "New circular edge: src/team-recovery.cjs -> src/common.cjs",
     "New circular edge: src/team-recovery.cjs -> src/project-identity.cjs",
-    "New circular edge: src/team-recovery.cjs -> src/reconcile-exited-worker.cjs",
     "New circular edge: src/team-recovery.cjs -> src/runner.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/current-folder-task.cjs",
-    "New or expanded cyclic component: dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/execution-verification.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
+    "New or expanded cyclic component: dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/execution-verification.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
   ]
 }

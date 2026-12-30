@@ -2,7 +2,7 @@
 const path=require('node:path');
 const c=require('./common.cjs');
 const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
-const {observeIdleShell}=require('./reconcile-exited-worker.cjs');
+const {observeIdleShell}=require('./lifecycle/worker-exit-proof.cjs');
 
 const records=s=>[...Object.entries(s.workers||{}),['ceo',s.ceo]].filter(([,r])=>r&&r.phase!=='exited');
 const pending=s=>!Array.isArray(s.tasks)||s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');

@@ -340,7 +340,7 @@ async function shell(record,{firstLaunch=false}={}){
  const all=(await c().herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
  const pane=(await c().herdr(['pane','get',record.paneId],{timeoutMs:5000})).result?.pane;
  const info=(await c().herdr(['pane','process-info','--pane',record.paneId],{timeoutMs:5000})).result?.process_info;
- const {observeIdleShell,verifyShell}=require('../reconcile-exited-worker.cjs');
+ const {observeIdleShell,verifyShell}=require('../lifecycle/worker-exit-proof.cjs');
  const pid=(firstLaunch?observeIdleShell:verifyShell)(record,all,pane,info);
  if(firstLaunch&&typeof pane.terminal_id==='string'&&pane.terminal_id)record.opencodeV2.terminalId=pane.terminal_id;
  if(!['powershell.exe','pwsh.exe'].includes(info.foreground_processes[0].name?.toLowerCase()))

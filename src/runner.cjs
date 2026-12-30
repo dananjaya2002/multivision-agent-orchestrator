@@ -264,7 +264,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
    await saveCeoRecovery(sid,rec,null,'CEO original shell changed');
    throw new Error('Recorded CEO shell changed; manual inspection required');
   }
-  require('./reconcile-exited-worker.cjs').verifyShell(rec,current,pane,processInfo);
+  require('./lifecycle/worker-exit-proof.cjs').verifyShell(rec,current,pane,processInfo);
   if(rec.initializationAttemptedAt)rec.previousInitialization={attemptedAt:rec.initializationAttemptedAt,token:rec.initializationToken||null,phase:rec.phase,exitVerifiedAt:c.ISO(),shellPid:processInfo.shell_pid};
  }
  // A new process must acknowledge its role, even when reusing an old shell.
@@ -818,19 +818,19 @@ async function tryRetire(sid,role,session,all,workspaces) {
  if(!pane || pane.pane_id!==r.paneId || pane.workspace_id!==r.workspaceId)return false;
  const processInfo=(await c.herdr(['pane','process-info','--pane',r.paneId],{timeoutMs:3000})).result?.process_info;
  try{
-  require('./reconcile-exited-worker.cjs').verifyShell(r,all,pane,processInfo);
+  require('./lifecycle/worker-exit-proof.cjs').verifyShell(r,all,pane,processInfo);
   if((session.tasks||[]).some(t=>t.lifecycleRequest?.action==='release'&&t.lifecycleRequest.role===role)){
    const latest=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
    if(pending){
     // Do not reuse the first pane or process sample when proving this exit.
     const secondPane=(await c.herdr(['pane','get',r.paneId],{timeoutMs:5000})).result?.pane;
     const secondProcess=(await c.herdr(['pane','process-info','--pane',r.paneId],{timeoutMs:3000})).result?.process_info;
-    const verify=require('./reconcile-exited-worker.cjs');
+    const verify=require('./lifecycle/worker-exit-proof.cjs');
     const verifyPending=r.opencodeV2?verify.verifyPendingV2Exit:verify.verifyPendingCodexExit;
     verifyPending(r,{roster:all,pane,processInfo},{roster:latest,pane:secondPane,processInfo:secondProcess});
     const finalRoster=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
-    require('./reconcile-exited-worker.cjs').verifyShell(r,finalRoster,secondPane,secondProcess);
-   }else require('./reconcile-exited-worker.cjs').verifyShell(r,latest,pane,processInfo);
+    require('./lifecycle/worker-exit-proof.cjs').verifyShell(r,finalRoster,secondPane,secondProcess);
+   }else require('./lifecycle/worker-exit-proof.cjs').verifyShell(r,latest,pane,processInfo);
   }
  }catch{return false;}
  let shellOutputHash=null;
