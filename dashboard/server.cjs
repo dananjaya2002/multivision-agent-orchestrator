@@ -1116,7 +1116,7 @@ const server = http.createServer(async (request, response) => {
       if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private dashboard as owner.'},403);
       const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
       if(!canRunRoleTests(enrollment,cfg))return reply({error:'A local owner dashboard with a configured roster is required.'},403);
-      const ownerId=common.localOwnerId(),profiles=require('../src/config/permission-profiles.cjs');
+      const ownerId=common.localOwnerId(),profiles=require('../src/config/capability-policy.cjs');
       const pilot=require('../src/runtimes/opencode-v2-managed.cjs');
       const valid=require('../src/runtimes/opencode-model.cjs').validManagedModel;
       const codexProbe=require('../src/runtimes/codex-direct-text.cjs');

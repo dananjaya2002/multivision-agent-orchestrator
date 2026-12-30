@@ -3,7 +3,7 @@
 // Scoped OpenCode CEO lane: one read-only task and one Codex reader.
 // The dashboard must not present this as an assignable capability without E2E proof.
 const {validManagedModel}=require('./opencode-model.cjs');
-const profiles=require('../config/permission-profiles.cjs');
+const profiles=require('../config/capability-policy.cjs');
 const OPEN_CODE_V2='opencode-v2';
 const path=require('node:path'),os=require('node:os');
 const actions=Object.freeze(['list_workers','request_worker','delegate_worker','worker_status','read_worker_report']);

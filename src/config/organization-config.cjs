@@ -14,7 +14,7 @@ function config() {
   for (const a of c.agents) {
     if(typeof a.role!=='string'||!/^[a-z][a-z0-9_-]{0,23}$/.test(a.role))throw new Error('Invalid role ID');
     if(c.agents.filter(x=>x.role===a.role).length!==1)throw new Error('Duplicate role ID');
-    require('./permission-profiles.cjs').capabilitiesFor(a);
+    require('./capability-policy.cjs').capabilitiesFor(a);
     const adapter=require('../agent-adapters.cjs').resolve(a.harness); // fixed reviewed allowlist, never a dynamic executable
     if(a.ceoBrokerMcp!==undefined&&(typeof a.ceoBrokerMcp!=='boolean'||
        a.ceoBrokerMcp&&(a.role!=='ceo'||adapter.id!=='codex'&&!require('../runtimes/opencode-v2-ceo-lane.cjs').configured(a))))

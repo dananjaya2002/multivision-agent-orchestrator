@@ -130,35 +130,15 @@
       ],
       [
         "src/common.cjs",
-        "src/config/task-coordinator.cjs"
-      ],
-      [
-        "src/common.cjs",
         "src/tasks/task-milestones.cjs"
       ],
       [
         "src/config/agent-identity.cjs",
-        "src/config/permission-profiles.cjs"
-      ],
-      [
-        "src/config/agent-identity.cjs",
         "src/config/task-coordinator.cjs"
-      ],
-      [
-        "src/config/capability-approvals.cjs",
-        "src/config/permission-profiles.cjs"
       ],
       [
         "src/config/organization-config.cjs",
         "src/agent-adapters.cjs"
-      ],
-      [
-        "src/config/organization-config.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/config/organization-config.cjs",
-        "src/config/permission-profiles.cjs"
       ],
       [
         "src/config/organization-config.cjs",
@@ -175,22 +155,6 @@
       [
         "src/config/task-coordinator.cjs",
         "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/config/task-coordinator.cjs",
-        "src/config/permission-profiles.cjs"
-      ],
-      [
-        "src/config/team-catalog.cjs",
-        "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/config/team-catalog.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/config/team-catalog.cjs",
-        "src/config/permission-profiles.cjs"
       ],
       [
         "src/diagnostics/startup-diagnostics.cjs",
@@ -374,26 +338,6 @@
       ],
       [
         "src/manager.cjs",
-        "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/config/permission-profiles.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/config/task-coordinator.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/config/team-catalog.cjs"
-      ],
-      [
-        "src/manager.cjs",
         "src/evidence/execution-verification.cjs"
       ],
       [
@@ -558,14 +502,6 @@
       ],
       [
         "src/runner.cjs",
-        "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/runner.cjs",
         "src/config/permission-profiles.cjs"
       ],
       [
@@ -678,14 +614,6 @@
       ],
       [
         "src/runtimes/agent-adapters.cjs",
-        "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/runtimes/agent-adapters.cjs",
-        "src/config/permission-profiles.cjs"
-      ],
-      [
-        "src/runtimes/agent-adapters.cjs",
         "src/runtimes/codex.cjs"
       ],
       [
@@ -715,10 +643,6 @@
       [
         "src/runtimes/codex.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/runtimes/codex.cjs",
-        "src/config/capability-approvals.cjs"
       ],
       [
         "src/runtimes/codex.cjs",
@@ -773,10 +697,6 @@
         "src/ceo-broker-mcp.cjs"
       ],
       [
-        "src/runtimes/opencode-v2-ceo-lane.cjs",
-        "src/config/permission-profiles.cjs"
-      ],
-      [
         "src/runtimes/opencode-v2-direct-edit.cjs",
         "src/runtimes/opencode-v2-session.cjs"
       ],
@@ -827,14 +747,6 @@
       [
         "src/runtimes/opencode-v2-managed.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/runtimes/opencode-v2-managed.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/runtimes/opencode-v2-managed.cjs",
-        "src/config/permission-profiles.cjs"
       ],
       [
         "src/runtimes/opencode-v2-managed.cjs",
@@ -915,10 +827,6 @@
       [
         "src/runtimes/opencode.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/runtimes/opencode.cjs",
-        "src/config/permission-profiles.cjs"
       ],
       [
         "src/runtimes/opencode.cjs",
@@ -1102,26 +1010,6 @@
       ],
       [
         "src/tasks/current-folder-task.cjs",
-        "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/tasks/current-folder-task.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/tasks/current-folder-task.cjs",
-        "src/config/permission-profiles.cjs"
-      ],
-      [
-        "src/tasks/current-folder-task.cjs",
-        "src/config/task-coordinator.cjs"
-      ],
-      [
-        "src/tasks/current-folder-task.cjs",
-        "src/config/team-catalog.cjs"
-      ],
-      [
-        "src/tasks/current-folder-task.cjs",
         "src/manager.cjs"
       ],
       [
@@ -1238,10 +1126,6 @@
       ],
       [
         "src/tasks/task-scope.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/tasks/task-scope.cjs",
         "src/project-identity.cjs"
       ],
       [
@@ -1251,18 +1135,6 @@
       [
         "src/tasks/task-scope.cjs",
         "src/tasks/task-team.cjs"
-      ],
-      [
-        "src/tasks/task-team.cjs",
-        "src/config/agent-identity.cjs"
-      ],
-      [
-        "src/tasks/task-team.cjs",
-        "src/config/capability-approvals.cjs"
-      ],
-      [
-        "src/tasks/task-team.cjs",
-        "src/config/permission-profiles.cjs"
       ],
       [
         "src/tasks/task-team.cjs",
@@ -1440,12 +1312,8 @@
         "src/ceo-broker-mcp.cjs",
         "src/client-auth.cjs",
         "src/common.cjs",
-        "src/config/agent-identity.cjs",
-        "src/config/capability-approvals.cjs",
         "src/config/organization-config.cjs",
         "src/config/permission-profiles.cjs",
-        "src/config/task-coordinator.cjs",
-        "src/config/team-catalog.cjs",
         "src/diagnostics/startup-diagnostics.cjs",
         "src/evidence/codex-execution-evidence.cjs",
         "src/evidence/execution-verification.cjs",
@@ -1500,6 +1368,10 @@
         "src/tasks/task-workspace.cjs",
         "src/team-recovery.cjs",
         "src/worker-bridge.cjs"
+      ],
+      [
+        "src/config/agent-identity.cjs",
+        "src/config/task-coordinator.cjs"
       ]
     ]
   },
@@ -1511,6 +1383,42 @@
     [
       "src/assignments/assignment-attempts.cjs",
       "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/common.cjs",
+      "src/config/task-coordinator.cjs"
+    ],
+    [
+      "src/config/agent-identity.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/config/capability-approvals.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/config/organization-config.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/config/organization-config.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/config/task-coordinator.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/config/team-catalog.cjs",
+      "src/config/agent-identity.cjs"
+    ],
+    [
+      "src/config/team-catalog.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/config/team-catalog.cjs",
+      "src/config/permission-profiles.cjs"
     ],
     [
       "src/diagnostics/cleanup-log.cjs",
@@ -1526,7 +1434,35 @@
     ],
     [
       "src/manager.cjs",
+      "src/config/agent-identity.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/config/task-coordinator.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/config/team-catalog.cjs"
+    ],
+    [
+      "src/manager.cjs",
       "src/setup/herdr-task-environment.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/config/agent-identity.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/config/capability-approvals.cjs"
     ],
     [
       "src/runner.cjs",
@@ -1541,8 +1477,20 @@
       "src/tasks/approval-continuation.cjs"
     ],
     [
+      "src/runtimes/agent-adapters.cjs",
+      "src/config/agent-identity.cjs"
+    ],
+    [
+      "src/runtimes/agent-adapters.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
       "src/runtimes/codex-cli.cjs",
       "src/setup/preflight.cjs"
+    ],
+    [
+      "src/runtimes/codex.cjs",
+      "src/config/capability-approvals.cjs"
     ],
     [
       "src/runtimes/opencode-executable.cjs",
@@ -1553,8 +1501,24 @@
       "src/setup/preflight.cjs"
     ],
     [
+      "src/runtimes/opencode-v2-ceo-lane.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/runtimes/opencode-v2-managed.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/runtimes/opencode-v2-managed.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
       "src/runtimes/opencode-v2-managed.cjs",
       "src/runtimes/opencode-executable.cjs"
+    ],
+    [
+      "src/runtimes/opencode.cjs",
+      "src/config/permission-profiles.cjs"
     ],
     [
       "src/runtimes/opencode.cjs",
@@ -1701,6 +1665,26 @@
       "src/common.cjs"
     ],
     [
+      "src/tasks/current-folder-task.cjs",
+      "src/config/agent-identity.cjs"
+    ],
+    [
+      "src/tasks/current-folder-task.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/tasks/current-folder-task.cjs",
+      "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/tasks/current-folder-task.cjs",
+      "src/config/task-coordinator.cjs"
+    ],
+    [
+      "src/tasks/current-folder-task.cjs",
+      "src/config/team-catalog.cjs"
+    ],
+    [
       "src/tasks/git-checkpoint.cjs",
       "src/common.cjs"
     ],
@@ -1719,6 +1703,22 @@
     [
       "src/tasks/task-history.cjs",
       "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/tasks/task-scope.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/tasks/task-team.cjs",
+      "src/config/agent-identity.cjs"
+    ],
+    [
+      "src/tasks/task-team.cjs",
+      "src/config/capability-approvals.cjs"
+    ],
+    [
+      "src/tasks/task-team.cjs",
+      "src/config/permission-profiles.cjs"
     ],
     [
       "src/tasks/task-workspace.cjs",
@@ -1747,17 +1747,9 @@
     "New circular edge: src/ceo-broker-mcp.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/ceo-broker-mcp.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/ceo-broker-mcp.cjs -> src/tasks/task-team.cjs",
-    "New circular edge: src/common.cjs -> src/config/task-coordinator.cjs",
-    "New circular edge: src/config/agent-identity.cjs -> src/config/permission-profiles.cjs",
     "New circular edge: src/config/agent-identity.cjs -> src/config/task-coordinator.cjs",
-    "New circular edge: src/config/capability-approvals.cjs -> src/config/permission-profiles.cjs",
-    "New circular edge: src/config/organization-config.cjs -> src/config/capability-approvals.cjs",
     "New circular edge: src/config/organization-config.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/config/task-coordinator.cjs -> src/config/agent-identity.cjs",
-    "New circular edge: src/config/task-coordinator.cjs -> src/config/permission-profiles.cjs",
-    "New circular edge: src/config/team-catalog.cjs -> src/config/agent-identity.cjs",
-    "New circular edge: src/config/team-catalog.cjs -> src/config/capability-approvals.cjs",
-    "New circular edge: src/config/team-catalog.cjs -> src/config/permission-profiles.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/assignments/report-tool.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/evidence/managed-codex-proof.cjs -> src/assignments/assignment-evidence.cjs",
@@ -1767,16 +1759,10 @@
     "New circular edge: src/evidence/qa-transcript.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/lifecycle/resource-lifecycle.cjs -> src/runtimes/opencode-v2-managed.cjs",
     "New circular edge: src/lifecycle/resource-lifecycle.cjs -> src/tasks/directory-checkpoint.cjs",
-    "New circular edge: src/manager.cjs -> src/config/agent-identity.cjs",
-    "New circular edge: src/manager.cjs -> src/config/capability-approvals.cjs",
-    "New circular edge: src/manager.cjs -> src/config/task-coordinator.cjs",
-    "New circular edge: src/manager.cjs -> src/config/team-catalog.cjs",
     "New circular edge: src/manager.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/manager.cjs -> src/tasks/capability-edit-grant.cjs",
     "New circular edge: src/manager.cjs -> src/tasks/capability-qa-grant.cjs",
     "New circular edge: src/manager.cjs -> src/tasks/task-team.cjs",
-    "New circular edge: src/runner.cjs -> src/config/agent-identity.cjs",
-    "New circular edge: src/runner.cjs -> src/config/capability-approvals.cjs",
     "New circular edge: src/runner.cjs -> src/evidence/managed-codex-proof.cjs",
     "New circular edge: src/runner.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/runner.cjs -> src/runtimes/opencode-v2-failures.cjs",
@@ -1785,16 +1771,13 @@
     "New circular edge: src/runner.cjs -> src/tasks/current-folder-task.cjs",
     "New circular edge: src/runner.cjs -> src/tasks/task-team.cjs",
     "New circular edge: src/runner.cjs -> src/worker-bridge.cjs",
-    "New circular edge: src/runtimes/agent-adapters.cjs -> src/config/agent-identity.cjs",
     "New circular edge: src/runtimes/codex-direct-text.cjs -> src/runtimes/codex-cli.cjs",
     "New circular edge: src/runtimes/codex.cjs -> src/assignments/assignment-attempts.cjs",
     "New circular edge: src/runtimes/codex.cjs -> src/assignments/report-tool.cjs",
-    "New circular edge: src/runtimes/codex.cjs -> src/config/capability-approvals.cjs",
     "New circular edge: src/runtimes/codex.cjs -> src/setup/compatibility-codex-binding.cjs",
     "New circular edge: src/runtimes/codex.cjs -> src/tasks/task-team.cjs",
     "New circular edge: src/runtimes/opencode-v2-ceo-evidence.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-ceo-lane.cjs -> src/ceo-broker-mcp.cjs",
-    "New circular edge: src/runtimes/opencode-v2-ceo-lane.cjs -> src/config/permission-profiles.cjs",
     "New circular edge: src/runtimes/opencode-v2-direct-edit.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-direct-qa.cjs -> src/runtimes/opencode-v2-qa-tool.cjs",
     "New circular edge: src/runtimes/opencode-v2-direct-qa.cjs -> src/runtimes/opencode-v2-session.cjs",
@@ -1807,8 +1790,6 @@
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/setup/capability-test-workspace.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/assignments/report-tool.cjs",
-    "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/config/capability-approvals.cjs",
-    "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/config/permission-profiles.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/runtimes/opencode-v2-direct-edit.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/runtimes/opencode-v2-direct-qa.cjs",
@@ -1819,7 +1800,6 @@
     "New circular edge: src/runtimes/opencode-v2-session.cjs -> src/assignments/report-tool.cjs",
     "New circular edge: src/runtimes/opencode-v2-session.cjs -> src/tasks/directory-checkpoint.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/assignments/assignment-evidence.cjs",
-    "New circular edge: src/runtimes/opencode.cjs -> src/config/permission-profiles.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/runtimes/opencode-v2-ceo-evidence.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
@@ -1849,21 +1829,12 @@
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/runtimes/runtime-binding.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/setup/capability-test-workspace.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/tasks/capability-edit-grant.cjs",
-    "New circular edge: src/tasks/current-folder-task.cjs -> src/config/agent-identity.cjs",
-    "New circular edge: src/tasks/current-folder-task.cjs -> src/config/capability-approvals.cjs",
-    "New circular edge: src/tasks/current-folder-task.cjs -> src/config/permission-profiles.cjs",
-    "New circular edge: src/tasks/current-folder-task.cjs -> src/config/task-coordinator.cjs",
-    "New circular edge: src/tasks/current-folder-task.cjs -> src/config/team-catalog.cjs",
     "New circular edge: src/tasks/current-folder-task.cjs -> src/tasks/directory-checkpoint.cjs",
     "New circular edge: src/tasks/current-folder-task.cjs -> src/tasks/task-workspace.cjs",
     "New circular edge: src/tasks/current-folder-task.cjs -> src/team-recovery.cjs",
     "New circular edge: src/tasks/directory-checkpoint.cjs -> src/project-identity.cjs",
-    "New circular edge: src/tasks/task-scope.cjs -> src/config/capability-approvals.cjs",
     "New circular edge: src/tasks/task-scope.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/task-scope.cjs -> src/tasks/task-team.cjs",
-    "New circular edge: src/tasks/task-team.cjs -> src/config/agent-identity.cjs",
-    "New circular edge: src/tasks/task-team.cjs -> src/config/capability-approvals.cjs",
-    "New circular edge: src/tasks/task-team.cjs -> src/config/permission-profiles.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/runtimes/runtime-binding.cjs",
@@ -1882,6 +1853,7 @@
     "New circular edge: src/worker-bridge.cjs -> src/setup/compatibility-codex-binding.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/current-folder-task.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/task-team.cjs",
-    "New or expanded cyclic component: dashboard/connections/runtime-binding.cjs, dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/assignments/assignment-attempts.cjs, src/assignments/assignment-evidence.cjs, src/assignments/report-tool.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/config/agent-identity.cjs, src/config/capability-approvals.cjs, src/config/organization-config.cjs, src/config/permission-profiles.cjs, src/config/task-coordinator.cjs, src/config/team-catalog.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/codex-execution-evidence.cjs, src/evidence/execution-verification.cjs, src/evidence/managed-codex-proof.cjs, src/evidence/qa-transcript.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex-cli.cjs, src/runtimes/codex-direct-text.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-ceo-evidence.cjs, src/runtimes/opencode-v2-ceo-lane.cjs, src/runtimes/opencode-v2-direct-edit.cjs, src/runtimes/opencode-v2-direct-qa.cjs, src/runtimes/opencode-v2-direct-read.cjs, src/runtimes/opencode-v2-failures.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode-v2-qa-tool.cjs, src/runtimes/opencode-v2-session.cjs, src/runtimes/opencode.cjs, src/runtimes/runtime-binding.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/setup/compatibility-codex-binding.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/directory-checkpoint.cjs, src/tasks/folder-checkpoint.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-scope.cjs, src/tasks/task-team.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
+    "New or expanded cyclic component: dashboard/connections/runtime-binding.cjs, dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/assignments/assignment-attempts.cjs, src/assignments/assignment-evidence.cjs, src/assignments/report-tool.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/config/organization-config.cjs, src/config/permission-profiles.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/codex-execution-evidence.cjs, src/evidence/execution-verification.cjs, src/evidence/managed-codex-proof.cjs, src/evidence/qa-transcript.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex-cli.cjs, src/runtimes/codex-direct-text.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-ceo-evidence.cjs, src/runtimes/opencode-v2-ceo-lane.cjs, src/runtimes/opencode-v2-direct-edit.cjs, src/runtimes/opencode-v2-direct-qa.cjs, src/runtimes/opencode-v2-direct-read.cjs, src/runtimes/opencode-v2-failures.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode-v2-qa-tool.cjs, src/runtimes/opencode-v2-session.cjs, src/runtimes/opencode.cjs, src/runtimes/runtime-binding.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/setup/compatibility-codex-binding.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/directory-checkpoint.cjs, src/tasks/folder-checkpoint.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-scope.cjs, src/tasks/task-team.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs",
+    "New or expanded cyclic component: src/config/agent-identity.cjs, src/config/task-coordinator.cjs"
   ]
 }

@@ -1,11 +1,11 @@
 'use strict';
 const {randomBytes}=require('node:crypto');
-const {identity}=require('../src/config/permission-profiles.cjs');
+const {identity}=require('../src/config/capability-policy.cjs');
 const {labels,exact,validId,failure,nameUnique,agentShape,teamShape,snapshot,roster,rosterAgents,combined,currentRevision,rosterId,DEFAULT_TEAM_ID}=require('../src/config/team-catalog.cjs');
 function permissionFor(a,capability){
  if(!a)return false;
  try{
-  const profiles=require('../src/config/permission-profiles.cjs'),runtime=a.harness||'codex';
+  const profiles=require('../src/config/capability-policy.cjs'),runtime=a.harness||'codex';
   if(!profiles.capabilitiesFor(a).includes(capability)||!(runtime==='codex'?profiles.supportsDirectoryRuntime(a):profiles.supportsRuntimeCapability(a,runtime)||profiles.supportsOpenCodeDirectoryEdit(a)))return false;
   if(capability==='edit'&&runtime==='opencode')return a.opencodeReviewed===true;
   if(capability==='delegate')return a.ceoBrokerMcp===true&&(runtime==='codex'||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(a));
@@ -30,7 +30,7 @@ function evaluate(agent,cfg,evidence){
   return {capability,permission:permission?'existing-profile':'not-established',executionPath,direct,managed,
    eligible:permission&&managed.lastPass&&managed.latest!=='failed'};
  });
- return {...agent,checks,exactAssignment,canCoordinate:exactAssignment&&JSON.stringify([...agent.requiredCapabilities].sort())===JSON.stringify([...require('../src/config/permission-profiles.cjs').capabilitiesFor(linked)].sort())&&require('../src/config/task-coordinator.cjs').eligible(linked),eligible:checks.every(row=>row.eligible)};
+ return {...agent,checks,exactAssignment,canCoordinate:exactAssignment&&JSON.stringify([...agent.requiredCapabilities].sort())===JSON.stringify([...require('../src/config/capability-policy.cjs').capabilitiesFor(linked)].sort())&&require('../src/config/task-coordinator.cjs').eligible(linked),eligible:checks.every(row=>row.eligible)};
 }
 const starterTemplates=Object.freeze([
  {id:'quick-build',name:'Development Team',description:'A coordinator and one editor.',writers:1,checker:false},
@@ -38,7 +38,7 @@ const starterTemplates=Object.freeze([
  {id:'demo-studio',name:'Product Delivery Team',description:'Two writers and an independent checker. Prefers reviewed mixed runtimes.',writers:2,checker:true}
 ]);
 function templates(current,cfg){
- const here=require('../src/tasks/current-folder-task.cjs'),profiles=require('../src/config/permission-profiles.cjs');
+ const here=require('../src/tasks/current-folder-task.cjs'),profiles=require('../src/config/capability-policy.cjs');
  const members=rosterAgents(cfg).filter(a=>{
   const native=cfg.agents.find(x=>x.role===a.legacyRole);
   return profiles.supportsDirectoryRuntime(native)||require('../src/runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(cfg,a.legacyRole);

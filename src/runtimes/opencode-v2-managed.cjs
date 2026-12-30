@@ -6,7 +6,7 @@ const {createHash,randomBytes}=require('node:crypto');
 const projects=require('../project-identity.cjs');
 const evidence=require('./opencode-v2-session.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
-const profiles=require('../config/permission-profiles.cjs');
+const profiles=require('../config/capability-policy.cjs');
 const {listManagedOpenCodeModels}=require('./opencode-discovery.cjs');
 const c=()=>require('../common.cjs');
 const VERSION='2.5.0',AGENT='build',MODEL_ID='qwen3-instruct-4b',MODEL='localtrial/'+MODEL_ID;

@@ -153,7 +153,7 @@ async function command(argv,env=process.env){
   adapters.assertTaskRole(task,'ceo',adapters.forRecord(ceoLive.rec).id);
   projects.assertWorker(task,ceoLive.rec,ceoLive.live);
   require('./config/permission-profiles.cjs').assertRecordedSandbox(task,'ceo',ceoLive.rec);
-  const profile=require('./config/permission-profiles.cjs');
+  const profile=require('./config/capability-policy.cjs');
   const decision=profile.brokerDecision(c.config().agents.find(a=>a.role==='ceo')||{role:'ceo'},action);
   if(task.permissionProfilePlan)c.appendLog('permission_profile_decision',{task:task.id,role:'ceo',action,decision,
     reason:decision==='allow'?'task coordination capability':'action unavailable to caller profile'});
@@ -161,7 +161,7 @@ async function command(argv,env=process.env){
     throw new Error('Permission profile blocks the requested worker broker action');
   if(archived)return resources.readArchive(task,archived).slice(-25000); // Historical read only; never advance current evidence.
   if(action==='release')return JSON.stringify(await resources.release(session,task,role,message,env));
-  if(action==='catalog')return JSON.stringify(c.config().agents.filter(a=>a.role!=='ceo'&&scope.allowed(task,a.role)).map(a=>({role:a.role,description:a.description||a.role,harness:a.harness||'codex',capabilities:task.directoryCapabilityPlan?.[a.role]||require('./config/permission-profiles.cjs').capabilitiesFor(a)})));
+  if(action==='catalog')return JSON.stringify(c.config().agents.filter(a=>a.role!=='ceo'&&scope.allowed(task,a.role)).map(a=>({role:a.role,description:a.description||a.role,harness:a.harness||'codex',capabilities:task.directoryCapabilityPlan?.[a.role]||require('./config/capability-policy.cjs').capabilitiesFor(a)})));
   if(action==='handover'){
     const result=await c.withState(st=>{const t=assertCurrentTask(st,env,task.id).task;if(t.lifecycleRequest)throw new Error('Specialist lifecycle request is pending');return assignments.decide(t,role,message[0],[...roles()],c.ISO(),message[1],message[2]);});
     return JSON.stringify({request:result,notice:result.targetAssignmentId&&scope.coordinatorReports(task)?'Decision recorded and associated with the completed target assignment. No agent was started or stopped.':'Decision recorded only; request and delegate an allowed role separately. No agent was started or stopped.'});

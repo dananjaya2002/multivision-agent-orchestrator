@@ -21,13 +21,13 @@ const NAMED_PROJECT_CHECKS=Object.freeze({supported:false,automatic:false,
  reason:'Native OpenCode 2.5 shell permissions do not bind the complete command and project directory to one execution; the approved named check list cannot be enforced without changing native approval behavior.',
  fixedSyntheticCheck:'available_separately_in_reviewed_diagnostic'});
 function validateRole(a){
- const profiles=require('../config/permission-profiles.cjs');
+ const profiles=require('../config/capability-policy.cjs');
  if(profiles.capabilitiesFor(a).includes('test'))throw new Error('OpenCode QA is unsupported for project checks; configure QA with Codex. '+NAMED_PROJECT_CHECKS.reason+'');
  if(!profiles.supportsLegacyLane(a)&&!profiles.supportsOpenCodeDirectoryEdit(a))throw new Error('The declared OpenCode capability has no reviewed task dispatch lane');
  validateReviewedRole(a);
 }
 function validateFixedQaOverlay(a,cfg,file){
- if(a.role!=='qa'||!require('../config/permission-profiles.cjs').capabilitiesFor(a).includes('test')||!require('../tasks/capability-qa-grant.cjs').allowsOverlay(cfg,file))return false;
+ if(a.role!=='qa'||!require('../config/capability-policy.cjs').capabilitiesFor(a).includes('test')||!require('../tasks/capability-qa-grant.cjs').allowsOverlay(cfg,file))return false;
  validateReviewedRole(a);return true;
 }
 function validateReviewedRole(a){

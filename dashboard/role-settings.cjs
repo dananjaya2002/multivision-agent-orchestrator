@@ -57,14 +57,14 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     throw failure(409,'Finish or resolve active Herdr tasks before applying role settings.');
   let profileChanged=false;
   if(Object.hasOwn(body,'permissionProfile')){
-    const profiles=require('../src/config/permission-profiles.cjs');
+    const profiles=require('../src/config/capability-policy.cjs');
     try {
       const profile=profiles.resolve({...role,permissionProfile:body.permissionProfile});
       if(profile!==profiles.resolve(role)){role.permissionProfile=profile;profileChanged=true;}
     }catch(error){throw failure(422,error.message);}
   }
   if(Object.hasOwn(body,'capabilities')){
-    const profiles=require('../src/config/permission-profiles.cjs');
+    const profiles=require('../src/config/capability-policy.cjs');
     try{
       if(!Array.isArray(body.capabilities)||!body.capabilities.length)throw Error('Select at least one supported capability.');
       const next=profiles.capabilitiesFor({...role,capabilities:body.capabilities});
@@ -76,7 +76,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
       }
     }catch(error){throw failure(422,error.message);}
   }
-  try{require('../src/config/permission-profiles.cjs').capabilitiesFor(role);}catch(error){throw failure(422,error.message);}
+  try{require('../src/config/capability-policy.cjs').capabilitiesFor(role);}catch(error){throw failure(422,error.message);}
   let mcpChanged=false;
   if(Object.hasOwn(body,'mcpOverrides')){
     const overrides=body.mcpOverrides;
@@ -220,7 +220,7 @@ function applyCeoBrokerApprovals(file,body,state){
 }
 const canApply=(ownerOptIn,session)=>ownerOptIn===true&&session?.clientProfile?.access==='edit';
 const snapshotFields=['harness','appsEnabled','mcpServers','mcpSelectionOnly','permissionProfile','capability','capabilities','effort','ceoBrokerMcp','ceoBrokerRoutineApprovals'];
-const profiles=require('../src/config/permission-profiles.cjs');
+const profiles=require('../src/config/capability-policy.cjs');
 const isCap=(a,cap)=>!!a&&profiles.capabilitiesFor(a).includes(cap)&&profiles.supportsLegacyLane(a);
 function codexSettings(role){
  return Object.fromEntries(snapshotFields.filter(k=>Object.hasOwn(role,k)).map(k=>[k,structuredClone(role[k])]));

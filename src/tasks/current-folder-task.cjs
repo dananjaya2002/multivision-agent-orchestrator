@@ -190,7 +190,7 @@ function resolveRequestedRoles(config,requested=[]){
  return resolved.sort();
 }
 function soloReason(config,agent){
- const profiles=require('../config/permission-profiles.cjs');
+ const profiles=require('../config/capability-policy.cjs');
  if(!agent||agent.soloEnabled!==true)return 'Choose an agent explicitly enabled for solo use.';
  if(!config.useModelOverrides||!agent.model)return 'Solo work requires a pinned model.';
  if((agent.harness||'codex')!=='codex'||agent.role==='ceo'||!profiles.supportsDirectoryRuntime(agent)||
@@ -216,7 +216,7 @@ function selectDirectoryTeam(state,owner,config,teamId,soloId){
  if(typeof teamId!=='string'||!/^[a-f0-9]{16}$/.test(teamId))throw Error('Choose a saved team ID.');
  const snapshot=catalog.snapshot(state,owner),matches=snapshot.teams.filter(t=>t.id===teamId);
  if(matches.length!==1||matches[0].mode!=='delegating')throw Error('Choose a saved delegating team from your own team catalog.');
- const team=matches[0],agents=catalog.combined(snapshot,config),profiles=require('../config/permission-profiles.cjs');
+ const team=matches[0],agents=catalog.combined(snapshot,config),profiles=require('../config/capability-policy.cjs');
  const members=team.agents.map(id=>{
   const found=agents.filter(a=>a.id===id),plan=found[0],configured=config.agents.filter(a=>a.role===plan?.legacyRole);
   if(found.length!==1||configured.length!==1)throw Error('Every selected team member must link to an existing reviewed runtime agent.');
@@ -233,7 +233,7 @@ function selectDirectoryTeam(state,owner,config,teamId,soloId){
 }
 function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
  config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
- const profiles=require('../config/permission-profiles.cjs');
+ const profiles=require('../config/capability-policy.cjs');
  const allowed=agent=>team?team.members.some(m=>m.role===agent.role):agent.directoryOnly!==true;
  if(team?.soloId){
   const [agent]=config.agents.filter(allowed);
@@ -267,7 +267,7 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
 function directoryBinding(config,requiredRoles=[],team=null,{git=false}={}){
  config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
  const scope=directoryPlan(config,requiredRoles,team,{git});
- return JSON.stringify({scope,filePolicy:require('../config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,profiles:require('../config/permission-profiles.cjs').plan(config),
+ return JSON.stringify({scope,filePolicy:require('../config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,profiles:require('../config/capability-policy.cjs').plan(config),
   routine:require('../config/capability-approvals.cjs').plan(config),
   models:require('../config/agent-identity.cjs').directoryRoster(config,scope,team),team,git,overrides:config.useModelOverrides});
 }

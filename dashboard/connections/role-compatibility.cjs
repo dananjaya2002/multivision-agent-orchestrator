@@ -10,7 +10,7 @@ const has=(list,value)=>Array.isArray(list)&&list.includes(value);
 function isDirectReader(agent){
  const role=agent?.role;
  if(!role||Object.hasOwn(capabilities,role))return false;
- try{return require('../../src/config/permission-profiles.cjs').resolve(agent)==='note-taker';}catch{return false;}
+ try{return require('../../src/config/capability-policy.cjs').resolve(agent)==='note-taker';}catch{return false;}
 }
 
 function openCodeRole(agent,model,provider){
@@ -59,7 +59,7 @@ function describeRoleCompatibility(agents,provider){
     if(provider.id==='copilot')return row(agent.role,'unsupported','This connection does not support managed role checks.');
     if(agent.role==='ceo')return row(agent.role,'unsupported','Codex CEO verification requires a real isolated Herdr delegation and verified worker report. This diagnostic is not available.');
     if(provider.canRunCodexWork===true&&['engineer','qa'].includes(agent.role)){
-     const permission=require('../../src/config/permission-profiles.cjs').resolve(agent);
+     const permission=require('../../src/config/capability-policy.cjs').resolve(agent);
      if(permission===agent.role)return agent.role==='engineer'
       ?row(agent.role,'not-run','Verify a native Codex patch on one synthetic file. This does not test a managed handoff.','edit',true)
       :row(agent.role,'not-run','Verify a fixed synthetic check through one native Codex tool call. This does not test a managed handoff.','test',true);

@@ -1,6 +1,6 @@
 'use strict';
 const {createHash}=require('node:crypto');
-const {identity,resolve}=require('./permission-profiles.cjs');
+const {identity,resolve}=require('./capability-policy.cjs');
 const labels=Object.freeze({read:'Read and report',edit:'Edit approved files',test:'Run approved checks',delegate:'Delegate and collect'});
 const runtimes=new Set(['codex','opencode']);
 const idPattern=/^[a-f0-9]{16}$/;
@@ -48,7 +48,7 @@ function roster(cfg){
 }
 function rosterAgents(cfg){
  return roster(cfg).map(row=>{
-  const a=cfg.agents.find(x=>x.role===row.role),p=require('./permission-profiles.cjs');
+  const a=cfg.agents.find(x=>x.role===row.role),p=require('./capability-policy.cjs');
   const caps=typeof p.capabilitiesFor==='function'?p.capabilitiesFor(a):[({ceo:'delegate',engineer:'edit',qa:'test','note-taker':'read','backend-engineer':'edit','ui-ux-engineer':'edit'})[resolve(a)]];
   const name=a.displayName||a.name||({ceo:'CEO',cto:'CTO',qa:'QA',notetaker:'Note-taker'})[row.role]||row.role.replace(/[-_]/g,' ').replace(/^./,c=>c.toUpperCase());
   return {id:rosterId(row.role),...(a.directoryOnly===true?{directoryOnly:true}:{}),...(a.soloEnabled===true?{soloEnabled:true}:{}),name,instructions:'Use the existing agent instructions and reviewed permissions.',runtime:row.runtime,model:row.model,requiredCapabilities:caps.filter(known),legacyRole:row.role,builtIn:true};

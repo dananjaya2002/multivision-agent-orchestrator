@@ -3,7 +3,7 @@ const {createHash}=require('node:crypto');
 // Stable compatibility IDs for existing configured agents; display names are not identity.
 const rosterId=role=>createHash('sha256').update(JSON.stringify('multivision:roster-agent:v1:'+role)).digest('hex').slice(0,16);
 function binding(agent,config){
- const profiles=require('./permission-profiles.cjs');
+ const profiles=require('./capability-policy.cjs');
  return {id:rosterId(agent.coordinatorSourceRole||agent.role),role:agent.role,...(agent.coordinatorSourceRole?{coordinatorSourceRole:agent.coordinatorSourceRole,coordinatorSourceIdentity:agent.coordinatorSourceIdentity}:{}),name:agent.displayName||agent.name||agent.role,description:agent.description||agent.role,runtime:agent.harness||'codex',model:agent.model,effort:agent.effort,modelOverride:config.useModelOverrides===true,instructions:agent.instructions||agent.role+'.md',...(agent.guidance?{guidance:agent.guidance}:{}),capabilities:profiles.capabilitiesFor(agent),profileIdentity:profiles.identity(agent)};
 }
 function directoryRoster(config,scope,team=null){config=require('./task-coordinator.cjs').project(config,team?.coordinatorRole);return Object.fromEntries(config.agents.filter(a=>(a.role==='ceo'||!scope.excluded_roles.includes(a.role))&&(!team||team.members.some(m=>m.role===a.role))).map(a=>{const current=binding(a,config),member=team?.members.find(m=>m.role===a.role);return [a.role,member?{...current,id:member.id,name:member.name,description:member.description}:current];}));}
