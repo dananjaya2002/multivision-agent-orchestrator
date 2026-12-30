@@ -79,7 +79,7 @@ async function runLocalAi(args,{
   cwd=process.cwd(),env=process.env,stdin=process.stdin,stdout=process.stdout,write=line=>stdout.write(line+'\n'),
   question=prompt=>ask(stdin,stdout,prompt),find=findOpenCode,models=listOpenCodeModels,
   version=bin=>runCommand(bin,['--version'],{cwd,env,timeoutMs:5000}),spawnInTerminal=launch,
-  docker=()=>require('../setup/preflight.cjs').findExecutable(process.platform==='win32'?['docker.exe']:['docker'],env),
+  docker=()=>require('../executable-discovery.cjs').findExecutable(process.platform==='win32'?['docker.exe']:['docker'],env),
   dockerEndpoint=bin=>runCommand(bin,['context','inspect','--format','{{ .Endpoints.docker.Host }}'],{cwd,env,timeoutMs:5000}),
   exportSession=(bin,args,envOptions)=>runCommand(bin,args,{...envOptions,timeoutMs:10000})
 }={}){

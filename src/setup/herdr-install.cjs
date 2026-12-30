@@ -5,7 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
 const {runCommand}=require('../process-command.cjs');
-const {findExecutable}=require('./preflight.cjs');
+const {findExecutable}=require('../executable-discovery.cjs');
 
 const manifestUrl='https://herdr.dev/latest.json', target='windows-x86_64';
 const redirectHosts=new Set(['release-assets.githubusercontent.com','objects.githubusercontent.com']);

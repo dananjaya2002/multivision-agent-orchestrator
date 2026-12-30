@@ -1,16 +1,9 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path');
+const fs=require('node:fs');
 const c=require('../common.cjs');
 const {configOrUninitialized,nextStep}=require('./first-run.cjs');
 const {assessNodeVersion}=require('./node-version-policy.cjs');
-function findExecutable(names,env=process.env) {
- const parts=String(env.PATH||env.Path||'').split(path.delimiter).filter(Boolean);
- for(const directory of parts)for(const name of names){
-  const candidate=path.join(directory,name);
-  try{if(fs.statSync(candidate).isFile())return candidate;}catch{}
- }
- return null;
-}
+const {findExecutable}=require('../executable-discovery.cjs');
 // The runtime is independent of project initialization. An empty roster still
 // proves the selected local Herdr endpoint answered.
 async function inspectHerdr(herdr=c.herdr){

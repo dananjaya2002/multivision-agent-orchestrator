@@ -17,7 +17,7 @@ Object.assign(process.env,{HSO_CONFIG:path.join(tmp,'config.json'),HSO_DATA_DIR:
 fs.mkdirSync(process.env.CODEX_HOME);
 const write=()=>fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(config));write();
 fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify({agents:[],panes:[],workspaces:[],calls:[],count:0}));
-const c=require('../src/common.cjs'),A=require('../src/agent-adapters.cjs'),O=A.resolve('opencode'),m=require('../src/manager.cjs'),r=require('../src/runner.cjs'),b=require('../src/worker-bridge.cjs'),M=require('../src/tasks/task-milestones.cjs'),preflight=require('../src/setup/preflight.cjs');
+const c=require('../src/common.cjs'),A=require('../src/agent-adapters.cjs'),O=A.resolve('opencode'),m=require('../src/manager.cjs'),r=require('../src/runner.cjs'),b=require('../src/worker-bridge.cjs'),M=require('../src/tasks/task-milestones.cjs'),discovery=require('../src/executable-discovery.cjs');
 const mock=()=>JSON.parse(fs.readFileSync(process.env.HSO_MOCK_HERDR_STATE,'utf8'));
 const change=fn=>{const s=mock();fn(s);fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify(s));};
 const state=id=>c.readState().sessions[id],task=(id,tid)=>state(id).tasks.find(t=>t.id===tid);
@@ -90,10 +90,10 @@ test('native final binds session, project, unique prompt, parent turn, model and
 });
 test('mixed team uses native OpenCode reports, rejects terminal-only claims and verifies graceful release',async()=>{
  const sid='fixture_mixed_owner_1234';
- const oldRun=c.runCommand,oldLookup=preflight.findExecutable;
+ const oldRun=c.runCommand,oldLookup=discovery.findExecutable;
  let exportMissing=false,exportWrongModel=false,exportRead=false;
  const exportCalls=[];
- preflight.findExecutable=()=>path.join(tmp,process.platform==='win32'?'opencode.exe':'opencode');
+ discovery.findExecutable=()=>path.join(tmp,process.platform==='win32'?'opencode.exe':'opencode');
  c.runCommand=async(command,args,options)=>{
   if(args[0]==='--version')return '1.18.29';
   if(args[0]!=='export')return oldRun(command,args,options);
@@ -183,7 +183,7 @@ test('mixed team uses native OpenCode reports, rejects terminal-only claims and 
   assert.match(fs.readFileSync(final.reportPath,'utf8'),/CEO verified native final/);
   const bad=structuredClone(final);delete bad.ceoNativeEvidence;assert(M.completionGaps(bad).includes('verified OpenCode CEO final for the current turn'));
   assert(exportCalls.length>=4);assert.equal(mock().calls.filter(x=>x[0]==='agent'&&x[1]==='prompt'&&x[3]==='/exit'&&x[2]===worker.name).length,1);
- }finally{c.runCommand=oldRun;preflight.findExecutable=oldLookup;}
+ }finally{c.runCommand=oldRun;discovery.findExecutable=oldLookup;}
 });
 
 test('OpenCode prompt digest preserves exact text across Windows line endings',()=>{

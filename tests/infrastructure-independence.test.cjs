@@ -92,3 +92,26 @@ test('report file operations, session tags and path comparison do not load appli
  assert.ifError(result.error);
  assert.equal(result.status,0,result.stderr);
 });
+
+test('native executable resolution loads neither preflight diagnostics nor orchestration',t=>{
+ const rootDir=fs.mkdtempSync(path.join(os.tmpdir(),'mv executable independence '));
+ t.after(()=>fs.rmSync(rootDir,{recursive:true,force:true}));
+ const script=`
+  const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+  const dir=process.argv[1],suffix=process.platform==='win32'?'.exe':'';
+  const codexFile=path.join(dir,'codex'+suffix),openFile=path.join(dir,'opencode'+suffix);
+  fs.writeFileSync(codexFile,'fixture');fs.writeFileSync(openFile,'fixture');
+  const codex=require('./src/runtimes/codex-cli.cjs'),open=require('./src/runtimes/opencode-executable.cjs');
+  assert.equal(codex.codexExecutable(),codexFile);
+  assert.deepEqual(open.findOpenCode(),{path:openFile,source:'PATH'});
+  for(const module of ['./src/setup/preflight.cjs','./src/common.cjs',
+    './src/agent-adapters.cjs','./src/project-identity.cjs'])
+   assert.equal(Boolean(require.cache[require.resolve(module)]),false,'Executable resolution loaded '+module);
+ `;
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toLowerCase()!=='path'));
+ Object.assign(env,{PATH:rootDir,LOCALAPPDATA:rootDir,HSO_DATA_DIR:path.join(rootDir,'state'),HSO_TEST_MODE:'1'});
+ const result=spawnSync(process.execPath,['-e',script,rootDir],{
+  cwd:root,env,encoding:'utf8',windowsHide:true,timeout:10000
+ });
+ assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
+});

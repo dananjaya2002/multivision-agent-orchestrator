@@ -94,7 +94,7 @@ async function diagnostics(kind){
   ['Role instructions',(data.roles||[]).filter(r=>r.instructions==='valid').length+' / '+(data.roles||[]).length+' valid']],
   notes:['Use AI Connections to check available models. Preflight does not start an agent or verify a model response.']};
 }
-async function cliHooks({find=require('../src/setup/preflight.cjs').findExecutable,
+async function cliHooks({find=require('../src/executable-discovery.cjs').findExecutable,
   inspect=require('../src/setup/setup-lifecycle.cjs').inspectCodexConnection,
   run=require('../src/process-command.cjs').runCommand,platform=process.platform}={}) {
  const windows=platform==='win32';

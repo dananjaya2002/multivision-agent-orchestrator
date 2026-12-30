@@ -2,7 +2,7 @@
 const {codexExecutable}=require('../../src/runtimes/codex-cli.cjs');
 const openCode=require('../../src/runtimes/opencode.cjs');
 const {findOpenCode,parseOpenCodeVersion}=require('../../src/runtimes/opencode-executable.cjs');
-const {findExecutable}=require('../../src/setup/preflight.cjs');
+const {findExecutable}=require('../../src/executable-discovery.cjs');
 const common=require('../../src/common.cjs');
 const {listCodexModels}=require('./model-catalog.cjs');
 const {listOpenCodeModels,listManagedOpenCodeModels}=require('./connection-models.cjs');

@@ -2,7 +2,7 @@
 const path=require('node:path'),os=require('node:os');
 const {spawn}=require('node:child_process');
 const {runCommand}=require('../process-command.cjs');
-const {findExecutable}=require('./preflight.cjs');
+const {findExecutable}=require('../executable-discovery.cjs');
 const {managedHerdrExecutable}=require('./herdr-path.cjs');
 
 function binary(){

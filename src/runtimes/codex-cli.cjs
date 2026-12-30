@@ -4,7 +4,7 @@ const path = require('node:path');
 const {isOwnerMcpServer}=require('../config/owner-mcp.cjs');
 
 function codexExecutable() {
-  const {findExecutable}=require('../setup/preflight.cjs');
+  const {findExecutable}=require('../executable-discovery.cjs');
   const candidate=findExecutable(process.platform==='win32'?['codex.exe','codex.cmd']:['codex']);
   if (!candidate || process.platform!=='win32' || !candidate.toLowerCase().endsWith('.cmd')) return candidate;
   const arch=process.arch;

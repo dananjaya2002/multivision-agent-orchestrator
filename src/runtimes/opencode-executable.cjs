@@ -8,12 +8,12 @@ function installedV2(localAppData){
  const file=installedV2Path(localAppData);
  try{
   if(file&&fs.lstatSync(file).isFile()&&
-     require('../project-identity.cjs').samePath(fs.realpathSync.native(file),file))return {path:file,source:'installed-v2'};
+     require('../path-comparison.cjs').samePath(fs.realpathSync.native(file),file))return {path:file,source:'installed-v2'};
  }catch{}
  return null;
 }
 
-function findOpenCode({platform=process.platform,find=require('../setup/preflight.cjs').findExecutable,localAppData=process.env.LOCALAPPDATA}={}){
+function findOpenCode({platform=process.platform,find=require('../executable-discovery.cjs').findExecutable,localAppData=process.env.LOCALAPPDATA}={}){
   const direct=find(executableNames(platform));
   if(direct&&path.isAbsolute(direct))return {path:direct,source:'PATH'};
   if(platform!=='win32')return null;
