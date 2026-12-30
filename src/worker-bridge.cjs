@@ -5,6 +5,7 @@
 const c=require('./common.cjs');
 const fs=require('node:fs'),path=require('node:path');
 const scope=require('./tasks/task-scope.cjs'),assignments=require('./assignments/assignment-evidence.cjs'),resources=require('./lifecycle/resource-lifecycle.cjs');
+const nativeSandbox=require('./config/native-sandbox-policy.cjs').createNativeSandboxPolicy({scope:()=>require('./tasks/task-scope.cjs'),roleForName:role=>c.roleForName(role)});
 const verification=require('./evidence/execution-verification.cjs'),attempts=require('./assignments/assignment-attempts.cjs');
 const adapters=require('./agent-adapters.cjs'),projects=require('./project-identity.cjs'),owned=require('./sessions/owned-agent.cjs');
 const SUPPORTED=new Set(['list','status','read','delegate','retry','catalog','request','handover','release']);
@@ -152,7 +153,7 @@ async function command(argv,env=process.env){
     throw new Error('Live CEO terminal differs from the scoped stdio broker');
   adapters.assertTaskRole(task,'ceo',adapters.forRecord(ceoLive.rec).id);
   projects.assertWorker(task,ceoLive.rec,ceoLive.live);
-  require('./config/permission-profiles.cjs').assertRecordedSandbox(task,'ceo',ceoLive.rec);
+  nativeSandbox.assertRecordedSandbox(task,'ceo',ceoLive.rec);
   const profile=require('./config/capability-policy.cjs');
   const decision=profile.brokerDecision(c.config().agents.find(a=>a.role==='ceo')||{role:'ceo'},action);
   if(task.permissionProfilePlan)c.appendLog('permission_profile_decision',{task:task.id,role:'ceo',action,decision,
@@ -170,7 +171,7 @@ async function command(argv,env=process.env){
     if(session.workers[role]&&session.workers[role].phase!=='exited'){
       const candidate=await validateLive(session,role,all);
       projects.assertWorker(task,candidate.rec,candidate.live);
-      require('./config/permission-profiles.cjs').assertRecordedSandbox(task,role,candidate.rec);
+      nativeSandbox.assertRecordedSandbox(task,role,candidate.rec);
     }
     return JSON.stringify(await require('./lifecycle/specialist-lifecycle.cjs').request(session,task,role,message,env));
   }
@@ -228,7 +229,7 @@ async function runSoloAssignment(sid,taskId){
 async function runWorkerTurn({session,task,action,role,message,env,all,nativeFailures,nativeRetry},assertCurrentTask){
   const {rec,live}=await validateLive(session,role,all),adapter=adapters.forRecord(rec);
   adapters.assertTaskRole(task,role,adapter.id);
-  require('./config/permission-profiles.cjs').assertRecordedSandbox(task,role,rec);
+  nativeSandbox.assertRecordedSandbox(task,role,rec);
   projects.assertWorker(task,rec,live);
   const compatibilityContext={ticket:process.env.HSO_COMPAT_BATCH_TICKET,secret:process.env.HSO_COMPAT_BATCH_SECRET,
    data:c.DATA_DIR,configPath:c.CONFIG_PATH,endpoint:process.env.HERDR_SOCKET_PATH};
@@ -253,7 +254,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
       currentTask.assignmentIds?.[role]!==assignmentId||!current||current.phase!=='ready'||current.exitRequestedAt||
       !resources.sameWorker(current,rec)||!resources.assignmentWorkerMatches(currentTask,role,current))
     throw new Error('The scoped specialist or assignment changed while waiting for its native report');
-   require('./config/permission-profiles.cjs').assertRecordedSandbox(currentTask,role,current);
+   nativeSandbox.assertRecordedSandbox(currentTask,role,current);
    if(currentTask.approvedTeam)assertTeamAction(currentTask,currentSession,action,role,message);
    verifySynthetic(currentSession,currentTask,current);
    return {session:currentSession,task:currentTask,worker:current};
@@ -343,7 +344,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
           const {task:t,session:ss}=assertCurrentTask(st,env,task.id),current=ss.workers?.[role];
           if(t.assignmentIds?.[role]!==assignmentId||!current||!resources.sameWorker(current,rec)||current.phase!=='ready'||current.exitRequestedAt)
             throw Error('OpenCode assignment changed during failure verification');
-          require('./config/permission-profiles.cjs').assertRecordedSandbox(t,role,current);
+          nativeSandbox.assertRecordedSandbox(t,role,current);
           const observed=await adapter.getStatus(current,5000);
           await validateLive(ss,role,observed?[observed]:[]);
           if(observed?.interactive_ready!==true||observed.agent_status!=='blocked')return null;
@@ -368,7 +369,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
         const {task:t,session:ss}=assertCurrentTask(st,env,task.id);
         const current=ss.workers?.[role];
         if(t.assignmentIds?.[role]!==assignmentId||!current||!resources.sameWorker(current,rec)||current.phase!=='ready'||current.exitRequestedAt)throw Error('OpenCode assignment changed during failure verification');
-        require('./config/permission-profiles.cjs').assertRecordedSandbox(t,role,current);
+        nativeSandbox.assertRecordedSandbox(t,role,current);
         if(t.reportsRead)delete t.reportsRead[role];
         if(failure){
          const observed=await adapter.getStatus(current,5000);
@@ -559,7 +560,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
       !current||current.phase!=='ready'||current.exitRequestedAt||!resources.sameWorker(current,rec)||
       !resources.assignmentWorkerMatches(t,role,current))
     throw new Error('Current worker/assignment changed; inspect the original worker, do not resend');
-   require('./config/permission-profiles.cjs').assertRecordedSandbox(t,role,current);
+   nativeSandbox.assertRecordedSandbox(t,role,current);
    if(t.approvedTeam)assertTeamAction(t,ss,action,role,message);
    verifySynthetic(ss,t,current);
    return {t,current,ss};

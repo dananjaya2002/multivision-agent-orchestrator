@@ -9,6 +9,7 @@ const adapters=require('./agent-adapters.cjs');
 const workspaceLifecycle=require('./lifecycle/workspace-lifecycle.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
 const scope=require('./tasks/task-scope.cjs'),projects=require('./project-identity.cjs'),owned=require('./sessions/owned-agent.cjs');
+const nativeSandbox=require('./config/native-sandbox-policy.cjs').createNativeSandboxPolicy({scope:()=>require('./tasks/task-scope.cjs'),roleForName:role=>c.roleForName(role)});
 const taskWorkspace=require('./tasks/task-workspace.cjs');
 const ceoRecovery=require('./recovery/ceo-recovery-ownership.cjs');
 
@@ -103,7 +104,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
   throw Error('Choose this agent through its assigned team or approved solo route.');
  adapters.assertTaskRole(currentTask,role,adapter.id);
  const sandboxMode=currentTask?.permissionProfilePlan||Object.hasOwn(roleConfig,'permissionProfile')
-  ?require('./config/permission-profiles.cjs').launchSandbox(roleConfig,adapter.id,taskMode,currentTask)
+  ?nativeSandbox.launchSandbox(roleConfig,adapter.id,taskMode,currentTask)
   :adapter.sandboxForRole(role,taskMode);
  if(s.endRequestedAt||s.status==='closed')throw new Error('Owner session is ending or closed; no agent startup allowed');
  if(currentTask&&(currentTask.cancelRequestedAt||currentTask.background&&Date.now()>=Date.parse(currentTask.deadlineAt)))
@@ -119,7 +120,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  if(retrying&&useBrokerMcp&&(rec.brokerMcp.routineApprovals===true)!==routineApprovals)
   throw new Error('CEO broker approval profile changed; retire the owned pane before reuse');
  if(retrying&&currentTask?.permissionProfilePlan)
-  require('./config/permission-profiles.cjs').assertRecordedSandbox(currentTask,role,rec);
+  nativeSandbox.assertRecordedSandbox(currentTask,role,rec);
  if(checkout&&retrying&&rec.sandboxMode!==sandboxMode)throw new Error('Owned worker sandbox changed; retire it before reuse');
  if(retrying&&adapters.forRecord(rec).id!==adapter.id)throw new Error('Owned worker harness changed; release it through its recorded adapter before restarting');
  if(rec?.phase==='exiting')throw new Error('Agent retirement is pending; inspect the owned pane before reuse');

@@ -39,3 +39,31 @@ test('changed selected agent settings or unbound coordinator claims fail closed'
  assert.throws(()=>coord.project({...config,agents:config.agents.map(a=>a.role==='lead-a'?{...a,harness:'opencode'}:a)},'lead-a'),/supported Codex/);
 });
 test.after(()=>{if(p.dirname(root)===fs.realpathSync.native(os.tmpdir())&&p.basename(root).startsWith('mv-coordinator-context-')&&fs.realpathSync.native(root)===root)fs.rmSync(root,{recursive:true,force:true});});
+
+test('retained sandbox validation uses the live selected coordinator context, not the raw CEO',async()=>{
+ const profile=require('../src/config/permission-profiles.cjs');
+ const native=require('../src/config/native-sandbox-policy.cjs').createNativeSandboxPolicy({scope:()=>require('../src/tasks/task-scope.cjs'),roleForName:role=>c.roleForName(role)});
+ const tasks=[task('lead-a','retained-a'),task('lead-b','retained-b')];
+ for(const t of tasks){
+  const projected=coord.project(config,t.directoryCoordinatorRole),a=projected.agents.find(x=>x.role==='ceo');
+  Object.assign(t,{mode:'implementation',directoryCapabilityPlan:{ceo:['delegate']},permissionProfilePlan:{ceo:profile.identity(a)}});
+ }
+ const seen=await Promise.all(tasks.map(t=>c.withTaskCoordinator(t,async()=>{
+  await new Promise(resolve=>setTimeout(resolve,t.id==='retained-a'?10:1));
+  const record={harness:'codex',permissionProfileIdentity:t.permissionProfilePlan.ceo,sandboxMode:'read-only'};
+  assert.doesNotThrow(()=>profile.assertRecordedSandbox(t,'ceo',record));
+  assert.doesNotThrow(()=>native.assertRecordedSandbox(t,'ceo',record));
+  assert.throws(()=>profile.assertRecordedSandbox(t,'ceo',{...record,sandboxMode:'workspace-write'}),/differs from the required native sandbox/);
+  assert.throws(()=>native.assertRecordedSandbox(t,'ceo',{...record,sandboxMode:'workspace-write'}),/differs from the required native sandbox/);
+  assert.throws(()=>profile.assertRecordedSandbox(t,'ceo',{...record,permissionProfileIdentity:'wrong'}),/differs from the required native sandbox/);
+  // Coordinator source identity is enforced separately from the sandbox fingerprint.
+  const other=tasks.find(x=>x!==t);
+  assert.throws(()=>coord.forTask(config,{...t,directoryAgentPlan:other.directoryAgentPlan}),/invalid|changed since directory approval/);
+  return c.roleForName('ceo').model;
+ })));
+ assert.deepEqual(seen,['model-a','model-b']);
+ const changed=structuredClone(config);changed.agents.find(a=>a.role==='lead-a').guidance='Changed after approval';
+ fs.writeFileSync(path,JSON.stringify(changed));
+ try{assert.throws(()=>c.withTaskCoordinator(tasks[0],()=>native.assertRecordedSandbox(tasks[0],'ceo',{harness:'codex',permissionProfileIdentity:tasks[0].permissionProfilePlan.ceo,sandboxMode:'read-only'})),/changed since directory approval/);}
+ finally{fs.writeFileSync(path,JSON.stringify(config));}
+});
