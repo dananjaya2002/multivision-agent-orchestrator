@@ -11,7 +11,9 @@ const {OWNER_MCP_NAMES,isOwnerMcpServer}=require('../config/owner-mcp.cjs');
 const c = require('../common.cjs');
 const root = c.ROOT;
 const schedulerFile = path.join(root,'windows','setup-task.cjs');
-const schedulerAvailable = () => fs.existsSync(schedulerFile);
+const schedulerAvailable = () => [schedulerFile,path.join(root,'windows','Cleanup.js')].every(file=>{
+  try{return fs.statSync(file).isFile();}catch{return false;}
+});
 const schedulerUnavailable = 'Scheduled cleanup integration is not included in this build. Use multivision setup connect or setup disconnect for Codex.';
 const node = process.execPath;
 const powershell = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
