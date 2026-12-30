@@ -1,7 +1,7 @@
 'use strict';
 
 const profiles=require('../config/capability-policy.cjs');
-const {rosterId}=require('../config/agent-identity.cjs');
+const {rosterId}=require('../config/agent-binding.cjs');
 const reviews=new WeakMap();
 const BROKER_ACTIONS=Object.freeze(['list','request','delegate','status','read']);
 

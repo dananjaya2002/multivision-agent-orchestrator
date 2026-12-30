@@ -99,7 +99,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  const project=currentTask?projects.assertTask(currentTask):null;
  const checkout=currentTask?taskWorkspace.resolve(currentTask,project):null;
  if(checkout)projects.assertDirectory(checkout,cwd);
- if(!require('./config/agent-identity.cjs').availableForTask(roleConfig,currentTask))
+ if(!require('./config/agent-binding.cjs').availableForTask(roleConfig,currentTask))
   throw Error('Choose this agent through its assigned team or approved solo route.');
  adapters.assertTaskRole(currentTask,role,adapter.id);
  const sandboxMode=currentTask?.permissionProfilePlan||Object.hasOwn(roleConfig,'permissionProfile')
@@ -407,7 +407,7 @@ function taskMessage(s,task,project,workerNames,workingDir,ceo) {
   `CURRENTLY ALLOCATED SPECIALISTS: ${task.specialists.join(', ')||'none (CEO-first: request roles as needed through the broker)'}`,
   task.approvedTeam?'TEXT-ONLY TEAM: analyze only the owner-supplied brief. Do not read project files, run shell or tests, or use other connectors. Request, delegate to, and read the native report for each approved required specialist through the scoped broker. A worker may analyze only the supplied brief.':null,
   'OWNER ROLE PREFERENCES (request only as needed): '+(task.preferredRoles||[]).join(', '),
-  'ROLE CATALOG: '+JSON.stringify(c.config().agents.filter(a=>a.role!=='ceo'&&require('./config/agent-identity.cjs').availableForTask(a,task)&&(!(task.directoryWork||Object.hasOwn(task,'approvedTeam'))||scope.allowed(task,a.role))).map(a=>({role:a.role,description:a.description||a.role,capabilities:task.directoryCapabilityPlan?.[a.role]||require('./config/capability-policy.cjs').capabilitiesFor(a)}))),
+  'ROLE CATALOG: '+JSON.stringify(c.config().agents.filter(a=>a.role!=='ceo'&&require('./config/agent-binding.cjs').availableForTask(a,task)&&(!(task.directoryWork||Object.hasOwn(task,'approvedTeam'))||scope.allowed(task,a.role))).map(a=>({role:a.role,description:a.description||a.role,capabilities:task.directoryCapabilityPlan?.[a.role]||require('./config/capability-policy.cjs').capabilitiesFor(a)}))),
   scope.dynamic(task)?scope.scopeText(task):ceo?.brokerMcp?'Use the task-scoped MCP broker. Request Engineer first, retrieve the actual handoff, then request QA.':'Plan first. CEO-first means no specialists are allocated initially: for implementation, request engineer through the broker, delegate to engineer, read its completed report, and only then request/delegate QA. Use broker request ROLE "bounded assignment and reason" to start or reuse. At capacity use request ROLE "reason" REPLACE_ROLE after reading that settled worker report. Retain workers for revisions; replace only when capacity is needed. Report unsafe replacement as a blocker.',
   '',`OWNER GOAL:\n${task.goal}`,'',
   'COORDINATION CONTRACT:',

@@ -29,7 +29,7 @@ function plan(cfg,taskScope){
  return roles;
 }
 function assertTaskRole(task,role,id){
- if(task?.directoryAgentPlan){const cfg=require('../common.cjs').config();require('../config/agent-identity.cjs').assertBinding(task,cfg.agents.find(a=>a.role===role),cfg);}
+ if(task?.directoryAgentPlan){const cfg=require('../common.cjs').config();require('../config/agent-binding.cjs').assertBinding(task,cfg.agents.find(a=>a.role===role),cfg);}
  if(task?.permissionProfilePlan){
   const configured=require('../common.cjs').config().agents.find(agent=>agent.role===role);
   if(!configured||task.permissionProfilePlan[role]!==require('../config/capability-policy.cjs').identity(configured))

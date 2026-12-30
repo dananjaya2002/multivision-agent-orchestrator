@@ -27,7 +27,7 @@ function forTask(config,task){
   throw Error('Selected coordinator binding is invalid; review a new task.');
  const projected=project(config,role);
  const actual=projected.agents.find(a=>a.role==='ceo');
- require('./agent-identity.cjs').assertBinding(task,actual,projected);
+ require('./agent-binding.cjs').assertBinding(task,actual,projected);
  return projected;
 }
 module.exports={eligible,project,forTask,sourceIdentity};

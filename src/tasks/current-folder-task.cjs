@@ -200,7 +200,7 @@ function soloReason(config,agent){
 function selectDirectoryTeam(state,owner,config,teamId,soloId){
  if(soloId!==undefined){
   if(teamId!==undefined||typeof soloId!=='string'||!/^[a-f0-9]{16}$/.test(soloId))throw Error('Choose one solo agent or one team.');
-  const {rosterId}=require('../config/agent-identity.cjs');
+  const {rosterId}=require('../config/agent-binding.cjs');
   const matches=config.agents.filter(a=>rosterId(a.role)===soloId);
   if(matches.length!==1)throw Error('Unknown or ambiguous solo agent.');
   const agent=matches[0],reason=soloReason(config,agent);
@@ -237,7 +237,7 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
  const allowed=agent=>team?team.members.some(m=>m.role===agent.role):agent.directoryOnly!==true;
  if(team?.soloId){
   const [agent]=config.agents.filter(allowed);
-  if(team.members.length!==1||soloReason(config,agent)||require('../config/agent-identity.cjs').rosterId(agent.role)!==team.soloId||
+  if(team.members.length!==1||soloReason(config,agent)||require('../config/agent-binding.cjs').rosterId(agent.role)!==team.soloId||
      requiredRoles.length)throw Error('Solo work accepts only the selected editor.');
   return {implementation:true,testing:false,directory_work:true,required_roles:[agent.role],
    excluded_roles:config.agents.filter(a=>a.role!=='ceo'&&!allowed(a)).map(a=>a.role).sort()};

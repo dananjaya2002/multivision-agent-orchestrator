@@ -14,7 +14,7 @@ const known=value=>typeof value==='string'&&Object.hasOwn(labels,value);
 const failure=(message,status=400)=>Object.assign(new Error(message),{status});
 const revision=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const DEFAULT_TEAM_ID=revision('multivision:default-team:v1').slice(0,16);
-const {rosterId}=require('./agent-identity.cjs');
+const {rosterId}=require('./agent-binding.cjs');
 const uniqueList=(list,min,max,valid)=>Array.isArray(list)&&list.length>=min&&list.length<=max&&list.every(valid)&&new Set(list).size===list.length;
 const nameUnique=(rows,name,id)=>!rows.some(row=>row.id!==id&&row.name.toLocaleLowerCase()===name.toLocaleLowerCase());
 
