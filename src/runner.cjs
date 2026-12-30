@@ -3,6 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {spawn}=require('node:child_process');
 const crypto=require('node:crypto');
+const {agentName}=require('./session-identity.cjs');
 const m=require('./manager.cjs');
 const c=require('./common.cjs');
 const adapters=require('./agent-adapters.cjs');
@@ -32,7 +33,6 @@ async function ensureHerdrServer() {
  }
  throw new Error('Herdr headless server did not become ready. Run `herdr server` manually and inspect its output.');
 }
-function agentName(s,role){const suffix={ceo:'c',engineer:'e',qa:'q',security:'s',devops:'d',cto:'t'}[role]||crypto.createHash('sha256').update(role).digest('hex').slice(0,12);return `hso${s.tag}${suffix}`;}
 function sameFilePath(a,b){try{return projects.equal(projects.directory(a),projects.directory(b));}catch{return false;}}
 async function roster(){return (await c.herdr(['agent','list'])).result.agents||[];}
 async function workspaceList(){return (await c.herdr(['workspace','list'])).result.workspaces||[];}

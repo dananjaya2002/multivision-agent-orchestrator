@@ -13,7 +13,7 @@ async function reconcile(tag,role,confirmation) {
   if(s.tag!==c.sessionTag(s.id)||s.endRequestedAt||s.status==='closed')throw new Error('Owner session is not active');
   if((s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner still has pending work');
 
-  if(!r||r.role!==role||r.name!==require('./runner.cjs').agentName(s,role))throw new Error('Worker ownership mismatch');
+  if(!r||r.role!==role||r.name!==require('./session-identity.cjs').agentName(s,role))throw new Error('Worker ownership mismatch');
   if(r.initialized&&r.phase==='ready')return {role,already_initialized:true};
   if(r.phase!=='initializing'||!r.initializationAttemptedAt)throw new Error('No uncertain initialization to reconcile');
   if(require('./agent-adapters.cjs').forRecord(r).id==='opencode')throw new Error('OpenCode initialization requires native session and acknowledgment verification; owner attestation cannot replace it');

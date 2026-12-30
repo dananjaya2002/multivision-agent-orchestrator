@@ -278,10 +278,6 @@
       ],
       [
         "src/manager.cjs",
-        "src/runner.cjs"
-      ],
-      [
-        "src/manager.cjs",
         "src/runtimes/opencode-v2-ceo-lane.cjs"
       ],
       [
@@ -359,10 +355,6 @@
       [
         "src/reconcile-exited-worker.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/reconcile-exited-worker.cjs",
-        "src/runner.cjs"
       ],
       [
         "src/recovery/ceo-prompt-recovery.cjs",
@@ -1339,6 +1331,10 @@
     ],
     [
       "src/manager.cjs",
+      "src/runner.cjs"
+    ],
+    [
+      "src/manager.cjs",
       "src/setup/herdr-task-environment.cjs"
     ],
     [
@@ -1348,6 +1344,10 @@
     [
       "src/reconcile-exited-worker.cjs",
       "src/manager.cjs"
+    ],
+    [
+      "src/reconcile-exited-worker.cjs",
+      "src/runner.cjs"
     ],
     [
       "src/recovery/ceo-prompt-recovery.cjs",

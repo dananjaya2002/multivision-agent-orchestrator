@@ -20,7 +20,7 @@ function select(state,owner,tag) {
  if(pending(s)||s.runnerPid===-1||c.runnerActive(s.runnerPid))throw new Error('The team still has pending work or a running task runner.');
  const active=records(s);
  if(!active.length)throw new Error('No outstanding reservations remain for this team.');
- if(active.some(([role,r])=>r.role!==role||r.name!==require('./runner.cjs').agentName(s,role)||!r.paneId||!r.workspaceId)||
+ if(active.some(([role,r])=>r.role!==role||r.name!==require('./session-identity.cjs').agentName(s,role)||!r.paneId||!r.workspaceId)||
     new Set(active.map(([,r])=>r.paneId)).size!==active.length)
   throw new Error('The recorded team or pane identity is ambiguous.');
  const panes=new Set(active.map(([,r])=>r.paneId));

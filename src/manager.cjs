@@ -253,7 +253,7 @@ async function reopenClosedTeam(s){
  if(s.runnerPid===-1||(s.runnerPid&&c.runnerActive(s.runnerPid)))throw new Error('Previous runner is still active; retry after it settles');
  const all=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
  if(!Array.isArray(all))throw new Error('Cannot verify live agent roster before reopening');
- const expectedNames=new Set(c.config().agents.map(a=>require('./runner.cjs').agentName(s,a.role)));
+ const expectedNames=new Set(c.config().agents.map(a=>require('./session-identity.cjs').agentName(s,a.role)));
  for(const r of records)expectedNames.add(r.name);
  if(all.some(a=>expectedNames.has(a.name)))throw new Error('A previous team name is still live; inspect ownership before restarting');
  fs.rmSync(c.pendingEndPath(s.id),{force:true});

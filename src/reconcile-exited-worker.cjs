@@ -53,7 +53,7 @@ async function reconcile(tag,role) {
   if((s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner session still has pending work');
   if(!r)throw new Error('No recorded worker');
 
-  if(r.role!==role||r.name!==require('./runner.cjs').agentName(s,role))throw new Error('Recorded worker ownership mismatch');
+  if(r.role!==role||r.name!==require('./session-identity.cjs').agentName(s,role))throw new Error('Recorded worker ownership mismatch');
   if(r.phase==='exited')return {role,already_exited:true};
   // Read-only checks under the registry lock; never send input or close layout.
   const roster=(await c.herdr(['agent','list'],{timeoutMs:3000})).result?.agents;
