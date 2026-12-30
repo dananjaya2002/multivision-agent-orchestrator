@@ -3,7 +3,7 @@ const {samePath}=require('../path-comparison.cjs');
 const {readVerifiedPrefix}=require('../verified-file.cjs');
 const owned=require('../sessions/owned-agent.cjs');
 const c=require('../common.cjs');
-const {findTranscript}=require('../sessions/saved-role-session.cjs');
+const {findTranscript}=require('../sessions/codex-transcript.cjs');
 const {transcriptAcknowledgment}=require('../sessions/role-acknowledgment.cjs');
 
 const PROMPT_DISCOVERY_MS=90000;

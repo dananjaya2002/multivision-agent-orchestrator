@@ -183,7 +183,7 @@ function workerReadChecks(workerProof,marker,id,role,selectedModel){
 // evidence used for the final compatibility score, before release/CEO report.
 function currentReadReport(session,task,home,lane){
  const role='notetaker',worker=session.workers?.[role],id=task.assignmentIds?.[role],assignment=task.assignmentWorkers?.[role];
- const fixture=require('../setup/managed-codex-fixture.cjs'),saved=require('../sessions/saved-role-session.cjs');
+ const fixture=require('../setup/managed-codex-fixture.cjs'),saved=require('../sessions/codex-transcript.cjs');
  const invalid=()=>Object.assign(Error('The current isolated native read report or marker receipt was not verified. Do not resend.'),{code:'synthetic_native_read_unverified'});
  if(!lane||lane.sessionId!==session.id||lane.taskId!==task.id||worker?.model!==lane.selectedModel||
     !/^[a-f0-9]{64}$/.test(assignment?.promptHash||'')||!Number.isSafeInteger(assignment?.dispatchedNotBefore)||
@@ -225,7 +225,7 @@ function currentReadReport(session,task,home,lane){
  return proof.final;
 }
 function verifyNative(session,task,marker,home,{directory,statePath,nonce,expectedHash,selectedModel}={}){
- const saved=require('../sessions/saved-role-session.cjs'),role='notetaker',worker=session.workers?.[role],ceo=session.ceo;
+ const saved=require('../sessions/codex-transcript.cjs'),role='notetaker',worker=session.workers?.[role],ceo=session.ceo;
  const id=task.assignmentIds?.[role];
  if(selectedModel&&(ceo?.model!==selectedModel||worker?.model!==selectedModel||ceo?.harness!=='codex'||worker?.harness!=='codex'))
   return {passed:false,stage:'selected-model-unverified'};

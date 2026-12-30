@@ -2,7 +2,7 @@
 // First harness adapter: native Codex JSONL execution-end events, not text
 // printed by the agent or its subprocess. Unsupported/missing logs fail closed.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{fileURLToPath}=require('node:url');
-const saved=require('../sessions/saved-role-session.cjs'),assignments=require('../assignments/assignment-evidence.cjs');
+const saved=require('../sessions/codex-transcript.cjs'),assignments=require('../assignments/assignment-evidence.cjs');
 const MAX_BYTES=16*1024*1024,MAX_FILES=10000;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const sha=x=>crypto.createHash('sha256').update(x).digest('hex');

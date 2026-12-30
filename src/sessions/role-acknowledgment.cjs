@@ -1,6 +1,6 @@
 'use strict';
 const c=require('../common.cjs');
-const {MAX_TRANSCRIPT_HEADER_BYTES}=require('./saved-role-session.cjs');
+const {MAX_TRANSCRIPT_HEADER_BYTES}=require('./codex-transcript.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 function acknowledged(screen,token){
  if(!/^ROLE_READY_[a-f0-9]{12}$/.test(token))return false;
