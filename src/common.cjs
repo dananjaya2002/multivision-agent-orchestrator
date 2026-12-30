@@ -7,12 +7,8 @@ const {spawn} = require('node:child_process');
 const {AsyncLocalStorage}=require('node:async_hooks');
 const stateContext=new AsyncLocalStorage();
 
-const ROOT = path.resolve(__dirname, '..');
-const DATA_DIR = path.resolve(process.env.HSO_DATA_DIR || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), '.local', 'share'), 'HerdrSessionOrchestrator'));
-const LOCAL_CONFIG_PATH = path.join(DATA_DIR, 'setup', crypto.createHash('sha256').update(process.platform==='win32'?ROOT.toLowerCase():ROOT).digest('hex'), 'organization.json');
+const {ROOT,DATA_DIR,LOCAL_CONFIG_PATH,STATE_PATH,LOCK_DIR}=require('./data-paths.cjs');
 let CONFIG_PATH = path.resolve(process.env.HSO_CONFIG || (fs.existsSync(LOCAL_CONFIG_PATH) ? LOCAL_CONFIG_PATH : path.join(ROOT, 'organization.json')));
-const STATE_PATH = path.join(DATA_DIR, 'state.json');
-const LOCK_DIR = path.join(DATA_DIR, '.state-lock');
 const ISO = () => new Date().toISOString();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const clone = data => JSON.parse(JSON.stringify(data));

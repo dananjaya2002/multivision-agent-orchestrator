@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path').win32;
 const { spawn } = require('node:child_process');
-const { runCommand } = require('../src/common.cjs');
+const { runCommand } = require('../src/process-command.cjs');
 
 const localPath = value => typeof value === 'string' && value.length <= 1024 &&
   /^[a-z]:[\\/]/i.test(value) && !/[\x00-\x1f";]/.test(value);
@@ -100,7 +100,7 @@ if (require.main === module) {
   }
 }
 let lastLaunch=null;
-async function open(plan,{focus=require('./focus-herdr-window.cjs').focusWindowsTerminal,start=launch,now=Date.now,pause=require('../src/common.cjs').sleep,allowPinnedNewClient=false}={}) {
+async function open(plan,{focus=require('./focus-herdr-window.cjs').focusWindowsTerminal,start=launch,now=Date.now,pause=require('node:timers/promises').setTimeout,allowPinnedNewClient=false}={}) {
   const result=await focus(plan);
   if(result==='focused')return 'focused';
   // An explicit named-session View may request a new client pinned to the
