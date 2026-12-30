@@ -1,0 +1,42 @@
+'use strict';
+const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path'),os=require('node:os'),{spawnSync}=require('node:child_process');
+const policy=require('../src/tasks/folder-approval-policy.cjs');
+test('folder approval policy loads independently from commands and preserves legacy planning exports',()=>{
+ const script="const assert=require('node:assert/strict');const p=require('./src/tasks/folder-approval-policy.cjs');for(const n of ['./src/common.cjs','./src/project-identity.cjs','./src/manager.cjs','./src/runner.cjs','./src/team-recovery.cjs','./src/tasks/current-folder-task.cjs','./src/runtimes/opencode-v2-managed.cjs'])assert.equal(!!require.cache[require.resolve(n)],false,n);const h=require('./src/tasks/current-folder-task.cjs');assert.equal(h.engineerPlan,p.engineerPlan);assert.equal(h.editModels,p.editModels);";
+ const r=spawnSync(process.execPath,['-e',script],{encoding:'utf8',cwd:path.resolve(__dirname,'..')});assert.equal(r.status,0,r.stderr);
+});
+test('folder guards recheck current owner, registry, directory identity, hook and live worker state',()=>{
+ const dir=path.join(os.tmpdir(),'mv-folder-policy-fixture'),identity={path:dir,device:'1',inode:'2'};
+ let current=identity,owner='owner',config={projects:[]},checked=null;
+ const projects={directory:()=>current,samePath:(a,b)=>a===b,equal:(a,b)=>JSON.stringify(a)===JSON.stringify(b),assertTask:t=>{checked=t;return {identity:t.projectIdentity};}};
+ const guards=policy.createFolderApprovalGuards({localOwnerId:()=>owner,config:()=>config},projects);
+ const session={ownerId:owner,cwd:dir,status:'dormant',lastHookAt:'hook',tasks:[],workers:{}},plan={identity,hookAt:'hook',key:'folder-1234567890',taskId:'1234567890',folderProjectId:'1234567890'};
+ assert.equal(guards.assertFresh('real-session',session,plan),identity);
+ assert.deepEqual(guards.assertEditable('real-session',session,plan),{identity,anchor:null});
+ assert.throws(()=>guards.assertFresh('hso_client_bad',session,plan),/fresh local Codex/);
+ assert.throws(()=>guards.assertEditable('real-session',{...session,workers:{engineer:{phase:'running'}}},plan),/no verified local conversation binding/);
+ owner='foreign';assert.throws(()=>guards.assertFresh('real-session',session,plan),/fresh local Codex/);owner='owner';
+ config={projects:[{key:plan.key}]};assert.throws(()=>guards.assertEditable('real-session',session,plan),/workspace changed/);config={projects:[]};
+ assert.throws(()=>guards.assertFresh('real-session',{...session,lastHookAt:'changed'},plan),/workspace changed/);
+ current={...identity,inode:'3'};assert.throws(()=>guards.assertFresh('real-session',session,plan),/workspace changed/);current=identity;
+ const anchor={oneTimeFolder:true,id:plan.taskId,ownerId:owner,projectKey:plan.key,projectIdentity:identity,state:'completed'};
+ const bound={...session,projectKey:plan.key,projectIdentity:identity,tasks:[anchor]};
+ assert.deepEqual(guards.assertEditable('real-session',bound,plan),{identity,anchor});assert.equal(checked,anchor);
+ assert.throws(()=>guards.assertEditable('real-session',{...bound,workers:{engineer:{phase:'running'}}},plan),/verify its worker exit/);
+ assert.throws(()=>guards.assertEditable('real-session',{...bound,projectIdentity:{...identity,inode:'changed'}},plan),/different workspace/);
+ const trustId='a'.repeat(32),trust={id:trustId,identity,ownerId:owner,scope:'create-in-empty-folder-v1'},key=policy.trustKey(owner,identity);
+ const state={folderTrust:{[key]:trust}};
+ guards.assertTrust(state,{...plan,trustId});assert.equal(guards.savedTrust(state,identity),trust);
+ for(const t of [{...trust,ownerId:'other'},{...trust,identity:{...identity,inode:'other'}},{...trust,scope:'other'},{...trust,id:'bad'}])assert.throws(()=>guards.assertTrust({folderTrust:{[key]:t}},{...plan,trustId}),/Folder trust changed/);
+ assert.throws(()=>guards.assertTrust(state,{...plan,trustId:'b'.repeat(32)}),/Folder trust changed/);
+});
+test('engineer planning retains pinned version and approved filename and runtime restrictions',()=>{
+ const ceo={role:'ceo',harness:'codex',model:'model'},engineer={role:'engineer',harness:'opencode',model:'localtrial/qwen3-instruct-4b',opencodeReviewed:true,appsEnabled:false,mcpServers:{}};
+ const cfg={useModelOverrides:true,agents:[ceo,engineer]};
+ assert.deepEqual(policy.engineerPlan(cfg,['z.js','a.js']),{role:'engineer',version:'2.5.0',model:engineer.model,paths:['a.js','z.js']});
+ assert.equal(policy.engineerPlan({...cfg,agents:[ceo,{...engineer,harness:'codex'}]},['a.js']),null);
+ assert.throws(()=>policy.engineerPlan(cfg,['opencode.json']),/excluded/);
+ assert.throws(()=>policy.engineerPlan({...cfg,agents:[ceo,{...engineer,appsEnabled:true}]},['a.js']),/reviewed local model/);
+ assert.throws(()=>policy.engineerPlan({...cfg,agents:[engineer]},['a.js']),/needs a Codex CEO/);
+ assert.equal(policy.editModels(cfg),JSON.stringify([true,'model','localtrial/qwen3-instruct-4b']));
+});

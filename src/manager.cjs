@@ -187,7 +187,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   if(session.projectKey&&session.projectKey!==project.key)throw new Error('Conversation already bound to another project');
    if(oneTimeFolder){
     if(oneTimeFolder.id!==id||Date.now()>oneTimeFolder.expires)throw new Error('One-time folder approval expired or changed.');
-    const here=require('./tasks/current-folder-task.cjs'),directoryPolicy=require('./tasks/directory-team-policy.cjs');
+    const folderPolicy=require('./tasks/folder-approval-policy.cjs'),here=folderPolicy.createFolderApprovalGuards(c,projects),directoryPolicy=require('./tasks/directory-team-policy.cjs');
     if(diagnostic)capabilityGrant.consume(capabilityEditReview,{session,state:st,cfg:c.config(),probe:project});
     else if(plainExisting||directoryWork)here.assertEditable(id,session,oneTimeFolder);
     else{here.assertFresh(id,session,oneTimeFolder);here.assertTrust(st,oneTimeFolder);}
@@ -202,8 +202,8 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
         arg.task_workspace.folder_fingerprint!==oneTimeFolder.fingerprint)
       throw new Error('Directory approval or configured capability profiles changed. Nothing was submitted.');
     }else{
-    const fresh=here.engineerPlan(c.config(),oneTimeFolder.filenames,plainExisting),requested=taskScope?.opencode_edit||null;
-    if(plainExisting&&!diagnostic&&oneTimeFolder.models!==here.editModels(c.config())||
+    const fresh=folderPolicy.engineerPlan(c.config(),oneTimeFolder.filenames,plainExisting),requested=taskScope?.opencode_edit||null;
+    if(plainExisting&&!diagnostic&&oneTimeFolder.models!==folderPolicy.editModels(c.config())||
       JSON.stringify(fresh)!==JSON.stringify(oneTimeFolder.editScope)||
       (fresh&&(fresh.model!==requested?.model||JSON.stringify(fresh.paths)!==JSON.stringify(requested.paths)))||
       JSON.stringify(oneTimeFolder.filenames)!==JSON.stringify(plainExisting?arg.task_workspace.existing_files:arg.task_workspace?.new_files)||

@@ -14,4 +14,5 @@ function eligibleEngineer(config){
   validManagedModel(a.model)&&!Object.hasOwn(a,'permissionProfile')&&
   !Object.values(a.mcpServers||{}).some(Boolean);
 }
-module.exports={eligibleReadRoles,eligibleEngineer,eligibleDirectoryEditor};
+const VERSION='2.5.0';
+module.exports={VERSION,eligibleReadRoles,eligibleEngineer,eligibleDirectoryEditor};
