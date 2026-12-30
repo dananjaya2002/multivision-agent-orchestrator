@@ -130,7 +130,11 @@ test('workers with working or blocked states are not stopped by idle cleanup',as
  const workerName=state().sessions[sid4].workers.engineer.name;
  current.agents.find(a=>a.name===workerName).agent_status='blocked';
  fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify(current));
- await common.withState(async st=>{st.sessions[sid4].workers.engineer.lastUsedAt=new Date(Date.now()-35*60000).toISOString();});
+ await common.withState(async st=>{
+  const session=st.sessions[sid4],old=new Date(Date.now()-35*60000).toISOString();
+  session.workers.engineer.lastUsedAt=old;
+  for(const task of session.tasks)task.settledAt=old;
+ });
  await runner.sweep();
  assert.ok(mock().agents.some(a=>a.name===workerName));
 });
@@ -139,6 +143,12 @@ test('30-minute idle cleanup releases only settled workers, not the parent CEO',
  const name=state().sessions[sid4].workers.engineer.name;
  const ms=mock();const worker=ms.agents.find(a=>a.name===name);worker.agent_status='done';
  fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify(ms));
+ // Recently settled tasks prevent premature release despite old worker last use.
+ await common.withState(async st=>{for(const task of st.sessions[sid4].tasks)task.settledAt=new Date().toISOString();});
+ await runner.sweep();
+ assert.equal(mock().agents.some(a=>a.name===name),true);
+ assert.equal(state().sessions[sid4].workers.engineer.phase,'ready');
+ await common.withState(async st=>{for(const task of st.sessions[sid4].tasks)task.settledAt=new Date(Date.now()-35*60000).toISOString();});
  await runner.sweep(); // first pass requests safe /exit
  assert.equal(mock().agents.some(a=>a.name===name),false);
  await runner.sweep(); // next sweep marks role released

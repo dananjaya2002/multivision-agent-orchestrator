@@ -2,6 +2,7 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const {createScheduler} = require('../windows/setup-task.cjs');
 
@@ -13,9 +14,9 @@ const absent = {state:'absent',revision:'absent',sid:'S-1-5-21-123'};
 const root = path.resolve(__dirname,'..');
 const systemRoot = process.env.SystemRoot || 'C:\\Windows';
 
-function fixture(records, onChange=()=>{}) {
+function fixture(records, onChange=()=>{}, fixtureRoot=root) {
   const mutations = [];
-  const execute = createScheduler({root,node:process.execPath,systemRoot,run:async (file,args)=>{
+  const execute = createScheduler({root:fixtureRoot,node:process.execPath,systemRoot,run:async (file,args)=>{
     if (path.win32.basename(file)==='powershell.exe') {
       assert.ok(args.includes('-Command'));
       assert.ok(!args.includes('-File') && !args.includes('-ExecutionPolicy'));
@@ -56,7 +57,17 @@ test('scheduler repairs only a matching disabled task and confirms removal', asy
 });
 
 test('scheduler creates a limited interactive task without forcing replacement and receipts the installed definition',
-  {skip:process.platform!=='win32'}, async () => {
+  {skip:process.platform!=='win32'}, async t => {
+    // The public-derived build intentionally omits the legacy WSH launcher.
+    // Verify the scheduler XML using inert disposable file placeholders only.
+    const fixtureRoot=fs.mkdtempSync(path.join(os.tmpdir(),'mv-scheduler-root-'));
+    t.after(()=>fs.rmSync(fixtureRoot,{recursive:true,force:true}));
+    fs.mkdirSync(path.join(fixtureRoot,'windows'));fs.mkdirSync(path.join(fixtureRoot,'src'));
+    fs.writeFileSync(path.join(fixtureRoot,'src','cli.cjs'),'// Test placeholder, never executed.');
+    const missing=fixture([absent],()=>{},fixtureRoot);
+    await assert.rejects(missing.execute('install','absent'),/ENOENT|Invalid MultiVision cleanup executable or script path/);
+    assert.deepEqual(missing.mutations,[]);
+    fs.writeFileSync(path.join(fixtureRoot,'windows','Cleanup.js'),'// Test placeholder, never executed.');
     const {execute,mutations} = fixture([absent,snapshot()],args=>{
       assert.deepEqual(args.slice(0,4),['/Create','/TN','\\Herdr Session Orchestrator - Idle Cleanup','/XML']);
       assert.equal(args.length,5);
@@ -66,7 +77,8 @@ test('scheduler creates a limited interactive task without forcing replacement a
       assert.match(xml,/<MultipleInstancesPolicy>IgnoreNew<\/MultipleInstancesPolicy>/);
       assert.match(xml,/<Arguments>\/\/B \/\/Nologo &quot;[^<]*Cleanup\.js&quot; &quot;[^<]*node\.exe&quot; &quot;[^<]*cli\.cjs&quot;<\/Arguments>/i);
       assert.doesNotMatch(xml,/powershell|\.ps1/i);
-    });
+      assert.ok(xml.includes(fixtureRoot.replace(/&/g,'&amp;')));
+    },fixtureRoot);
     assert.deepEqual(await execute('install','absent'),{definition:'b'.repeat(64)});
     assert.equal(mutations.length,1);
     assert.equal(fs.existsSync(mutations[0][4]),false);
