@@ -1,22 +1,7 @@
 'use strict';
 // Bind authorization to the real project directory, not a mutable label.
-const fs=require('node:fs'),path=require('node:path');
-const {directoryIdentity}=require('./verified-file.cjs');
 const c=()=>require('./common.cjs');
-class IdentityMismatch extends Error {}
-const {samePath}=require('./path-comparison.cjs');
-const {equal}=require('./project-identity-comparison.cjs');
-function directory(value){
- if(typeof value!=='string'||!path.isAbsolute(value))throw new Error('Project directory must be absolute');
- try{const real=fs.realpathSync.native(value),st=fs.statSync(real,{bigint:true});if(!st.isDirectory()||st.ino===0n)throw Error();
-  // Legacy Windows path metadata omits volume IDs. Bind new approvals to the
-  // verified directory volume so a later runtime update does not change them.
-  // A saved dev=0 approval cannot establish a historical volume: re-review it.
-  const [device,inode]=process.platform==='win32'&&st.dev===0n?directoryIdentity(real).handle:[String(st.dev),String(st.ino)];
-  if(inode!==String(st.ino))throw Error();
-  return {schema:1,path:real,device,inode};
- }catch{throw new Error('Project directory identity unavailable; inspect the configured directory');}
-}
+const {directory,equal,assertDirectory,samePath,IdentityMismatch}=require('./project-directory.cjs');
 function resolve(key){const p=c().projectForKey(key),identity=directory(p.path);return {...p,path:identity.path,identity};}
 function assertBinding(key,binding){if(!binding)throw new Error('Project directory binding missing; submit a fresh authorized task or re-enroll the client');const p=resolve(key);if(!equal(binding,p.identity))throw new IdentityMismatch('Project directory identity changed after authorization; obtain fresh owner authorization');return p;}
 function assertTask(t){
@@ -41,7 +26,6 @@ function assertSession(session){
  }
  return assertBinding(session?.projectKey,session?.projectIdentity);
 }
-function assertDirectory(binding,cwd){if(!equal(binding,directory(cwd)))throw new IdentityMismatch('Project directory identity differs from authorized checkout');}
 function assertWorker(t,r,live){
  const p=assertTask(t),checkout=require('./tasks/task-workspace.cjs').resolve(t,p);
  if(!r||!equal(r.projectIdentity,p.identity)||!equal(r.checkoutIdentity,checkout))

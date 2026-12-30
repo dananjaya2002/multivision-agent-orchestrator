@@ -4,11 +4,11 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {validRelativeFile,plainFolderFiles:files}=require('./task-scope-syntax.cjs');
 const {readVerified}=require('../verified-file.cjs');
-const unbornRoot=dir=>require('./checkout-git.cjs').unbornRoot(dir,require('../project-identity.cjs'));
+const unbornRoot=dir=>require('./checkout-git.cjs').unbornRoot(dir,require('../project-directory.cjs'));
 const KIND='plain-folder-v1', EDIT_KIND='plain-folder-edit-v1';
 const hash=bytes=>crypto.createHash('sha256').update(bytes).digest('hex');
 function assertPlainRoot(dir,{existing=false}={}){
- if(!path.isAbsolute(dir)||!require('../project-identity.cjs').samePath(fs.realpathSync.native(dir),dir))
+ if(!path.isAbsolute(dir)||!require('../project-directory.cjs').samePath(fs.realpathSync.native(dir),dir))
   throw new Error('Plain-folder edits require a verified local folder.');
  for(let parent=dir;;parent=path.dirname(parent)){
   if(!(existing&&parent===dir)&&fs.lstatSync(path.join(parent,'.git'),{throwIfNoEntry:false}))

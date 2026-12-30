@@ -2,7 +2,7 @@
 // OpenCode V1, opt-in only. Native TUI + Herdr session identity. The core
 // retains authorization, milestones, allocation and verified shell exit.
 const fs=require('node:fs'),path=require('node:path');
-const crypto=require('node:crypto'),projects=require('../project-identity.cjs');
+const crypto=require('node:crypto'),projects=require('../project-directory.cjs');
 const c=()=>require('../common.cjs');
 const ID=/^ses_[A-Za-z0-9_-]{6,128}$/,HASH=/^[a-f0-9]{64}$/,AGENT='herdr-managed';
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');

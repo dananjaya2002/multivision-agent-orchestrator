@@ -3,7 +3,7 @@
 // not a shell, never launches a command for the model, and issues no exit code.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {readVerified}=require('../verified-file.cjs');
-const projects=require('../project-identity.cjs');
+const projects=require('../project-directory.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
 const {inspectV2Export}=require('./opencode-v2-session.cjs');
 const KEY='mvmanagedqa',TOOL='check',NATIVE_TOOL=KEY+'_'+TOOL;

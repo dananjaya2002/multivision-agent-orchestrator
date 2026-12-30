@@ -8,7 +8,7 @@ function key(role,cwd,projectKey,sandboxMode) {
  const {harness,...settings}=c.roleForName(role);
  if(harness!==undefined&&harness!=='codex')throw new Error('Saved Codex context cannot be used by a different harness');
  let checkoutIdentity=null;
- try{checkoutIdentity=require('../project-identity.cjs').directory(cwd);}catch{}
+ try{checkoutIdentity=require('../project-directory.cjs').directory(cwd);}catch{}
  const fingerprint={role,cwd:normalized(cwd),checkoutIdentity,projectKey,sandboxMode:sandboxMode||null,settings,instructions:c.roleText(role),overrides:c.config().useModelOverrides};
  return crypto.createHash('sha256').update(JSON.stringify(fingerprint)).digest('hex');
 }

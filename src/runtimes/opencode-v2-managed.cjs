@@ -3,7 +3,7 @@
 // This is OpenCode native tool policy, not OS sandboxing or a v1 fallback.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomBytes}=require('node:crypto');
-const projects=require('../project-identity.cjs');
+const projects=require('../project-directory.cjs');
 const evidence=require('./opencode-v2-session.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
 const profiles=require('../config/capability-policy.cjs');
