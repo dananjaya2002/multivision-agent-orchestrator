@@ -90,7 +90,7 @@ function parseCapturedReport(t,role,text,checkpoint,nativeFinal){
  if(scope.fixedQa(t,role)){
   const proof=nativeFinal?.evidence;
   if(!ID.test(id||'')||typeof text!=='string'||nativeFinal?.text!==text||!hasFixedQa(t,role,proof))return null;
-  const expected=require('../runtimes/opencode-v2-managed-qa.cjs').fixedReport(id,proof.outcome==='passed'?'PASS':'FAIL');
+  const expected=require('../evidence/fixed-qa-contract.cjs').fixedReport(id,proof.outcome==='passed'?'PASS':'FAIL');
   return text===expected?{assignmentId:id,outcome:'completed',requests:[],qa:null,fixedCheck:proof.outcome}:null;
  }
  const reported=parseReport(text,id,role,scope.isCheckRole(t,role),scope.coordinatorReports(t));

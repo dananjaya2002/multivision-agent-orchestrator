@@ -14,7 +14,7 @@ function pending({session,task,operation,runId,ownerId}={}){
  const c=session?.ceo;
  return session?.ownerId===ownerId&&session.projectKey===project&&session.status==='active'&&!session.endRequestedAt&&
   task?.id===runId&&task.ownerId===ownerId&&task.projectKey===project&&
-  (operation==='edit'?task.capabilityEditDiagnostic===true:task.capabilityQa?.contract==='managed-opencode-fixed-check-v1'&&task.capabilityQa.taskId===runId&&task.capabilityQa.ownerId===ownerId)&&
+  (operation==='edit'?task.capabilityEditDiagnostic===true:task.capabilityQa?.contract===require('../evidence/fixed-qa-contract.cjs').CONTRACT&&task.capabilityQa.taskId===runId&&task.capabilityQa.ownerId===ownerId)&&
   active.has(task.state)&&!task.cancelRequestedAt&&task.ceoStatus==='blocked'&&task.ceoDispatched===true&&
   c?.role==='ceo'&&c.harness==='codex'&&c.phase==='ready'&&c.initialized===true&&c.brokerMcp?.taskId===runId&&
   !task.lifecycleRequest&&!task.specialists?.length&&!Object.keys(session.workers||{}).length&&!Object.keys(task.assignmentWorkers||{}).length&&

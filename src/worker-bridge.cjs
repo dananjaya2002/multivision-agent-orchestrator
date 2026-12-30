@@ -479,7 +479,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   const compactCreation=role==='engineer'&&task.checkoutMode==='plain_folder'&&scope.nativeV2Edit(task,role)&&rec.opencodeV2?.create===true;
   const compactEdit=role==='engineer'&&task.plainFolderEdit===true&&scope.nativeV2Edit(task,role)&&rec.opencodeV2?.plainEdit===true;
   const fixedQa=scope.fixedQa(task,role);
-  const instruction=fixedQa?require('./runtimes/opencode-v2-managed-qa.cjs').instruction(assignmentId):compactCreation?require('./runtimes/opencode-v2-managed.cjs').creationPrompt(task,assignmentId):
+  const instruction=fixedQa?require('./evidence/fixed-qa-contract.cjs').instruction(assignmentId):compactCreation?require('./runtimes/opencode-v2-managed.cjs').creationPrompt(task,assignmentId):
    compactEdit?require('./runtimes/opencode-v2-managed.cjs').existingFolderPrompt(task,assignmentId):
    scope.nativeDirectoryEdit(task,role)?require('./runtimes/opencode-v2-managed.cjs').directoryPrompt(task,role,detail,
     rec.reportTool===true?assignments.assignmentInstruction(assignmentId,role,false,'opencode',scope.coordinatorReports(task)):'Report actual changes and blockers. End with HERDR_ASSIGNMENT_RESULT '+assignmentId+':{"outcome":"completed","requests":[]}. Use blocked or failed if incomplete.'

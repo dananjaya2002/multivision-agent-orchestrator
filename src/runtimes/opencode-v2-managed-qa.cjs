@@ -6,9 +6,8 @@ const {readVerified}=require('../verified-file.cjs');
 const projects=require('../project-directory.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
 const {inspectV2Export}=require('./opencode-v2-session.cjs');
-const KEY='mvmanagedqa',TOOL='check',NATIVE_TOOL=KEY+'_'+TOOL;
-const CONTRACT='managed-opencode-fixed-check-v1';
-const HEX=/^[a-f0-9]{64}$/,TASK=/^[a-f0-9]{10}$/,ASSIGNMENT=/^[a-f0-9]{24}$/,SESSION=/^ses_[A-Za-z0-9_-]{6,128}$/;
+const {KEY,TOOL,NATIVE_TOOL,CONTRACT,validAssignmentId,reject,fixed,fixedReport,instruction}=require('../evidence/fixed-qa-contract.cjs');
+const HEX=/^[a-f0-9]{64}$/,TASK=/^[a-f0-9]{10}$/,SESSION=/^ses_[A-Za-z0-9_-]{6,128}$/;
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9:._-]{0,127}$/.test(x);
 const now=Date.now,TTL=180000;
 const hash=value=>crypto.createHash('sha256').update(value).digest('hex');
@@ -18,22 +17,9 @@ const own=(o,k)=>!!o&&Object.hasOwn(o,k);
 const active=new Set(['starting','running','awaiting_report']);
 const completed=new Set(['reported','completed']);
 const record=(o)=>!!o&&typeof o==='object'&&!Array.isArray(o);
-const reject=()=>{throw Error('The exact synthetic native QA assignment is not verified.');};
-const fixed=operation=>operation==='PASS'||operation==='FAIL';
 const time=x=>Number.isSafeInteger(x)&&x>0;
 const configFile='authorization.json',receiptFile='receipt.json';
 const files='check-fixture.cjs,probe.txt';
-function fixedReport(assignmentId,status){
- if(!ASSIGNMENT.test(assignmentId||'')||!fixed(status))reject();
- // Deliberately distinct from HERDR_QA_RESULT and its actual-command schema.
- return 'CHECK: '+status+'\nMULTIVISION_FIXED_QA_RESULT '+assignmentId;
-}
-function instruction(assignmentId){
- if(!ASSIGNMENT.test(assignmentId||''))reject();
- return 'Call '+NATIVE_TOOL+' once with no arguments. Do not use any other tool, run commands, or edit files. '+
-  'After it returns, write exactly two lines: CHECK: followed by the actual PASS or FAIL result; then '+
-  'MULTIVISION_FIXED_QA_RESULT '+assignmentId+'. Do not guess a result or reuse an earlier check.';
-}
 function getDeps(options={}){
  const privacy=target=>{
   if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(target);
@@ -99,7 +85,7 @@ function readAssignment(state,sessionId,runId,grant){
     w.harness!=='opencode'||w.role!=='qa'||w.model!==grant.model||w.opencodeV2?.qa!==true||
     w.opencodeV2?.taskId!==t.id||!Number.isSafeInteger(w.opencodeV2.shellPid)||w.opencodeV2.shellPid<=0||
     !SESSION.test(w.opencodeSessionId||'')||!a||a.harness!=='opencode'||!projects.equal(a.checkoutIdentity,grant.workspace)||
-    !ASSIGNMENT.test(a.assignmentId||'')||a.assignmentId!==t.assignmentIds?.qa||a.opencodeSessionId!==w.opencodeSessionId||
+    !validAssignmentId(a.assignmentId)||a.assignmentId!==t.assignmentIds?.qa||a.opencodeSessionId!==w.opencodeSessionId||
     !['name','paneId','workspaceId','initializationToken'].every(key=>id(w[key])&&w[key]===a[key])||
     !time(a.dispatchedNotBefore)||a.promptHash!==hash(instruction(a.assignmentId)))reject();
  return {s,t,w,a,binding:{sessionId,taskId:t.id,assignmentId:a.assignmentId,session:w.opencodeSessionId,

@@ -37,7 +37,7 @@ function nativeV2Edit(t,role){
 function fixedQa(t,role){
  if(!t||!own(t,'capabilityQa'))return null;
  const f=t.capabilityQa,s=get(t);
- if(!f||f.contract!=='managed-opencode-fixed-check-v1'||f.taskId!==t.id||f.ownerId!==t.ownerId||
+ if(!f||f.contract!==require('../evidence/fixed-qa-contract.cjs').CONTRACT||f.taskId!==t.id||f.ownerId!==t.ownerId||
     t.allowFileEdits!==false||t.mode!=='read_only'||t.checkoutMode!=='direct'||t.artifactStorage!=='private_read_only'||t.gitCheckpoint||
     !s||s.implementation||s.testing||s.required_roles.length||s.qa_test_paths.length||s.opencode_read||s.opencode_edit||
     !/^[a-f0-9]{64}$/.test(f.revision||'')||!require('../runtimes/opencode-model.cjs').validManagedModel(f.model)||
