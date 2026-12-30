@@ -19,7 +19,7 @@ async function prepareOwnerDashboard(args){
  if(explicit)words.shift();
  if(words.length>1||explicit&&!words.length||words[0]?.startsWith('-'))
   throw new Error('Usage: multivision dashboard [preview] [PROJECT]');
- const {configOrUninitialized,nextStep}=require('./first-run.cjs');
+ const {configOrUninitialized,nextStep}=require('./config-readiness.cjs');
  const config=configOrUninitialized(c);
  if((!config||!config.projects.length)&&!words.length&&mode==='edit'){
   if(!process.env.HSO_CONFIG&&!hasEditableConfig())

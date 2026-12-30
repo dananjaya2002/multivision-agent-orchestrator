@@ -1037,34 +1037,6 @@
         "src/tasks/task-scope.cjs"
       ],
       [
-        "src/setup/dashboard-owner.cjs",
-        "src/setup/first-run.cjs"
-      ],
-      [
-        "src/setup/dashboard-owner.cjs",
-        "src/setup/setup-lifecycle.cjs"
-      ],
-      [
-        "src/setup/first-run.cjs",
-        "src/setup/dashboard-owner.cjs"
-      ],
-      [
-        "src/setup/first-run.cjs",
-        "src/setup/guided-wizard.cjs"
-      ],
-      [
-        "src/setup/first-run.cjs",
-        "src/setup/setup-lifecycle.cjs"
-      ],
-      [
-        "src/setup/guided-wizard.cjs",
-        "src/setup/setup-lifecycle.cjs"
-      ],
-      [
-        "src/setup/setup-lifecycle.cjs",
-        "src/setup/first-run.cjs"
-      ],
-      [
         "src/tasks/approval-continuation.cjs",
         "src/common.cjs"
       ],
@@ -1537,12 +1509,6 @@
         "src/tasks/task-workspace.cjs",
         "src/team-recovery.cjs",
         "src/worker-bridge.cjs"
-      ],
-      [
-        "src/setup/dashboard-owner.cjs",
-        "src/setup/first-run.cjs",
-        "src/setup/guided-wizard.cjs",
-        "src/setup/setup-lifecycle.cjs"
       ]
     ]
   },
@@ -1629,11 +1595,31 @@
     ],
     [
       "src/setup/dashboard-owner.cjs",
+      "src/setup/first-run.cjs"
+    ],
+    [
+      "src/setup/dashboard-owner.cjs",
       "src/setup/herdr-task-environment.cjs"
+    ],
+    [
+      "src/setup/dashboard-owner.cjs",
+      "src/setup/setup-lifecycle.cjs"
     ],
     [
       "src/setup/first-run.cjs",
       "src/common.cjs"
+    ],
+    [
+      "src/setup/first-run.cjs",
+      "src/setup/dashboard-owner.cjs"
+    ],
+    [
+      "src/setup/first-run.cjs",
+      "src/setup/guided-wizard.cjs"
+    ],
+    [
+      "src/setup/first-run.cjs",
+      "src/setup/setup-lifecycle.cjs"
     ],
     [
       "src/setup/guided-wizard.cjs",
@@ -1658,6 +1644,10 @@
     [
       "src/setup/guided-wizard.cjs",
       "src/setup/preflight.cjs"
+    ],
+    [
+      "src/setup/guided-wizard.cjs",
+      "src/setup/setup-lifecycle.cjs"
     ],
     [
       "src/setup/herdr-install.cjs",
@@ -1702,6 +1692,10 @@
     [
       "src/setup/setup-lifecycle.cjs",
       "src/runtimes/codex-cli.cjs"
+    ],
+    [
+      "src/setup/setup-lifecycle.cjs",
+      "src/setup/first-run.cjs"
     ],
     [
       "src/setup/setup-lifecycle.cjs",
@@ -1841,13 +1835,6 @@
     "New circular edge: src/setup/capability-test-workspace.cjs -> src/tasks/capability-edit-grant.cjs",
     "New circular edge: src/setup/compatibility-codex-binding.cjs -> src/project-identity.cjs",
     "New circular edge: src/setup/compatibility-codex-binding.cjs -> src/tasks/task-scope.cjs",
-    "New circular edge: src/setup/dashboard-owner.cjs -> src/setup/first-run.cjs",
-    "New circular edge: src/setup/dashboard-owner.cjs -> src/setup/setup-lifecycle.cjs",
-    "New circular edge: src/setup/first-run.cjs -> src/setup/dashboard-owner.cjs",
-    "New circular edge: src/setup/first-run.cjs -> src/setup/guided-wizard.cjs",
-    "New circular edge: src/setup/first-run.cjs -> src/setup/setup-lifecycle.cjs",
-    "New circular edge: src/setup/guided-wizard.cjs -> src/setup/setup-lifecycle.cjs",
-    "New circular edge: src/setup/setup-lifecycle.cjs -> src/setup/first-run.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> dashboard/connections/test-workspace-managed-edit.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/client-auth.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/project-identity.cjs",
@@ -1896,7 +1883,6 @@
     "New circular edge: src/worker-bridge.cjs -> src/setup/compatibility-codex-binding.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/current-folder-task.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/task-team.cjs",
-    "New or expanded cyclic component: dashboard/connections/runtime-binding.cjs, dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/assignments/assignment-attempts.cjs, src/assignments/assignment-evidence.cjs, src/assignments/report-tool.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/config/agent-identity.cjs, src/config/capability-approvals.cjs, src/config/organization-config.cjs, src/config/permission-profiles.cjs, src/config/task-coordinator.cjs, src/config/team-catalog.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/codex-execution-evidence.cjs, src/evidence/execution-verification.cjs, src/evidence/managed-codex-proof.cjs, src/evidence/qa-transcript.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex-cli.cjs, src/runtimes/codex-direct-text.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-ceo-evidence.cjs, src/runtimes/opencode-v2-ceo-lane.cjs, src/runtimes/opencode-v2-direct-edit.cjs, src/runtimes/opencode-v2-direct-qa.cjs, src/runtimes/opencode-v2-direct-read.cjs, src/runtimes/opencode-v2-failures.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode-v2-qa-tool.cjs, src/runtimes/opencode-v2-session.cjs, src/runtimes/opencode.cjs, src/runtimes/runtime-binding.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/setup/compatibility-codex-binding.cjs, src/tasks/approval-continuation.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/directory-checkpoint.cjs, src/tasks/folder-checkpoint.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-scope.cjs, src/tasks/task-team.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs",
-    "New or expanded cyclic component: src/setup/dashboard-owner.cjs, src/setup/first-run.cjs, src/setup/guided-wizard.cjs, src/setup/setup-lifecycle.cjs"
+    "New or expanded cyclic component: dashboard/connections/runtime-binding.cjs, dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/assignments/assignment-attempts.cjs, src/assignments/assignment-evidence.cjs, src/assignments/report-tool.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/config/agent-identity.cjs, src/config/capability-approvals.cjs, src/config/organization-config.cjs, src/config/permission-profiles.cjs, src/config/task-coordinator.cjs, src/config/team-catalog.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/codex-execution-evidence.cjs, src/evidence/execution-verification.cjs, src/evidence/managed-codex-proof.cjs, src/evidence/qa-transcript.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/reconcile-exited-worker.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex-cli.cjs, src/runtimes/codex-direct-text.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-ceo-evidence.cjs, src/runtimes/opencode-v2-ceo-lane.cjs, src/runtimes/opencode-v2-direct-edit.cjs, src/runtimes/opencode-v2-direct-qa.cjs, src/runtimes/opencode-v2-direct-read.cjs, src/runtimes/opencode-v2-failures.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode-v2-qa-tool.cjs, src/runtimes/opencode-v2-session.cjs, src/runtimes/opencode.cjs, src/runtimes/runtime-binding.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/setup/compatibility-codex-binding.cjs, src/tasks/approval-continuation.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/directory-checkpoint.cjs, src/tasks/folder-checkpoint.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-scope.cjs, src/tasks/task-team.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
   ]
 }

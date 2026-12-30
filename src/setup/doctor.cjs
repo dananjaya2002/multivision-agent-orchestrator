@@ -5,7 +5,7 @@ async function check({herdr=c.herdr,text=false,nodeVersion=process.version}={}){
  // Interactive diagnostics use the same read-only checks as preflight. Keep
  // the existing machine-readable doctor response for automation consumers.
  if(text)return {...await preflight.check({herdr,nodeVersion}),data:c.DATA_DIR};
- const cfg=require('./first-run.cjs').configOrUninitialized(c);
+ const cfg=require('./config-readiness.cjs').configOrUninitialized(c);
  if(!cfg)return {...await preflight.check({herdr,nodeVersion}),data:c.DATA_DIR};
  const result={node:nodeVersion,node_compatibility:require('./node-version-policy.cjs').assessNodeVersion(nodeVersion),config:c.CONFIG_PATH,data:c.DATA_DIR,
   projects:cfg.projects.map(p=>({key:p.key,exists:fs.existsSync(p.path)})),

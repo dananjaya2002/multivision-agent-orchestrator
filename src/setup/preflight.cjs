@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs');
 const c=require('../common.cjs');
-const {configOrUninitialized,nextStep}=require('./first-run.cjs');
+const {configOrUninitialized,nextStep}=require('./config-readiness.cjs');
 const {assessNodeVersion}=require('./node-version-policy.cjs');
 const {findExecutable}=require('../executable-discovery.cjs');
 // The runtime is independent of project initialization. An empty roster still

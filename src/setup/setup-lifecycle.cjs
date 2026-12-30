@@ -114,7 +114,7 @@ async function prepareProjectlessDashboardConfig() {
   const target=c.LOCAL_CONFIG_PATH;
   return c.withStateLock(()=>{
     if(regularFile(target)===null){
-      const settings=require('./first-run.cjs').configOrUninitialized(c)??defaultOrganization();
+      const settings=require('./config-readiness.cjs').configOrUninitialized(c)??defaultOrganization();
       if(settings.projects.length)return false;
       settings.useModelOverrides=true;
       updateFile(target,null,Buffer.from(json(settings)));
@@ -187,7 +187,7 @@ async function init({key,project}) {
     settings.projects=[{key,label:key,path:project}];
     updateFile(target,before,Buffer.from(json(settings)));
   }else{
-    const settings=require('./first-run.cjs').configOrUninitialized(c)??defaultOrganization();
+    const settings=require('./config-readiness.cjs').configOrUninitialized(c)??defaultOrganization();
     await ensureIdle();
     settings.projects=[{key,label:key,path:project}];
     updateFile(target,null,Buffer.from(json(settings)));
@@ -615,7 +615,7 @@ async function run(op,args,context) {
     if (['install','repair','uninstall'].includes(op)) throw new Error(schedulerUnavailable);
     if (status) {
       const {summary}=await plan(nativeContext(),'connect');
-      const organization=require('./first-run.cjs').configOrUninitialized(c);
+      const organization=require('./config-readiness.cjs').configOrUninitialized(c);
       return {config:organization?c.CONFIG_PATH:null,projects:(organization?.projects||[]).map(({key,path})=>({key,path})),
         files:summary.files.map(({file,state})=>({file,state})),cleanupTask:'unavailable',cleanupTaskReason:schedulerUnavailable};
     }

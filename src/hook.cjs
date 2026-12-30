@@ -2,7 +2,7 @@
 'use strict';
 const m=require('./manager.cjs');
 const c=require('./common.cjs');
-const {configOrUninitialized,nextStep}=require('./setup/first-run.cjs');
+const {configOrUninitialized,nextStep}=require('./setup/config-readiness.cjs');
 function stdinJson(){return new Promise((resolve,reject)=>{let s='';process.stdin.setEncoding('utf8');process.stdin.on('data',x=>s+=x);process.stdin.on('error',reject);process.stdin.on('end',()=>{try{resolve(JSON.parse(s));}catch(e){reject(new Error('Invalid or empty Codex hook stdin JSON: '+e.message));}});});}
 (async()=>{
  const action=process.argv[2];
