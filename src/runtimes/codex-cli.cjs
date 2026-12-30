@@ -31,7 +31,7 @@ function parseMcpInventory(raw) {
   }
   return [...records.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
-async function listMcpServers(cwd,{run=require('../common.cjs').runCommand,executable=codexExecutable(),launchFlags=[],timeoutMs=7000}={}) {
+async function listMcpServers(cwd,{run=require('../process-command.cjs').runCommand,executable=codexExecutable(),launchFlags=[],timeoutMs=7000}={}) {
   if (!executable || !cwd || !path.isAbsolute(cwd)) throw new Error('Codex MCP inventory unavailable for the selected checkout');
   try { return parseMcpInventory(await run(executable,[...launchFlags,'mcp','list','--json'],{cwd,timeoutMs})); }
   catch { throw new Error('Could not verify Codex MCP inventory for this checkout; check Codex configuration.'); }

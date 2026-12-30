@@ -196,3 +196,15 @@ test('shared catalog grammar accepts fifth Luna metadata shapes and rejects any 
   [qa.replace('x.name + " " + x.description','process.env'),'fixed'],[qa.replace('filter','map'),'fixed']])
   assert.equal(passiveCatalog(x(input),scope),false);
 });
+
+test('private compatibility binding loads lexical path comparison without project authority or task state',()=>{
+ const script=`
+ const assert=require('node:assert/strict');
+ const B=require('./src/setup/compatibility-codex-binding.cjs');
+ assert.equal(B.ROUTINE_SCOPE,'synthetic-fixed-tools-v1');
+ assert.equal(B.launchArgs({},{}),null);
+ for(const name of ['./src/project-identity.cjs','./src/project-directory.cjs','./src/common.cjs','./src/manager.cjs','./src/state-repository.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,'binding loaded '+name);
+ `;
+ const result=require('node:child_process').spawnSync(process.execPath,['-e',script],{cwd:require('node:path').resolve(__dirname,'..'),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr||result.error?.message);
+});

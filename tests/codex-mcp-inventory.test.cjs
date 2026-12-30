@@ -60,3 +60,27 @@ test('explicit Codex MCP Disable requires effective inventory confirmation',asyn
  assert.deepEqual(await verifiedMcpOverrides('fixture',{playwright:false},[],probe),['-c','mcp_servers.playwright.enabled=false']);
  await assert.rejects(verifiedMcpOverrides('fixture',{playwright:false},[],async()=>[{name:'playwright',enabled:true}]),/Launch was blocked/);
 });
+
+test('default inventory uses bounded process runner without loading orchestration configuration',()=>{
+ const script=`
+ const assert=require('node:assert/strict'),runner=require('./src/process-command.cjs'),cli=require('./src/runtimes/codex-cli.cjs');
+ let calls=0;
+ (async()=>{
+  runner.runCommand=async(exe,args,options)=>{
+   calls++;
+   assert.equal(exe,'synthetic-codex');
+   assert.deepEqual(args,['-c','fixture.enabled=true','mcp','list','--json']);
+   assert.deepEqual(options,{cwd:process.cwd(),timeoutMs:1234});
+   return JSON.stringify([{name:'fixture',enabled:true,transport:{command:'private fixture'}}]);
+  };
+  const opts={executable:'synthetic-codex',launchFlags:['-c','fixture.enabled=true'],timeoutMs:1234};
+  assert.deepEqual(await cli.listMcpServers(process.cwd(),opts),[{name:'fixture',enabled:true}]);
+  assert.equal(calls,1);
+  runner.runCommand=async()=>{throw Error('sensitive synthetic subprocess output');};
+  await assert.rejects(cli.listMcpServers(process.cwd(),opts),e=>e.message==='Could not verify Codex MCP inventory for this checkout; check Codex configuration.');
+  for(const name of ['./src/common.cjs','./src/manager.cjs','./src/state-repository.cjs','./src/runner.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,'inventory loaded '+name);
+ })().catch(e=>{console.error(e);process.exitCode=1});
+ `;
+ const result=require('node:child_process').spawnSync(process.execPath,['-e',script],{cwd:path.resolve(__dirname,'..'),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr||result.error?.message);
+});
