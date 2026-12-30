@@ -7,8 +7,7 @@ const {spawn} = require('node:child_process');
 
 const {ROOT,DATA_DIR,LOCAL_CONFIG_PATH,STATE_PATH}=require('./data-paths.cjs');
 let CONFIG_PATH = path.resolve(process.env.HSO_CONFIG || (fs.existsSync(LOCAL_CONFIG_PATH) ? LOCAL_CONFIG_PATH : path.join(ROOT, 'organization.json')));
-const ISO = () => new Date().toISOString();
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const {ISO,sleep}=require('./time.cjs');
 const clone = data => JSON.parse(JSON.stringify(data));
 const {sessionTag,assertSessionId}=require('./session-identity.cjs');
 function assertRole(role) {if (!config().agents.some(a=>a.role===role)) throw new Error('Invalid role: ' + role);}

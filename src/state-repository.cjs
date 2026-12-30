@@ -4,8 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {AsyncLocalStorage}=require('node:async_hooks');
 const {DATA_DIR,STATE_PATH,LOCK_DIR}=require('./data-paths.cjs');
-const ISO=()=>new Date().toISOString();
-const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+const {ISO,sleep}=require('./time.cjs');
 
 function readState() {try {return JSON.parse(fs.readFileSync(STATE_PATH,'utf8'));} catch(e) {if(e.code === 'ENOENT') return {version:4,sessions:{}}; throw e;}}
 // Windows sharing violations (for example a concurrent reader or antivirus)

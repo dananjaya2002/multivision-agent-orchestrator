@@ -624,7 +624,7 @@ async function runTask(sid,taskId) {
   record:ceo,
   active:async()=>{const ss=await getCurrent(sid);const tt=ss.tasks.find(t=>t.id===taskId);return !ss.endRequestedAt&&!tt.cancelRequestedAt&&(!tt.background||Date.now()<Date.parse(tt.deadlineAt));},
   observe:async()=> ceoAdapter.getStatus(ceo,5000),
-  update:updateAwaiting,timeoutMs:Math.max(0,deadline-Date.now())
+  update:updateAwaiting,timeoutMs:Math.max(0,deadline-Date.now()),sleep:ms=>(0,c.sleep)(ms)
  });
  s=await getCurrent(sid);task=s.tasks.find(x=>x.id===taskId);
  taskWorkspace.resolve(task);owned.assertIdentity(ceo,result?.agent);await owned.observe(ceo);
@@ -647,7 +647,7 @@ async function runTask(sid,taskId) {
   try{
    await currentWorker();
    const adapter=adapters.forRecord(record);
-   await approvalContinuation.followWorker({record,deadline,
+   await approvalContinuation.followWorker({record,deadline,sleep:c.sleep,
     active:async()=>{await currentWorker();return true;},
     observe:async()=>{const {worker}=await currentWorker();return owned.observe(worker);},
     terminalFailure:async()=>{const {worker,tt}=await currentWorker();return adapter.id==='opencode'&&!!await adapter.assignmentFailure?.(worker,tt,role);},
