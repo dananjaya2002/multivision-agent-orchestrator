@@ -130,7 +130,7 @@ function createSession(env,grant){
    let selectedArgs=args;
    if(Object.hasOwn(args,'role')){const st=c.readState(),{task}=broker.assertCeoCaller(st,{...caller,ceoMcpBinding:binding}),scope=require('./tasks/task-scope.cjs');
     if(scope.coordinatorReports(task)&&task.directoryAgentPlan&&!/^[a-f0-9]{16}$/.test(args.role))throw Error('Select the exact agent_id from list_workers, not its display name or role token.');
-    if(/^[a-f0-9]{16}$/.test(args.role))selectedArgs={...args,role:require('./tasks/task-team.cjs').resolveBrokerAgent(task,args.role,role=>scope.allowed(task,role))};
+    if(/^[a-f0-9]{16}$/.test(args.role))selectedArgs={...args,role:require('./tasks/team-review-policy.cjs').resolveBrokerAgent(task,args.role,role=>scope.allowed(task,role))};
    }
    const scopedEnv={...caller,ceoMcpBinding:binding};
    if(action==='wait'&&!binding?.ordinaryWait)throw Error('Worker waiting is available only for the ordinary scoped directory task.');

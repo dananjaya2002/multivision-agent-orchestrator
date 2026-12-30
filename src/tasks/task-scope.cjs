@@ -1,7 +1,7 @@
 'use strict';
 // Owner-authenticated, provider-neutral scope. Never derive permission from a
 // worker report or free-text goal. Omission preserves the legacy contract.
-const taskTeams=require('./task-team.cjs');
+const taskTeams=require('./team-review-policy.cjs');
 const {knownRole,validRelativeFile,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize}=require('./task-scope-syntax.cjs');
 const own=(o,k)=>Object.hasOwn(o,k);
 const dynamic=t=>own(t,'taskScope');

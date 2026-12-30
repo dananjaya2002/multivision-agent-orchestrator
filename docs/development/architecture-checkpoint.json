@@ -98,10 +98,6 @@
       ],
       [
         "src/ceo-broker-mcp.cjs",
-        "src/tasks/task-team.cjs"
-      ],
-      [
-        "src/ceo-broker-mcp.cjs",
         "src/worker-bridge.cjs"
       ],
       [
@@ -1097,10 +1093,6 @@
         "src/tasks/folder-checkpoint.cjs"
       ],
       [
-        "src/tasks/task-scope.cjs",
-        "src/tasks/task-team.cjs"
-      ],
-      [
         "src/tasks/task-team.cjs",
         "src/project-identity.cjs"
       ],
@@ -1333,6 +1325,10 @@
     [
       "src/assignments/assignment-attempts.cjs",
       "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/ceo-broker-mcp.cjs",
+      "src/tasks/task-team.cjs"
     ],
     [
       "src/common.cjs",
@@ -1695,6 +1691,10 @@
       "src/config/capability-approvals.cjs"
     ],
     [
+      "src/tasks/task-scope.cjs",
+      "src/tasks/task-team.cjs"
+    ],
+    [
       "src/tasks/task-team.cjs",
       "src/config/agent-identity.cjs"
     ],
@@ -1740,7 +1740,6 @@
     "New circular edge: src/assignments/report-tool.cjs -> src/assignments/assignment-evidence.cjs",
     "New circular edge: src/ceo-broker-mcp.cjs -> src/runtimes/opencode-v2-ceo-lane.cjs",
     "New circular edge: src/ceo-broker-mcp.cjs -> src/tasks/task-scope.cjs",
-    "New circular edge: src/ceo-broker-mcp.cjs -> src/tasks/task-team.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/assignments/report-tool.cjs",
     "New circular edge: src/evidence/codex-execution-evidence.cjs -> src/tasks/task-scope.cjs",
     "New circular edge: src/evidence/managed-codex-proof.cjs -> src/assignments/assignment-evidence.cjs",
@@ -1825,7 +1824,6 @@
     "New circular edge: src/tasks/current-folder-task.cjs -> src/team-recovery.cjs",
     "New circular edge: src/tasks/directory-checkpoint.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/task-scope.cjs -> src/project-identity.cjs",
-    "New circular edge: src/tasks/task-scope.cjs -> src/tasks/task-team.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/task-team.cjs -> src/runtimes/runtime-binding.cjs",
     "New circular edge: src/tasks/task-workspace.cjs -> src/tasks/directory-checkpoint.cjs",
