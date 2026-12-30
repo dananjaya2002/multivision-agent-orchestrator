@@ -122,13 +122,7 @@ async function verifyInstallation(cwd,selectedExe){
  });
  return {exe,stamp,plugins};
 }
-function folderFiles(input,existing=false){
- const files=require('../tasks/task-scope-syntax.cjs').plainFolderFiles(input,{existing});
- if(files.some(name=>/^(?:opencode\.jsonc?|cli\.json|agents\.md)$/i.test(name)))
-  throw new Error('OpenCode settings and instruction files are excluded from folder tasks.');
- return files;
-}
-const creationFiles=input=>folderFiles(input);
+const {opencodeFolderFiles:folderFiles,opencodeCreationFiles:creationFiles}=require('../tasks/task-scope-syntax.cjs');
 function existingFolderPrompt(task,assignmentId){
  const targets=folderFiles(task.plainFolderFiles,true);
  return [

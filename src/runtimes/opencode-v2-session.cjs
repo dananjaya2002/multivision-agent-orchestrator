@@ -209,7 +209,7 @@ function verifyV2FileChanges(raw,id,cwd,{hash,model,agent,beforeHashes,newFiles,
  let files,manifest;
  if(creating){
   try{
-   files=require('./opencode-v2-managed.cjs').creationFiles(newFiles);
+   files=require('../tasks/task-scope-syntax.cjs').opencodeCreationFiles(newFiles);
    const current=folder.inspect(cwd);folder.verify(current,files,true);manifest=current.manifest;
   }catch{return null;}
  }else files=require('../tasks/task-scope-syntax.cjs').nativeEditPaths({paths:Object.keys(beforeHashes||{})});

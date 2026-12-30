@@ -22,6 +22,13 @@ function plainFolderFiles(input,{existing=false}={}){
    'Approve one to eight distinct new file names at the root of the empty folder.');
  return [...input].sort();
 }
+function folderFiles(input,existing=false){
+ const files=plainFolderFiles(input,{existing});
+ if(files.some(name=>/^(?:opencode\.jsonc?|cli\.json|agents\.md)$/i.test(name)))
+  throw new Error('OpenCode settings and instruction files are excluded from folder tasks.');
+ return files;
+}
+const creationFiles=input=>folderFiles(input);
 const MAX_OPENCODE_EDIT_FILES=8;
 function nativeEditPaths(edit){
  if(!edit||typeof edit!=='object')return null;
@@ -70,4 +77,4 @@ function normalize(input,allowEdits,configuredRoles){
   throw new Error('OpenCode 2.5 Engineer requires one to eight distinct owner-approved files, with no other roles or testing');
  return {...(edit?{opencode_edit:{role:'engineer',...(own(edit,'path')?{path:edit.path}:{paths:nativeEditPaths(edit)}),version:edit.version,model:edit.model}}:{}),...(read?{opencode_read:{role:read.role,path:read.path,...(own(read,'version')?{version:read.version}:{})}}:{}),implementation:input.implementation,testing:input.testing,...(input.testing_optional?{testing_optional:true}:{}),...(input.directory_work?{directory_work:true}:{}),...(input.testing_role?{testing_role:input.testing_role}:{}),...(candidates?{testing_roles:candidates}:{}),required_roles:required.sort(),excluded_roles:excluded.sort(),qa_test_paths:[...files].sort()};
 }
-module.exports={knownRole,validRelativeFile,plainFolderFiles,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize};
+module.exports={knownRole,validRelativeFile,plainFolderFiles,opencodeFolderFiles:folderFiles,opencodeCreationFiles:creationFiles,nativeEditPaths,MAX_OPENCODE_EDIT_FILES,normalize};

@@ -79,3 +79,28 @@ test('root filename normalization stays independent of filesystem checkpoint and
  const script="const assert=require('node:assert/strict');const S=require('./src/tasks/task-scope-syntax.cjs');assert.deepEqual(S.plainFolderFiles(['z.html','A.css']),['A.css','z.html']);for(const name of ['./src/tasks/folder-checkpoint.cjs','./src/tasks/task-scope.cjs','./src/verified-file.cjs','./src/project-identity.cjs','./src/runtimes/opencode-v2-managed.cjs','./src/common.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,name);assert.equal(require('./src/tasks/folder-checkpoint.cjs').files,S.plainFolderFiles);";
  execFileSync(process.execPath,['-e',script],{cwd:process.cwd(),stdio:'pipe'});
 });
+
+test('OpenCode-specific file checks can reject an unsafe creation proof without loading the launch adapter',()=>{
+ const script=`
+ const assert=require('node:assert/strict'),path=require('node:path');
+ const syntax=require('./src/tasks/task-scope-syntax.cjs');
+ const incoming=['z.html','A.css'];
+ assert.deepEqual(syntax.opencodeCreationFiles(incoming),['A.css','z.html']);
+ assert.deepEqual(syntax.opencodeFolderFiles(incoming,true),['A.css','z.html']);
+ assert.deepEqual(incoming,['z.html','A.css']);
+ for(const name of ['opencode.json','OpenCode.JSONC','CLI.json','AGENTS.md'])for(const existing of [true,false])assert.throws(()=>syntax.opencodeFolderFiles([name],existing),/settings and instruction files are excluded/);
+ for(const invalid of [[],['a','A'],['sub/file.js'],['NUL.txt'],['desktop.ini'],['../x'],Array.from({length:9},(_,i)=>'file'+i+'.txt')]){
+  assert.throws(()=>syntax.opencodeCreationFiles(invalid),/distinct new file names/);
+  assert.throws(()=>syntax.opencodeFolderFiles(invalid,true),/distinct existing file names/);
+ }
+ for(const name of ['./src/tasks/folder-checkpoint.cjs','./src/runtimes/opencode-v2-managed.cjs','./src/common.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,name);
+ const evidence=require('./src/runtimes/opencode-v2-session.cjs');
+ assert.equal(evidence.verifyV2FileCreations(null,'ses_fixture',path.resolve('synthetic-uncreated-root'),{newFiles:['AGENTS.md']}),null);
+ assert.equal(Boolean(require.cache[require.resolve('./src/runtimes/opencode-v2-managed.cjs')]),false,'evidence invoked launch adapter');
+ const legacy=require('./src/runtimes/opencode-v2-managed.cjs');
+ assert.equal(legacy.folderFiles,syntax.opencodeFolderFiles);
+ assert.equal(legacy.creationFiles,syntax.opencodeCreationFiles);
+ `;
+ const result=require('node:child_process').spawnSync(process.execPath,['-e',script],{cwd:require('node:path').resolve(__dirname,'..'),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr||result.error?.message);
+});
