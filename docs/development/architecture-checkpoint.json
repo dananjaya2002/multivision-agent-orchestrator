@@ -890,10 +890,6 @@
       ],
       [
         "src/tasks/report-store.cjs",
-        "src/lifecycle/resource-lifecycle.cjs"
-      ],
-      [
-        "src/tasks/report-store.cjs",
         "src/monitoring/monitoring.cjs"
       ],
       [
@@ -907,10 +903,6 @@
       [
         "src/tasks/task-history.cjs",
         "src/common.cjs"
-      ],
-      [
-        "src/tasks/task-history.cjs",
-        "src/lifecycle/resource-lifecycle.cjs"
       ],
       [
         "src/tasks/task-history.cjs",
@@ -1622,11 +1614,19 @@
     ],
     [
       "src/tasks/report-store.cjs",
+      "src/lifecycle/resource-lifecycle.cjs"
+    ],
+    [
+      "src/tasks/report-store.cjs",
       "src/project-identity.cjs"
     ],
     [
       "src/tasks/report-store.cjs",
       "src/tasks/task-scope.cjs"
+    ],
+    [
+      "src/tasks/task-history.cjs",
+      "src/lifecycle/resource-lifecycle.cjs"
     ],
     [
       "src/tasks/task-history.cjs",

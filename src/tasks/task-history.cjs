@@ -3,7 +3,7 @@
 // The task ID alone is not a bearer credential.
 const c=require('../common.cjs'),fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 const ACTIVE=new Set(['queued','starting','running','awaiting_report']);
-const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-lifecycle.cjs');
+const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-release-records.cjs');
 const clients=require('../client-auth.cjs');
 function assertCaller(id,state=c.readState()){
  c.assertSessionId(id);

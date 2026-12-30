@@ -2,7 +2,7 @@
 // Keep the existing facade for callers assembling reports and metadata.
 const fs=require('node:fs'),path=require('node:path');
 const {ROOT,directory,ensure,workerCapture,gitState,readFinal,readWorker,writeOwned}=require('./report-files.cjs');
-const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-lifecycle.cjs');
+const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-release-records.cjs');
 function record(task,metadata={}){
  const dir=ensure(task),file=path.join(dir,'metadata.json');
  const safe={schema:1,id:task.id,project:task.projectKey,created_at:task.createdAt,started_at:task.startedAt||null,
