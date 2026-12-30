@@ -11,7 +11,8 @@ const {ISO,sleep}=require('./time.cjs');
 const clone = data => JSON.parse(JSON.stringify(data));
 const {sessionTag,assertSessionId}=require('./session-identity.cjs');
 function assertRole(role) {if (!config().agents.some(a=>a.role===role)) throw new Error('Invalid role: ' + role);}
-const {createOrganizationConfig}=require('./config/organization-config.cjs');
+const {createOrganizationReader}=require('./config/organization-reader.cjs');
+const createOrganizationConfig=configPath=>createOrganizationReader(configPath,id=>require('./agent-adapters.cjs').resolve(id));
 let organization=createOrganizationConfig(CONFIG_PATH);
 const coordinatorContext=new (require('node:async_hooks').AsyncLocalStorage)();
 const config=()=>{const raw=organization.config(),task=coordinatorContext.getStore();return task?require('./config/task-coordinator.cjs').forTask(raw,task):raw;};

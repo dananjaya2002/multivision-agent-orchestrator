@@ -23,4 +23,9 @@ function configuredOpenCodeCoordinator(agent){
   !Object.values(agent.mcpServers||{}).some(Boolean)&&validManagedModel(agent.model);
 }
 
-module.exports={harnessId,plan,configuredOpenCodeCoordinator};
+const REQUIRED=['start','resume','delegate','getStatus','getReport','getCapabilities','getUsage','stop','sandboxForRole','contextKey','candidateContext','rememberContext','archiveContext','discoverContext','waitForAcknowledgment','readOwnedPane','assignmentFinal','legacyQaFinal','observeExecution','interactiveBlocker','inspectFailedStartup','modelArgs','executableNames'];
+function assertAdapterContract(adapter,id){
+ if(!adapter||adapter.id!==id||REQUIRED.some(k=>typeof adapter[k]!=='function'))throw new Error('Invalid built-in harness adapter contract');
+ return adapter;
+}
+module.exports={harnessId,plan,configuredOpenCodeCoordinator,assertAdapterContract};

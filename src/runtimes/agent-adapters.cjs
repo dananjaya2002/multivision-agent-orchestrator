@@ -1,14 +1,12 @@
 'use strict';
 // Trusted, static harness allowlist. Never load a plugin path, executable or
 // arguments from a task or worker report. Owner authentication is separate.
-const {harnessId,plan}=require('./runtime-policy.cjs');
-const REQUIRED=['start','resume','delegate','getStatus','getReport','getCapabilities','getUsage','stop','sandboxForRole','contextKey','candidateContext','rememberContext','archiveContext','discoverContext','waitForAcknowledgment','readOwnedPane','assignmentFinal','legacyQaFinal','observeExecution','interactiveBlocker','inspectFailedStartup','modelArgs','executableNames'];
+const {harnessId,plan,assertAdapterContract}=require('./runtime-policy.cjs');
 function resolve(id){
  id=harnessId(id);
  const adapter=id==='codex'?require('./codex.cjs'):id==='opencode'?require('./opencode.cjs'):null;
  if(!adapter)throw new Error('Unsupported agent harness; use a reviewed built-in adapter');
- if(adapter.id!==id||REQUIRED.some(k=>typeof adapter[k]!=='function'))throw new Error('Invalid built-in harness adapter contract');
- return adapter;
+ return assertAdapterContract(adapter,id);
 }
 function forRole(role){const a=require('../common.cjs').config().agents.find(x=>x.role===role);if(!a)throw new Error('Missing role config: '+role);return resolve(a.harness);}
 function forRecord(record){if(!record||typeof record!=='object')throw new Error('Missing owned agent record');return resolve(record.harness);}
