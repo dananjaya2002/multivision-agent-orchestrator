@@ -5,6 +5,10 @@ const {directory,equal}=require('../project-directory.cjs');
 const {createHash}=require('node:crypto');
 const sessionId=/^ses_[A-Za-z0-9_-]{6,128}$/;
 const messageId=/^msg_[A-Za-z0-9_-]{6,128}$/;
+function herdrSessionIdentity(live){
+ const a=live?.agent_session;
+ return a?.kind==='id'&&a.source==='herdr:opencode'&&sessionId.test(a.value||'')?a.value:null;
+}
 function v2ExportArgs(id){
   if(!sessionId.test(id||''))throw new Error('Expected an explicit OpenCode session ID (ses_...).');
   return ['session','export',id,'--standalone'];
@@ -553,4 +557,4 @@ function classifyV2Failure(raw,id,cwd,{hash,model,agent,notBefore,directoryWork=
  return {code,lengths,malformed,duplicate,completedMutations,unknown,compactions,
   evidenceSha256:createHash('sha256').update(JSON.stringify([id,user.id,idle.id,code,lengths,malformed,duplicate,completedMutations,unknown,compactions])).digest('hex')};
 }
-module.exports={verifyV2DirectoryReport,verifyV2DirectoryEdit,verifyV2FileCreations,verifyV2FileEdits,v2ExportArgs,inspectV2Export,verifyV2NoToolTurn,verifyV2ReadTurn,verifyV2EditTurn,approvedFile,classifyV2Failure,classifyV2ReadinessEcho};
+module.exports={herdrSessionIdentity,verifyV2DirectoryReport,verifyV2DirectoryEdit,verifyV2FileCreations,verifyV2FileEdits,v2ExportArgs,inspectV2Export,verifyV2NoToolTurn,verifyV2ReadTurn,verifyV2EditTurn,approvedFile,classifyV2Failure,classifyV2ReadinessEcho};

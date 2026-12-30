@@ -244,7 +244,7 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
  }
  requiredRoles=resolveRequestedRoles({...config,agents:config.agents.filter(allowed)},requiredRoles);
  const nativeSupported=agent=>profiles.supportsDirectoryRuntime(agent)||
-  !git&&require('../runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(config,agent.role);
+  !git&&require('../runtimes/opencode-v2-eligibility.cjs').eligibleDirectoryEditor(config,agent.role);
  const supported=agent=>allowed(agent)&&nativeSupported(agent);
  if(config.agents.filter(a=>supported(a)&&a.harness==='opencode').length>1)throw Error('Choose a team with at most one reviewed OpenCode directory editor for this workflow.');
  if(team&&config.agents.some(a=>allowed(a)&&!nativeSupported(a)))throw Error('A selected team member has no supported native directory workflow. Review its capabilities and runtime; no task was submitted.');

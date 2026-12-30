@@ -252,7 +252,7 @@ function findNativeRuntime(runtime,env){
  return require('../runtimes/opencode-executable.cjs').findOpenCode({find:names=>findExecutable(names,env),localAppData:env.LOCALAPPDATA})?.path;
 }
 async function openNativeReview(input={},{
- platform=process.platform,env=process.env,projects=require('../project-identity.cjs'),
+ platform=process.platform,env=process.env,projects=require('../project-directory.cjs'),
  findRuntime=findNativeRuntime,realpath=fs.realpathSync.native,lstat=fs.lstatSync,
  launch=plan=>require('../../dashboard/open-herdr.cjs').launch(plan)
 }={}){

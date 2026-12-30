@@ -5,8 +5,9 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomBytes}=require('node:crypto');
 const projects=require('../project-directory.cjs');
 const evidence=require('./opencode-v2-session.cjs');
+const {herdrSessionIdentity:identity}=evidence;
 const {validManagedModel}=require('./opencode-model.cjs');
-const profiles=require('../config/capability-policy.cjs');
+const {eligibleReadRoles,eligibleEngineer,eligibleDirectoryEditor}=require('./opencode-v2-eligibility.cjs');
 const {listManagedOpenCodeModels}=require('./opencode-discovery.cjs');
 const c=()=>require('../common.cjs');
 const VERSION='2.5.0',AGENT='build',MODEL_ID='qwen3-instruct-4b',MODEL='localtrial/'+MODEL_ID;
@@ -42,19 +43,6 @@ function assertNoProjectOverlay(cwd){
  }
  const system=process.env.ProgramData||process.env.PROGRAMDATA;
  if(system&&fs.existsSync(path.join(system,'opencode')))throw new Error('Machine-wide OpenCode configuration needs separate review for this pilot');
-}
-function eligibleReadRoles(config){
- if((config.agents.find(a=>a.role==='ceo')?.harness||'codex')!=='codex')return [];
- return config.agents.filter(a=>a.harness==='opencode'&&validManagedModel(a.model)&&
-  profiles.supportsLegacyLane(a)&&profiles.capabilitiesFor(a).includes('read')&&!Object.hasOwn(a,'permissionProfile')).map(a=>a.role);
-}
-function eligibleDirectoryEditor(config,role){const a=config.agents.find(x=>x.role===role);return config.agents.some(x=>x.role==='ceo'&&(x.harness||'codex')==='codex')&&profiles.supportsOpenCodeDirectoryEdit(a)&&validManagedModel(a.model);}
-function eligibleEngineer(config){
- const a=config.agents.find(a=>a.role==='engineer');
- return config.agents.some(x=>x.role==='ceo'&&(x.harness||'codex')==='codex')&&
-  a?.harness==='opencode'&&profiles.supportsLegacyLane(a)&&profiles.resolve(a)==='engineer'&&a.opencodeReviewed===true&&a.appsEnabled===false&&
-  validManagedModel(a.model)&&!Object.hasOwn(a,'permissionProfile')&&
-  !Object.values(a.mcpServers||{}).some(Boolean);
 }
 function validateSelection(config,scope){
  if(scope?.opencode_edit&&(!eligibleEngineer(config)||config.agents.find(a=>a.role==='engineer').model!==scope.opencode_edit.model))
@@ -317,10 +305,6 @@ async function runDirectQaProbe({cwd,file,model,expectedHash,fileHash}={}){
   return {result:null,reason:'Could not prepare the fixed zero-argument tool in the private OpenCode 2.5 session.'};
  }
  return direct.runPreparedDirectQa({...qaFixture,model,id:prepared.id,agent:AGENT,run:verifiedDirectRunner(prepared,cwd)});
-}
-function identity(live){
- const a=live?.agent_session;
- return a?.kind==='id'&&a.source==='herdr:opencode'&&ID.test(a.value||'')?a.value:null;
 }
 function quote(s){return "'"+s.replaceAll("'","''")+"'";}
 function paneSetup(base,exe,marker){

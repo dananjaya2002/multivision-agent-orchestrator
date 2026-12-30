@@ -87,7 +87,7 @@ function shellSample(b,{pane,agents,proc}={},sameCwd=(p,x)=>ids.equal(ids.direct
     coordinator.terminal!==b.terminal&&coordinator.name!==b.name&&a.name===coordinator.name&&a.agent==='opencode'&&
     a.workspace_id===coordinator.group&&a.pane_id===coordinator.pane&&a.terminal_id===coordinator.terminal&&
     !!a.cwd&&sameCwd(a.cwd,coordinator.cwdIdentity)&&a.interactive_ready===true&&['idle','done'].includes(a.agent_status)&&
-    NATIVE.test(coordinator.id||'')&&require('../runtimes/opencode-v2-managed.cjs').identity(a)===coordinator.id;
+    NATIVE.test(coordinator.id||'')&&require('../runtimes/opencode-v2-session.cjs').herdrSessionIdentity(a)===coordinator.id;
    }catch{return false;}
   };
   const matches=agents.filter(known);

@@ -4,7 +4,7 @@
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const identities=require('../project-directory.cjs');
 const workspace=require('../setup/capability-test-workspace.cjs');
-const planner=require('../../dashboard/connections/test-workspace-managed-edit.cjs');
+const planner=require('./managed-edit-plan.cjs');
 const bindings=require('../runtimes/runtime-binding.cjs');
 const {hex,fail,lockFile,pathFor,ensurePrivate,held,activeReservation,release,blocked}=require('./capability-reservation-lock.cjs');
 const same=identities.samePath;

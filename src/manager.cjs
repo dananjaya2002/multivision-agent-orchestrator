@@ -136,7 +136,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  }
  if(inPlace&&(!diagnostic&&(clientBinding||require('./session-identity.cjs').reservedClientId(id))||previousTask||!taskScope?.implementation||
     config.agents.some(agent=>(agent.harness||'codex')!=='codex'&&
-     !((plainOpenCode&&agent.role==='engineer'||directoryWork&&plain&&require('./runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(config,agent.role))&&agent.harness==='opencode')&&
+     !((plainOpenCode&&agent.role==='engineer'||directoryWork&&plain&&require('./runtimes/opencode-v2-eligibility.cjs').eligibleDirectoryEditor(config,agent.role))&&agent.harness==='opencode')&&
      (agent.role==='ceo'||!directoryWork&&agent.role==='engineer'||!taskScope.excluded_roles.includes(agent.role)))))
   throw new Error(plainOpenCode?'OpenCode folder edits require a local Codex chat and the reviewed worker scope.':
     'In-place editing is limited to a fresh local Codex task with explicit scope and Codex workers.');

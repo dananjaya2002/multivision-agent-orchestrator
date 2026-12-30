@@ -179,7 +179,7 @@ function pendingV2Transition(task,r,all){
   throw Error('Pending exit identity changed; reservation retained');
  const a=hits[0];
  if(a.agent==='opencode')return false;
- if(a.agent_session&&!(a.agent_session.kind==='none'&&!a.agent_session.value)&&require('../runtimes/opencode-v2-managed.cjs').identity(a)!==r.opencodeSessionId)
+ if(a.agent_session&&!(a.agent_session.kind==='none'&&!a.agent_session.value)&&require('../runtimes/opencode-v2-session.cjs').herdrSessionIdentity(a)!==r.opencodeSessionId)
   throw Error('Pending exit native session changed; reservation retained');
  // A stale registration may have changed its label during normal exit.
  // Only wait; do not send input or infer the worker has stopped.
