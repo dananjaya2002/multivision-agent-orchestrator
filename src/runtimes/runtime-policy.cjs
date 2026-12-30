@@ -7,6 +7,8 @@ function harnessId(id){
  if(id!=='codex'&&id!=='opencode')throw new Error('Unsupported agent harness; use a reviewed built-in adapter');
  return id;
 }
+function recordHarnessId(record){if(!record||typeof record!=='object')throw new Error('Missing owned agent record');return harnessId(record.harness);}
+function sameRecordedHarness(a,b){if(!a||!b||recordHarnessId(a)!==recordHarnessId(b))return false;return recordHarnessId(a)!=='opencode'||typeof a.opencodeSessionId==='string'&&a.opencodeSessionId===b.opencodeSessionId;}
 function plan(cfg,taskScope){
  const roles=Object.fromEntries(cfg.agents.map(a=>[a.role,harnessId(a.harness)]));
  if(!Object.values(roles).includes('opencode'))return null;
@@ -28,4 +30,4 @@ function assertAdapterContract(adapter,id){
  if(!adapter||adapter.id!==id||REQUIRED.some(k=>typeof adapter[k]!=='function'))throw new Error('Invalid built-in harness adapter contract');
  return adapter;
 }
-module.exports={harnessId,plan,configuredOpenCodeCoordinator,assertAdapterContract};
+module.exports={harnessId,recordHarnessId,sameRecordedHarness,plan,configuredOpenCodeCoordinator,assertAdapterContract};

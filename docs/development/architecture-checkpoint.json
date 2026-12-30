@@ -10,23 +10,7 @@
       ],
       [
         "src/ceo-broker-mcp.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/ceo-broker-mcp.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/ceo-broker-mcp.cjs",
         "src/worker-bridge.cjs"
-      ],
-      [
-        "src/client-auth.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/client-auth.cjs",
-        "src/project-identity.cjs"
       ],
       [
         "src/client-auth.cjs",
@@ -35,34 +19,6 @@
       [
         "src/common.cjs",
         "src/agent-adapters.cjs"
-      ],
-      [
-        "src/common.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/evidence/execution-verification.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/layout/specialist-layout.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/layout/team-presentation.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/layout/team-presentation.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/lifecycle/resource-lifecycle.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/lifecycle/resource-lifecycle.cjs",
-        "src/common.cjs"
       ],
       [
         "src/lifecycle/resource-lifecycle.cjs",
@@ -70,27 +26,11 @@
       ],
       [
         "src/lifecycle/resource-lifecycle.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/lifecycle/resource-lifecycle.cjs",
         "src/runner.cjs"
       ],
       [
         "src/lifecycle/resource-lifecycle.cjs",
-        "src/tasks/report-store.cjs"
-      ],
-      [
-        "src/lifecycle/resource-lifecycle.cjs",
         "src/worker-bridge.cjs"
-      ],
-      [
-        "src/lifecycle/specialist-lifecycle.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/lifecycle/specialist-lifecycle.cjs",
-        "src/common.cjs"
       ],
       [
         "src/lifecycle/specialist-lifecycle.cjs",
@@ -98,195 +38,35 @@
       ],
       [
         "src/lifecycle/specialist-lifecycle.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/lifecycle/specialist-lifecycle.cjs",
         "src/runner.cjs"
       ],
       [
         "src/lifecycle/specialist-lifecycle.cjs",
-        "src/tasks/task-workspace.cjs"
-      ],
-      [
-        "src/lifecycle/specialist-lifecycle.cjs",
         "src/worker-bridge.cjs"
-      ],
-      [
-        "src/lifecycle/workspace-lifecycle.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/lifecycle/workspace-lifecycle.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/agent-adapters.cjs"
       ],
       [
         "src/manager.cjs",
         "src/client-auth.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/lifecycle/resource-lifecycle.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/monitoring/monitoring.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/runtimes/opencode-v2-managed.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/tasks/report-store.cjs"
       ],
       [
         "src/manager.cjs",
         "src/tasks/task-history.cjs"
       ],
       [
-        "src/manager.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/manager.cjs",
-        "src/tasks/task-workspace.cjs"
-      ],
-      [
-        "src/monitoring/monitoring.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/monitoring/monitoring.cjs",
-        "src/common.cjs"
-      ],
-      [
         "src/monitoring/monitoring.cjs",
         "src/monitoring/process-metrics.cjs"
       ],
       [
-        "src/monitoring/monitoring.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/monitoring/process-metrics.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/monitoring/process-metrics.cjs",
-        "src/common.cjs"
-      ],
-      [
         "src/monitoring/process-metrics.cjs",
         "src/monitoring/monitoring.cjs"
       ],
       [
         "src/project-identity.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/project-identity.cjs",
         "src/tasks/task-workspace.cjs"
-      ],
-      [
-        "src/recovery/ceo-prompt-recovery.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/recovery/ceo-prompt-recovery.cjs",
-        "src/sessions/owned-agent.cjs"
-      ],
-      [
-        "src/recovery/ceo-prompt-recovery.cjs",
-        "src/sessions/role-acknowledgment.cjs"
-      ],
-      [
-        "src/recovery/ceo-recovery-ownership.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/recovery/ceo-recovery-ownership.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/client-auth.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/layout/specialist-layout.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/layout/team-presentation.cjs"
       ],
       [
         "src/runner.cjs",
         "src/lifecycle/resource-lifecycle.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/lifecycle/workspace-lifecycle.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/manager.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/monitoring/monitoring.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/recovery/ceo-prompt-recovery.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/recovery/ceo-recovery-ownership.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/runtimes/codex.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/sessions/owned-agent.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/tasks/report-store.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/tasks/task-workspace.cjs"
       ],
       [
         "src/runner.cjs",
@@ -337,14 +117,6 @@
         "src/runtimes/opencode-v2-managed.cjs"
       ],
       [
-        "src/sessions/owned-agent.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/sessions/owned-agent.cjs",
-        "src/common.cjs"
-      ],
-      [
         "src/sessions/role-acknowledgment.cjs",
         "src/common.cjs"
       ],
@@ -353,44 +125,12 @@
         "src/common.cjs"
       ],
       [
-        "src/tasks/report-store.cjs",
-        "src/monitoring/monitoring.cjs"
-      ],
-      [
-        "src/tasks/report-store.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
         "src/tasks/task-history.cjs",
         "src/client-auth.cjs"
       ],
       [
         "src/tasks/task-history.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/tasks/task-history.cjs",
         "src/manager.cjs"
-      ],
-      [
-        "src/tasks/task-history.cjs",
-        "src/monitoring/monitoring.cjs"
-      ],
-      [
-        "src/tasks/task-history.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/tasks/task-history.cjs",
-        "src/tasks/task-workspace.cjs"
-      ],
-      [
-        "src/tasks/task-milestones.cjs",
-        "src/lifecycle/resource-lifecycle.cjs"
-      ],
-      [
-        "src/tasks/task-workspace.cjs",
-        "src/common.cjs"
       ],
       [
         "src/tasks/task-workspace.cjs",
@@ -398,19 +138,7 @@
       ],
       [
         "src/worker-bridge.cjs",
-        "src/agent-adapters.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
         "src/ceo-broker-mcp.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/common.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/evidence/execution-verification.cjs"
       ],
       [
         "src/worker-bridge.cjs",
@@ -419,63 +147,38 @@
       [
         "src/worker-bridge.cjs",
         "src/lifecycle/specialist-lifecycle.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/project-identity.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/runtimes/opencode-v2-managed.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/sessions/owned-agent.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/tasks/report-store.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/tasks/task-milestones.cjs"
-      ],
-      [
-        "src/worker-bridge.cjs",
-        "src/tasks/task-workspace.cjs"
       ]
     ],
     "components": [
       [
         "src/agent-adapters.cjs",
-        "src/ceo-broker-mcp.cjs",
-        "src/client-auth.cjs",
         "src/common.cjs",
-        "src/evidence/execution-verification.cjs",
-        "src/layout/specialist-layout.cjs",
-        "src/layout/team-presentation.cjs",
-        "src/lifecycle/resource-lifecycle.cjs",
-        "src/lifecycle/specialist-lifecycle.cjs",
-        "src/lifecycle/workspace-lifecycle.cjs",
-        "src/manager.cjs",
-        "src/monitoring/monitoring.cjs",
-        "src/monitoring/process-metrics.cjs",
-        "src/project-identity.cjs",
-        "src/recovery/ceo-prompt-recovery.cjs",
-        "src/recovery/ceo-recovery-ownership.cjs",
-        "src/runner.cjs",
         "src/runtimes/agent-adapters.cjs",
         "src/runtimes/codex.cjs",
         "src/runtimes/opencode-v2-managed.cjs",
         "src/runtimes/opencode.cjs",
-        "src/sessions/owned-agent.cjs",
         "src/sessions/role-acknowledgment.cjs",
-        "src/sessions/saved-role-session.cjs",
-        "src/tasks/report-store.cjs",
-        "src/tasks/task-history.cjs",
-        "src/tasks/task-milestones.cjs",
-        "src/tasks/task-workspace.cjs",
+        "src/sessions/saved-role-session.cjs"
+      ],
+      [
+        "src/ceo-broker-mcp.cjs",
+        "src/lifecycle/resource-lifecycle.cjs",
+        "src/lifecycle/specialist-lifecycle.cjs",
+        "src/runner.cjs",
         "src/worker-bridge.cjs"
+      ],
+      [
+        "src/client-auth.cjs",
+        "src/manager.cjs",
+        "src/tasks/task-history.cjs"
+      ],
+      [
+        "src/monitoring/monitoring.cjs",
+        "src/monitoring/process-metrics.cjs"
+      ],
+      [
+        "src/project-identity.cjs",
+        "src/tasks/task-workspace.cjs"
       ]
     ]
   },
@@ -562,6 +265,14 @@
     ],
     [
       "src/ceo-broker-mcp.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/ceo-broker-mcp.cjs",
+      "src/project-identity.cjs"
+    ],
+    [
+      "src/ceo-broker-mcp.cjs",
       "src/runtimes/opencode-v2-ceo-lane.cjs"
     ],
     [
@@ -571,6 +282,14 @@
     [
       "src/ceo-broker-mcp.cjs",
       "src/tasks/task-team.cjs"
+    ],
+    [
+      "src/client-auth.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/client-auth.cjs",
+      "src/project-identity.cjs"
     ],
     [
       "src/common.cjs",
@@ -583,6 +302,10 @@
     [
       "src/common.cjs",
       "src/config/task-coordinator.cjs"
+    ],
+    [
+      "src/common.cjs",
+      "src/tasks/task-milestones.cjs"
     ],
     [
       "src/config/agent-identity.cjs",
@@ -666,6 +389,10 @@
     ],
     [
       "src/evidence/execution-verification.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/evidence/execution-verification.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
@@ -697,12 +424,36 @@
       "src/tasks/task-scope.cjs"
     ],
     [
+      "src/layout/specialist-layout.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/layout/team-presentation.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/layout/team-presentation.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/lifecycle/resource-lifecycle.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
       "src/lifecycle/resource-lifecycle.cjs",
       "src/assignments/assignment-evidence.cjs"
     ],
     [
       "src/lifecycle/resource-lifecycle.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/lifecycle/resource-lifecycle.cjs",
       "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/lifecycle/resource-lifecycle.cjs",
+      "src/project-identity.cjs"
     ],
     [
       "src/lifecycle/resource-lifecycle.cjs",
@@ -718,7 +469,15 @@
     ],
     [
       "src/lifecycle/resource-lifecycle.cjs",
+      "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/lifecycle/resource-lifecycle.cjs",
       "src/tasks/task-scope.cjs"
+    ],
+    [
+      "src/lifecycle/specialist-lifecycle.cjs",
+      "src/agent-adapters.cjs"
     ],
     [
       "src/lifecycle/specialist-lifecycle.cjs",
@@ -726,7 +485,15 @@
     ],
     [
       "src/lifecycle/specialist-lifecycle.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/lifecycle/specialist-lifecycle.cjs",
       "src/manager.cjs"
+    ],
+    [
+      "src/lifecycle/specialist-lifecycle.cjs",
+      "src/project-identity.cjs"
     ],
     [
       "src/lifecycle/specialist-lifecycle.cjs",
@@ -737,8 +504,28 @@
       "src/tasks/task-scope.cjs"
     ],
     [
+      "src/lifecycle/specialist-lifecycle.cjs",
+      "src/tasks/task-workspace.cjs"
+    ],
+    [
+      "src/lifecycle/workspace-lifecycle.cjs",
+      "src/common.cjs"
+    ],
+    [
       "src/lifecycle/workspace-lifecycle.cjs",
       "src/reconcile-exited-worker.cjs"
+    ],
+    [
+      "src/lifecycle/workspace-lifecycle.cjs",
+      "src/tasks/task-milestones.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/common.cjs"
     ],
     [
       "src/manager.cjs",
@@ -766,11 +553,27 @@
     ],
     [
       "src/manager.cjs",
+      "src/lifecycle/resource-lifecycle.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/monitoring/monitoring.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/project-identity.cjs"
+    ],
+    [
+      "src/manager.cjs",
       "src/runner.cjs"
     ],
     [
       "src/manager.cjs",
       "src/runtimes/opencode-v2-ceo-lane.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/runtimes/opencode-v2-managed.cjs"
     ],
     [
       "src/manager.cjs",
@@ -790,11 +593,47 @@
     ],
     [
       "src/manager.cjs",
+      "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/tasks/task-milestones.cjs"
+    ],
+    [
+      "src/manager.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
       "src/manager.cjs",
       "src/tasks/task-team.cjs"
+    ],
+    [
+      "src/manager.cjs",
+      "src/tasks/task-workspace.cjs"
+    ],
+    [
+      "src/monitoring/monitoring.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/monitoring/monitoring.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/monitoring/monitoring.cjs",
+      "src/tasks/task-milestones.cjs"
+    ],
+    [
+      "src/monitoring/process-metrics.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/monitoring/process-metrics.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/project-identity.cjs",
+      "src/common.cjs"
     ],
     [
       "src/reconcile-exited-worker.cjs",
@@ -810,7 +649,19 @@
     ],
     [
       "src/recovery/ceo-prompt-recovery.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/recovery/ceo-prompt-recovery.cjs",
       "src/project-identity.cjs"
+    ],
+    [
+      "src/recovery/ceo-prompt-recovery.cjs",
+      "src/sessions/owned-agent.cjs"
+    ],
+    [
+      "src/recovery/ceo-prompt-recovery.cjs",
+      "src/sessions/role-acknowledgment.cjs"
     ],
     [
       "src/recovery/ceo-prompt-recovery.cjs",
@@ -818,7 +669,19 @@
     ],
     [
       "src/recovery/ceo-recovery-ownership.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/recovery/ceo-recovery-ownership.cjs",
+      "src/project-identity.cjs"
+    ],
+    [
+      "src/recovery/ceo-recovery-ownership.cjs",
       "src/reconcile-exited-worker.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/agent-adapters.cjs"
     ],
     [
       "src/runner.cjs",
@@ -827,6 +690,14 @@
     [
       "src/runner.cjs",
       "src/ceo-broker-mcp.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/client-auth.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/common.cjs"
     ],
     [
       "src/runner.cjs",
@@ -858,7 +729,43 @@
     ],
     [
       "src/runner.cjs",
+      "src/layout/specialist-layout.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/layout/team-presentation.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/lifecycle/workspace-lifecycle.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/manager.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/monitoring/monitoring.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/project-identity.cjs"
+    ],
+    [
+      "src/runner.cjs",
       "src/reconcile-exited-worker.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/recovery/ceo-prompt-recovery.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/recovery/ceo-recovery-ownership.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/runtimes/codex.cjs"
     ],
     [
       "src/runner.cjs",
@@ -867,6 +774,10 @@
     [
       "src/runner.cjs",
       "src/runtimes/opencode-v2-failures.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/sessions/owned-agent.cjs"
     ],
     [
       "src/runner.cjs",
@@ -890,11 +801,23 @@
     ],
     [
       "src/runner.cjs",
+      "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/tasks/task-milestones.cjs"
+    ],
+    [
+      "src/runner.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
       "src/runner.cjs",
       "src/tasks/task-team.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/tasks/task-workspace.cjs"
     ],
     [
       "src/runtimes/agent-adapters.cjs",
@@ -1171,6 +1094,14 @@
     [
       "src/runtimes/runtime-binding.cjs",
       "src/runtimes/opencode-executable.cjs"
+    ],
+    [
+      "src/sessions/owned-agent.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/sessions/owned-agent.cjs",
+      "src/common.cjs"
     ],
     [
       "src/sessions/owned-agent.cjs",
@@ -1502,7 +1433,15 @@
     ],
     [
       "src/tasks/report-store.cjs",
+      "src/monitoring/monitoring.cjs"
+    ],
+    [
+      "src/tasks/report-store.cjs",
       "src/project-identity.cjs"
+    ],
+    [
+      "src/tasks/report-store.cjs",
+      "src/tasks/task-milestones.cjs"
     ],
     [
       "src/tasks/report-store.cjs",
@@ -1510,7 +1449,15 @@
     ],
     [
       "src/tasks/task-history.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/tasks/task-history.cjs",
       "src/lifecycle/resource-lifecycle.cjs"
+    ],
+    [
+      "src/tasks/task-history.cjs",
+      "src/monitoring/monitoring.cjs"
     ],
     [
       "src/tasks/task-history.cjs",
@@ -1526,7 +1473,15 @@
     ],
     [
       "src/tasks/task-history.cjs",
+      "src/tasks/task-milestones.cjs"
+    ],
+    [
+      "src/tasks/task-history.cjs",
       "src/tasks/task-scope.cjs"
+    ],
+    [
+      "src/tasks/task-history.cjs",
+      "src/tasks/task-workspace.cjs"
     ],
     [
       "src/tasks/task-milestones.cjs",
@@ -1539,6 +1494,10 @@
     [
       "src/tasks/task-milestones.cjs",
       "src/evidence/execution-verification.cjs"
+    ],
+    [
+      "src/tasks/task-milestones.cjs",
+      "src/lifecycle/resource-lifecycle.cjs"
     ],
     [
       "src/tasks/task-milestones.cjs",
@@ -1590,6 +1549,10 @@
     ],
     [
       "src/tasks/task-workspace.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/tasks/task-workspace.cjs",
       "src/runtimes/opencode-v2-session.cjs"
     ],
     [
@@ -1638,6 +1601,10 @@
     ],
     [
       "src/worker-bridge.cjs",
+      "src/agent-adapters.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
       "src/assignments/assignment-attempts.cjs"
     ],
     [
@@ -1646,7 +1613,15 @@
     ],
     [
       "src/worker-bridge.cjs",
+      "src/common.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
       "src/config/permission-profiles.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
+      "src/evidence/execution-verification.cjs"
     ],
     [
       "src/worker-bridge.cjs",
@@ -1655,6 +1630,10 @@
     [
       "src/worker-bridge.cjs",
       "src/manager.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
+      "src/project-identity.cjs"
     ],
     [
       "src/worker-bridge.cjs",
@@ -1670,6 +1649,14 @@
     ],
     [
       "src/worker-bridge.cjs",
+      "src/runtimes/opencode-v2-managed.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
+      "src/sessions/owned-agent.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
       "src/setup/compatibility-codex-binding.cjs"
     ],
     [
@@ -1682,11 +1669,23 @@
     ],
     [
       "src/worker-bridge.cjs",
+      "src/tasks/report-store.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
+      "src/tasks/task-milestones.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
       "src/tasks/task-scope.cjs"
     ],
     [
       "src/worker-bridge.cjs",
       "src/tasks/task-team.cjs"
+    ],
+    [
+      "src/worker-bridge.cjs",
+      "src/tasks/task-workspace.cjs"
     ]
   ],
   "strictErrors": [

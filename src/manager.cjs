@@ -6,7 +6,7 @@ const {ACTIVE_TASKS,terminalStatuses,isLiveRecord,occupiedKeys,createReservation
 const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
-const scope=require('./tasks/task-scope.cjs'),resources=require('./lifecycle/resource-lifecycle.cjs'),projects=require('./project-identity.cjs');
+const scope=require('./tasks/task-scope.cjs'),resources=require('./lifecycle/resource-release-records.cjs'),projects=require('./project-identity.cjs');
 function executionMinutes(){
  const n=c.config().backgroundTasks?.maxExecutionMinutes??180;
  if(!Number.isInteger(n)||n<5||n>1440)throw new Error('Background execution deadline must be 5 to 1440 minutes');

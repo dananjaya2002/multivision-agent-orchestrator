@@ -6,7 +6,7 @@ const scope=require('../tasks/task-scope.cjs'),assignments=require('../assignmen
 const {publicReceipt,view,latestReleased}=require('./resource-release-records.cjs');
 const SETTLED=new Set(['idle','done']),ID=/^[a-f0-9]{24}$/,ROLE=/^[a-z][a-z0-9_-]{0,23}$/;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
-function sameWorker(r,receipt){return !!r&&!!receipt&&r.name===receipt.name&&r.paneId===receipt.paneId&&r.workspaceId===receipt.workspaceId&&r.initializationToken===receipt.initializationToken&&(!receipt.agentId||r.agentId===receipt.agentId)&&(!receipt.projectIdentity||require('../project-identity.cjs').equal(r.projectIdentity,receipt.projectIdentity))&&(!receipt.checkoutIdentity||require('../project-identity.cjs').equal(r.checkoutIdentity,receipt.checkoutIdentity))&&(!receipt.nativeSessionId||receipt.nativeSessionId===r.nativeSessionId)&&require('../agent-adapters.cjs').sameHarness(r,receipt);}
+const {sameWorker,assignmentWorkerMatches}=require('./worker-record-binding.cjs');
 function eligible(t,role,r){
  if(!scope.dynamic(t))throw new Error('Active-task release requires an owner-scoped task');
  if(!ROLE.test(role)||role==='ceo'||!t.specialists.includes(role))throw new Error('Release requires an assigned specialist, not CEO');
@@ -111,7 +111,6 @@ function unusedReplacementArchive(t,r){
  readArchive(t,receipts[0]);
  return receipts[0];
 }
-function assignmentWorkerMatches(t,role,r){const bound=t.assignmentWorkers?.[role];return !!bound&&bound.assignmentId===t.assignmentIds?.[role]&&sameWorker(r,bound);}
 // Exact pending release is not completion. It only permits read-only polling
 // and access to the already archived assignment report.
 function pendingV2Release(task,r){

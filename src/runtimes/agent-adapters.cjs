@@ -1,7 +1,7 @@
 'use strict';
 // Trusted, static harness allowlist. Never load a plugin path, executable or
 // arguments from a task or worker report. Owner authentication is separate.
-const {harnessId,plan,assertAdapterContract}=require('./runtime-policy.cjs');
+const {harnessId,recordHarnessId,sameRecordedHarness:sameHarness,plan,assertAdapterContract}=require('./runtime-policy.cjs');
 function resolve(id){
  id=harnessId(id);
  const adapter=id==='codex'?require('./codex.cjs'):id==='opencode'?require('./opencode.cjs'):null;
@@ -9,7 +9,7 @@ function resolve(id){
  return assertAdapterContract(adapter,id);
 }
 function forRole(role){const a=require('../common.cjs').config().agents.find(x=>x.role===role);if(!a)throw new Error('Missing role config: '+role);return resolve(a.harness);}
-function forRecord(record){if(!record||typeof record!=='object')throw new Error('Missing owned agent record');return resolve(record.harness);}
+function forRecord(record){return resolve(recordHarnessId(record));}
 function assertLive(record,live){
  const adapter=forRecord(record);
  // Legacy records and older response shapes may lack an explicit kind.
@@ -29,5 +29,4 @@ function assertTaskRole(task,role,id){
  if(task?.harnessPlan){if(task.harnessPlan[role]!==id)throw new Error('Configured harness differs from the owner task harness plan');}
  else if(id!=='codex')throw new Error('OpenCode requires a newly registered explicit multi-harness task');
 }
-function sameHarness(a,b){if(!a||!b||forRecord(a).id!==forRecord(b).id)return false;return forRecord(a).id!=='opencode'||typeof a.opencodeSessionId==='string'&&a.opencodeSessionId===b.opencodeSessionId;}
 module.exports={resolve,forRole,forRecord,assertLive,list,sameHarness,plan,assertTaskRole};
