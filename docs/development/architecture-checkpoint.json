@@ -566,10 +566,6 @@
       ],
       [
         "src/runtimes/opencode-v2-managed-qa.cjs",
-        "src/client-auth.cjs"
-      ],
-      [
-        "src/runtimes/opencode-v2-managed-qa.cjs",
         "src/lifecycle/resource-lifecycle.cjs"
       ],
       [
@@ -706,10 +702,6 @@
       ],
       [
         "src/setup/capability-test-workspace.cjs",
-        "src/client-auth.cjs"
-      ],
-      [
-        "src/setup/capability-test-workspace.cjs",
         "src/tasks/capability-edit-grant.cjs"
       ],
       [
@@ -719,10 +711,6 @@
       [
         "src/tasks/capability-edit-grant.cjs",
         "dashboard/connections/test-workspace-managed-edit.cjs"
-      ],
-      [
-        "src/tasks/capability-edit-grant.cjs",
-        "src/client-auth.cjs"
       ],
       [
         "src/tasks/capability-edit-grant.cjs",
@@ -739,10 +727,6 @@
       [
         "src/tasks/capability-edit-grant.cjs",
         "src/setup/capability-test-workspace.cjs"
-      ],
-      [
-        "src/tasks/capability-qa-grant.cjs",
-        "src/client-auth.cjs"
       ],
       [
         "src/tasks/capability-qa-grant.cjs",
@@ -1316,6 +1300,10 @@
     ],
     [
       "src/runtimes/opencode-v2-managed-qa.cjs",
+      "src/client-auth.cjs"
+    ],
+    [
+      "src/runtimes/opencode-v2-managed-qa.cjs",
       "src/project-identity.cjs"
     ],
     [
@@ -1417,6 +1405,10 @@
     [
       "src/setup/capability-test-terminal.cjs",
       "src/setup/preflight.cjs"
+    ],
+    [
+      "src/setup/capability-test-workspace.cjs",
+      "src/client-auth.cjs"
     ],
     [
       "src/setup/compatibility-codex-binding.cjs",
@@ -1544,7 +1536,15 @@
     ],
     [
       "src/tasks/capability-edit-grant.cjs",
+      "src/client-auth.cjs"
+    ],
+    [
+      "src/tasks/capability-edit-grant.cjs",
       "src/tasks/folder-checkpoint.cjs"
+    ],
+    [
+      "src/tasks/capability-qa-grant.cjs",
+      "src/client-auth.cjs"
     ],
     [
       "src/tasks/current-folder-task.cjs",
@@ -1757,7 +1757,6 @@
     "New circular edge: src/runtimes/opencode-v2-direct-qa.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-direct-read.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-failures.cjs -> src/evidence/execution-verification.cjs",
-    "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/client-auth.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/lifecycle/resource-lifecycle.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/runtimes/opencode-v2-session.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/setup/capability-test-workspace.cjs",
@@ -1778,16 +1777,13 @@
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/runtimes/codex-cli.cjs",
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/sessions/owned-agent.cjs",
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/setup/capability-test-workspace.cjs",
-    "New circular edge: src/setup/capability-test-workspace.cjs -> src/client-auth.cjs",
     "New circular edge: src/setup/capability-test-workspace.cjs -> src/tasks/capability-edit-grant.cjs",
     "New circular edge: src/setup/compatibility-codex-binding.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> dashboard/connections/test-workspace-managed-edit.cjs",
-    "New circular edge: src/tasks/capability-edit-grant.cjs -> src/client-auth.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/runtimes/codex-direct-text.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/runtimes/runtime-binding.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/setup/capability-test-workspace.cjs",
-    "New circular edge: src/tasks/capability-qa-grant.cjs -> src/client-auth.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/common.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/project-identity.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/runtimes/codex-direct-text.cjs",

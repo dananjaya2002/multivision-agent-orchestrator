@@ -132,7 +132,8 @@ test('real dashboard subprocess IPC returns pass only after matched native proof
    'return {status:0,stdout:prefix+(stopped&&scenario==="cleanup"?"status: recovering":started&&!stopped?"status: running":"status: not running")};};'+
   'processTools.spawn=(exe,args)=>{if(path.basename(exe)!=="herdr.exe"||args[2]!=="server")throw Error("Unexpected spawn");'+
    'started=true;const child=new EventEmitter();child.unref=()=>{};return child;};'+
-  'put('+module('../src/client-auth.cjs')+',{createPrivateWindowsDirectory:p=>fs.mkdirSync(p),'+
+  'put('+module('../src/private-windows-storage.cjs')+',{createPrivateWindowsDirectory:p=>fs.mkdirSync(p)});'+
+  'put('+module('../src/client-auth.cjs')+',{'+
    'enroll:async()=>({credential_file:"noncredential fixture"}),readCredential:()=>({}),authorize:(_b,_n,args)=>args});'+
   'put('+module('../src/manager.cjs')+',{requestTask:async(_p,_b,_prev,_folder,settings)=>{marker=settings.opencodeCeoProbeMarker;'+
    'const id="c".repeat(24),sha="f".repeat(64);'+

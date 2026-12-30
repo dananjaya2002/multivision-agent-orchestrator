@@ -2,7 +2,7 @@
 // Owner-private, synthetic only. No runtime configuration or command execution.
 // The owner API must store reviews server-side and apply each one only once under its lock.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const {createPrivateWindowsDirectory,assertPrivateWindowsAcl}=require('../client-auth.cjs');
+const {createPrivateWindowsDirectory,assertPrivateWindowsAcl}=require('../private-windows-storage.cjs');
 const {createVerifier,openVerified,verifyOpen,directoryIdentity}=require('../verified-file.cjs');
 const DIR='capability-test-workspace',WORK='workspace',RECEIPT='owner-receipt.json',PROBE='probe.txt',CHECK='check-fixture.cjs';
 const DRAFT='Feature status: draft\n',READY='Feature status: ready\n',TTL=120000;

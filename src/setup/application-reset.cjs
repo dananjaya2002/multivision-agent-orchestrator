@@ -53,12 +53,12 @@ function inventory(ctx){
 }
 const revision=rows=>crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
 function privateDirectory(dir){
- if(process.platform==='win32')require('../client-auth.cjs').createPrivateWindowsDirectory(dir);
+ if(process.platform==='win32')require('../private-windows-storage.cjs').createPrivateWindowsDirectory(dir);
  else fs.mkdirSync(dir,{mode:0o700});
  if(fileInfo(dir)?.kind!=='dir')throw problem('Reset backup could not be verified.');
 }
 function checkPrivate(dir){
- if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(dir);
+ if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(dir);
  else if(fs.statSync(dir).mode&0o077)throw problem('Reset backup is not private.');
 }
 async function review(ctx,{ensureIdle}){

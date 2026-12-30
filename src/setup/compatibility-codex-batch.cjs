@@ -123,7 +123,7 @@ async function childMain(input,cancelled,notify=()=>{}){
     .map(dir=>p.join(dir,'herdr.exe')).find(x=>{try{return fs.lstatSync(x).isFile();}catch{return false;}});
   if(!codex||!located)return only('runtime_unverified','verified');
   const herdr=fs.realpathSync.native(located);
-  require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+  require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
   rootIdentity=canon(root);if(!rootIdentity)throw Error('Private batch identity missing');
   fs.mkdirSync(project);fs.mkdirSync(state);
   const login=spawnSync(codex,['login','status'],{cwd:project,env,timeout:16000,maxBuffer:256*1024,windowsHide:true,encoding:'utf8'});

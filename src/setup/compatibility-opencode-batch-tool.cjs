@@ -27,7 +27,7 @@ function rootOf(dir,batchId){
 }
 function assertDirectory(dir,batchId){
  if(path.basename(dir)!=='broker'||!rootOf(dir,batchId)||!ids.samePath(fs.realpathSync.native(dir),dir)||fs.lstatSync(dir).isSymbolicLink())throw Error('Invalid private broker directory.');
- if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(path.dirname(dir));
+ if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(path.dirname(dir));
  else if(fs.lstatSync(path.dirname(dir)).mode&0o077)throw Error('Private broker permissions changed.');
 }
 function read(file){

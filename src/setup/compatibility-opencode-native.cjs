@@ -218,7 +218,7 @@ async function open({input,source,assignmentId,ticket}){
     !source.stable())throw block('runtime_unverified');
  const route=selected[0],url=providerURL(route.baseURL),v2=require('../runtimes/opencode-v2-managed.cjs');
  const reviewedBin=await v2.verifyInstallation(path.dirname(root)),binPin=pin(bin),context=await require('../runtimes/opencode-v2-ceo-context.cjs').ceoContextProfile(route);
- require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+ require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
  const rootIdentity=ids.directory(root);
  const withinRoot=()=>ids.samePath(fs.realpathSync.native(root),root)&&ids.equal(rootIdentity,ids.directory(root));
  const cwd=path.join(root,'workspace'),data=path.join(root,'herdr-data'),herdrConfig=path.join(root,'herdr.toml');

@@ -116,7 +116,7 @@ async function main(args,{dashboard=false,isCancelled=()=>false}={}){
  const conf=p.join(root,'herdr.toml'),session='mv-ceo-check-'+crypto.randomBytes(5).toString('hex');
  const marker='MV-'+crypto.randomBytes(4).toString('hex').toUpperCase();
  const env={...cleanEnvironment(),HSO_HERDR_BIN:exe,HERDR_SESSION:session,HERDR_CONFIG_PATH:conf,HSO_CONFIG:config,HSO_DATA_DIR:stateDir};
- require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+ require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
  fs.mkdirSync(stateDir);fs.mkdirSync(project);
  const defaults=herdrCommand(exe,cleanEnvironment(),root,['--default-config']);
  if(defaults.status!==0||!defaults.output.trim())throw Error('Cannot load the Herdr default for this separate test.');

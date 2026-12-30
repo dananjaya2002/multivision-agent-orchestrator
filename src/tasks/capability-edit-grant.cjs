@@ -14,12 +14,12 @@ const lockFile=data=>path.join(lockRoot(data),KEY);
 function ensurePrivate(data,create=false){
  const dir=lockRoot(data);
  if(create&&!fs.existsSync(dir)){
-  if(process.platform==='win32')require('../client-auth.cjs').createPrivateWindowsDirectory(dir);
+  if(process.platform==='win32')require('../private-windows-storage.cjs').createPrivateWindowsDirectory(dir);
   else fs.mkdirSync(dir,{mode:0o700});
  }
  const stat=fs.lstatSync(dir);
  if(!stat.isDirectory()||stat.isSymbolicLink()||!same(fs.realpathSync.native(dir),dir))fail();
- if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(dir);
+ if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(dir);
  else if(stat.mode&0o077)fail();
 }
 const pathFor=data=>path.join(data,'capability-test-workspace','workspace');

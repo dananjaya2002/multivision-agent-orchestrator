@@ -36,10 +36,10 @@ function instruction(assignmentId){
 }
 function getDeps(options={}){
  const privacy=target=>{
-  if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(target);
+  if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(target);
   else if(fs.lstatSync(target).mode&0o077)reject();
  };
- return {...{now,privacy,mkdir:p=>process.platform==='win32'?require('../client-auth.cjs').createPrivateWindowsDirectory(p):fs.mkdirSync(p,{mode:0o700}),
+ return {...{now,privacy,mkdir:p=>process.platform==='win32'?require('../private-windows-storage.cjs').createPrivateWindowsDirectory(p):fs.mkdirSync(p,{mode:0o700}),
   workspace:query=>require('../setup/capability-test-workspace.cjs').status(query)},...options};
 }
 function dir(target,d){

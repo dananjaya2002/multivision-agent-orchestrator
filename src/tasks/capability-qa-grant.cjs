@@ -39,13 +39,13 @@ function reserve({data,ownerId,taskId,selected,workspaceRevision,now=Date.now()}
  const root=path.join(data,'capability-edit-lock'),lock=path.join(root,'capability-edit-run.lock');
  if(!fs.existsSync(root)){
   try{
-   if(process.platform==='win32')require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+   if(process.platform==='win32')require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
    else fs.mkdirSync(root,{mode:0o700});
   }catch(e){if(!fs.existsSync(root))throw e;}
  }
  const st=fs.lstatSync(root);
  if(!st.isDirectory()||st.isSymbolicLink()||!same(fs.realpathSync.native(root),root))fail();
- if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(root);
+ if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(root);
  else if(st.mode&0o077)fail();
  fs.writeFileSync(lock,JSON.stringify(saved),{flag:'wx',mode:0o600});
  return saved;
