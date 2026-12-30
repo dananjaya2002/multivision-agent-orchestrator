@@ -187,18 +187,18 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   if(session.projectKey&&session.projectKey!==project.key)throw new Error('Conversation already bound to another project');
    if(oneTimeFolder){
     if(oneTimeFolder.id!==id||Date.now()>oneTimeFolder.expires)throw new Error('One-time folder approval expired or changed.');
-    const here=require('./tasks/current-folder-task.cjs');
+    const here=require('./tasks/current-folder-task.cjs'),directoryPolicy=require('./tasks/directory-team-policy.cjs');
     if(diagnostic)capabilityGrant.consume(capabilityEditReview,{session,state:st,cfg:c.config(),probe:project});
     else if(plainExisting||directoryWork)here.assertEditable(id,session,oneTimeFolder);
     else{here.assertFresh(id,session,oneTimeFolder);here.assertTrust(st,oneTimeFolder);}
     if(directoryWork){
-     directoryTeam=here.selectDirectoryTeam(st,session.ownerId,c.config(),oneTimeFolder.teamId,oneTimeFolder.soloId);
+     directoryTeam=directoryPolicy.selectDirectoryTeam(st,session.ownerId,c.config(),oneTimeFolder.teamId,oneTimeFolder.soloId);
      if(directoryTeam?.coordinatorRole!==oneTimeFolder.coordinatorRole)throw Error('Coordinator selection changed. Nothing was submitted.');
      if(solo&&(specialists.length!==1||specialists[0]!==directoryTeam.members[0].role||
         [session.ceo,...Object.values(session.workers||{})].some(isLiveRecord)))throw Error('Release active workers before starting a solo assignment.');
      if(diagnostic||previousTask||clientBinding||(!plain&&!inPlace)||plain===!!oneTimeFolder.gitDirectory||!edit||goal!==oneTimeFolder.goal||
-        oneTimeFolder.profile!==here.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true})||
-        JSON.stringify(taskScope)!==JSON.stringify(require('./tasks/task-scope-syntax.cjs').normalize(here.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
+        oneTimeFolder.profile!==directoryPolicy.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true})||
+        JSON.stringify(taskScope)!==JSON.stringify(require('./tasks/task-scope-syntax.cjs').normalize(directoryPolicy.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
         arg.task_workspace.folder_fingerprint!==oneTimeFolder.fingerprint)
       throw new Error('Directory approval or configured capability profiles changed. Nothing was submitted.');
     }else{

@@ -163,7 +163,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
    }
   });
   const reviewTerminal=process.platform==='win32'&&currentTask&&adapter.id&&['codex','opencode'].includes(adapter.id)
-   ?require('./setup/capability-test-terminal.cjs'):null;
+   ?require('./setup/capability-terminal-binding.cjs'):null;
   const reviewPin=reviewTerminal?await reviewTerminal.pinWorkspaceEndpoint({ownerId:s.ownerId,task:currentTask,
    workspaceIdentity:checkout,dataDir:c.DATA_DIR},{herdr:c.herdr}):null;
   const label=`HSO ${s.tag} ${role}`;
@@ -530,7 +530,7 @@ async function runTask(sid,taskId) {
  s=await getCurrent(sid);task=s.tasks.find(x=>x.id===taskId);
  if(task.soloAgentId){
   const role=task.soloRole,config=c.config();
-  const selected=require('./tasks/current-folder-task.cjs').selectDirectoryTeam({},s.ownerId,config,undefined,task.soloAgentId);
+  const selected=require('./tasks/directory-team-policy.cjs').selectDirectoryTeam({},s.ownerId,config,undefined,task.soloAgentId);
   if(selected.members[0].role!==role||task.cancelRequestedAt||s.endRequestedAt||s.runnerPid!==process.pid||task.specialists.length!==1||task.specialists[0]!==role||
      task.directoryAgentPlan?.[role]?.id!==task.soloAgentId||!scope.directoryCanEdit(task,role))throw Error('Invalid solo worker reservation.');
   const worker=await ensureAgent(sid,role,dir,task.mode);

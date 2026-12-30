@@ -273,7 +273,7 @@ function configureNewAgent(config,agent,options){
   capabilities,instructions:profile==='note-taker'?'notetaker.md':profile+'.md'});
  profiles.capabilitiesFor(agent);
  if(solo){
-  const reason=require('../src/tasks/current-folder-task.cjs').soloReason(config,agent);
+  const reason=require('../src/tasks/directory-team-policy.cjs').soloReason(config,agent);
   if(reason)fail(reason);
  }
 }
@@ -310,7 +310,7 @@ function applyRoster(file,body,{models=[],openCodeModels=[],state}){
   if(!role||typeof body.enabled!=='boolean'||role.role==='ceo')throw failure(400,'Choose a configured specialist.');
   role.soloEnabled=body.enabled;
   if(body.enabled){
-   const reason=require('../src/tasks/current-folder-task.cjs').soloReason(config,role);
+   const reason=require('../src/tasks/directory-team-policy.cjs').soloReason(config,role);
    if(reason)throw failure(400,reason);
   }
  }else if(body.action==='remove'){

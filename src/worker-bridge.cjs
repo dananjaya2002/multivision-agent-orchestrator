@@ -208,7 +208,7 @@ async function runSoloAssignment(sid,taskId){
      member?.id!==task.soloAgentId||member.model!==worker.model||!scope.directoryCanEdit(task,role))
    throw Error('Solo assignment is no longer authorized or its worker changed.');
   const cfg=c.config(),agent=cfg.agents.find(a=>a.role===role);
-  if(require('./tasks/current-folder-task.cjs').soloReason(cfg,agent))throw Error('Solo assignment settings changed.');
+  if(require('./tasks/directory-team-policy.cjs').soloReason(cfg,agent))throw Error('Solo assignment settings changed.');
   adapters.assertTaskRole(task,role,'codex');
   return {session,task};
  };

@@ -118,7 +118,7 @@ async function dispatch(name,args,callerId){
    if(binding||Object.keys(args).some(key=>!['session_id','session_token'].includes(key)))throw Error('Use the active local owner conversation.');
    const state=c.readState(),session=state.sessions[args.session_id];
    if(!session||session.ownerId!==c.localOwnerId()||session.parentEndedAt||session.endRequestedAt)throw Error('Use the active local owner conversation.');
-   const catalog=require('./config/team-catalog.cjs'),cfg=c.config(),snapshot=catalog.snapshot(state,session.ownerId),agents=catalog.combined(snapshot,cfg),here=require('./tasks/current-folder-task.cjs');
+   const catalog=require('./config/team-catalog.cjs'),cfg=c.config(),snapshot=catalog.snapshot(state,session.ownerId),agents=catalog.combined(snapshot,cfg),here=require('./tasks/directory-team-policy.cjs');
    const configured=catalog.rosterAgents(cfg);
    const solo_agents=configured.filter(a=>a.soloEnabled).map(a=>{
     const reason=here.soloReason(cfg,cfg.agents.find(row=>row.role===a.legacyRole));
