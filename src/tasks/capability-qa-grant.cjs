@@ -3,7 +3,7 @@
 // this grant. Share the existing fixture lock with Edit/reset to prevent overlap.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const identity=require('../project-identity.cjs'),workspace=require('../setup/capability-test-workspace.cjs');
-const fixed=require('../evidence/fixed-qa-contract.cjs'),editLock=require('./capability-edit-grant.cjs');
+const fixed=require('../evidence/fixed-qa-contract.cjs'),editLock=require('./capability-reservation-lock.cjs');
 const fingerprint=require('../runtimes/runtime-binding.cjs');
 const heldReviews=new WeakMap(),TTL=240000;
 const TASK=/^[a-f0-9]{10}$/,HASH=/^[a-f0-9]{64}$/;

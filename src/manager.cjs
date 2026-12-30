@@ -182,7 +182,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
    teams.assertScope({approvedTeam,allowFileEdits:false,mode:'read_only'},taskScope);
   }
   if(session.parentEndedAt)throw new Error('Parent Codex conversation ended; start a new Codex conversation to submit tasks');
-  if(!diagnostic&&capabilityGrant.blocked(c.DATA_DIR,project.identity.path))
+  if(!diagnostic&&require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,project.identity.path))
    throw Object.assign(new Error('The dedicated test workspace is reserved by an exact managed compatibility check.'),{status:409});
   if(session.projectKey&&session.projectKey!==project.key)throw new Error('Conversation already bound to another project');
    if(oneTimeFolder){
@@ -290,7 +290,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
   const t=s.tasks.find(x=>x.id===taskId);if(!t)throw new Error('Task not found in this session');
   if(t.soloAgentId)throw Error('Submit a new owner-reviewed solo assignment instead of resuming.');
   if(t.approvedTeam||t.capabilityEditDiagnostic===true||t.capabilityQa)throw new Error('A reviewed team or diagnostic run cannot be resumed without a fresh owner review.');
-  if(require('./tasks/capability-edit-grant.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw new Error('A managed compatibility check reserves this test workspace.');
+  if(require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw new Error('A managed compatibility check reserves this test workspace.');
   if(t.opencodeCeoModel)throw new Error('The scoped OpenCode CEO probe cannot be resumed; inspect its saved result and use a fresh approved task.');
   if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(s,clientBinding,st);clients.requireContinuation(s,t);

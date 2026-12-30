@@ -377,10 +377,6 @@
         "src/lifecycle/resource-lifecycle.cjs"
       ],
       [
-        "src/runtimes/opencode-v2-managed-qa.cjs",
-        "src/setup/capability-test-workspace.cjs"
-      ],
-      [
         "src/runtimes/opencode-v2-managed.cjs",
         "src/common.cjs"
       ],
@@ -437,14 +433,6 @@
         "src/sessions/owned-agent.cjs"
       ],
       [
-        "src/setup/capability-test-terminal.cjs",
-        "src/setup/capability-test-workspace.cjs"
-      ],
-      [
-        "src/setup/capability-test-workspace.cjs",
-        "src/tasks/capability-edit-grant.cjs"
-      ],
-      [
         "src/tasks/capability-edit-grant.cjs",
         "dashboard/connections/test-workspace-managed-edit.cjs"
       ],
@@ -453,24 +441,12 @@
         "src/project-identity.cjs"
       ],
       [
-        "src/tasks/capability-edit-grant.cjs",
-        "src/setup/capability-test-workspace.cjs"
-      ],
-      [
         "src/tasks/capability-qa-grant.cjs",
         "src/common.cjs"
       ],
       [
         "src/tasks/capability-qa-grant.cjs",
         "src/project-identity.cjs"
-      ],
-      [
-        "src/tasks/capability-qa-grant.cjs",
-        "src/setup/capability-test-workspace.cjs"
-      ],
-      [
-        "src/tasks/capability-qa-grant.cjs",
-        "src/tasks/capability-edit-grant.cjs"
       ],
       [
         "src/tasks/current-folder-task.cjs",
@@ -648,7 +624,6 @@
         "src/sessions/role-acknowledgment.cjs",
         "src/sessions/saved-role-session.cjs",
         "src/setup/capability-test-terminal.cjs",
-        "src/setup/capability-test-workspace.cjs",
         "src/tasks/capability-edit-grant.cjs",
         "src/tasks/capability-qa-grant.cjs",
         "src/tasks/current-folder-task.cjs",
@@ -1151,6 +1126,10 @@
       "src/runtimes/opencode-v2-session.cjs"
     ],
     [
+      "src/runtimes/opencode-v2-managed-qa.cjs",
+      "src/setup/capability-test-workspace.cjs"
+    ],
+    [
       "src/runtimes/opencode-v2-managed.cjs",
       "src/assignments/report-tool.cjs"
     ],
@@ -1312,11 +1291,19 @@
     ],
     [
       "src/setup/capability-test-terminal.cjs",
+      "src/setup/capability-test-workspace.cjs"
+    ],
+    [
+      "src/setup/capability-test-terminal.cjs",
       "src/setup/preflight.cjs"
     ],
     [
       "src/setup/capability-test-workspace.cjs",
       "src/client-auth.cjs"
+    ],
+    [
+      "src/setup/capability-test-workspace.cjs",
+      "src/tasks/capability-edit-grant.cjs"
     ],
     [
       "src/setup/compatibility-codex-binding.cjs",
@@ -1460,6 +1447,10 @@
     ],
     [
       "src/tasks/capability-edit-grant.cjs",
+      "src/setup/capability-test-workspace.cjs"
+    ],
+    [
+      "src/tasks/capability-edit-grant.cjs",
       "src/tasks/folder-checkpoint.cjs"
     ],
     [
@@ -1477,6 +1468,14 @@
     [
       "src/tasks/capability-qa-grant.cjs",
       "src/runtimes/runtime-binding.cjs"
+    ],
+    [
+      "src/tasks/capability-qa-grant.cjs",
+      "src/setup/capability-test-workspace.cjs"
+    ],
+    [
+      "src/tasks/capability-qa-grant.cjs",
+      "src/tasks/capability-edit-grant.cjs"
     ],
     [
       "src/tasks/current-folder-task.cjs",
@@ -1710,22 +1709,16 @@
     "New circular edge: src/runner.cjs -> src/tasks/current-folder-task.cjs",
     "New circular edge: src/runner.cjs -> src/worker-bridge.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/lifecycle/resource-lifecycle.cjs",
-    "New circular edge: src/runtimes/opencode-v2-managed-qa.cjs -> src/setup/capability-test-workspace.cjs",
     "New circular edge: src/runtimes/opencode-v2-managed.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/runtimes/opencode.cjs -> src/tasks/capability-qa-grant.cjs",
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/common.cjs",
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/project-identity.cjs",
     "New circular edge: src/setup/capability-test-terminal.cjs -> src/sessions/owned-agent.cjs",
-    "New circular edge: src/setup/capability-test-terminal.cjs -> src/setup/capability-test-workspace.cjs",
-    "New circular edge: src/setup/capability-test-workspace.cjs -> src/tasks/capability-edit-grant.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> dashboard/connections/test-workspace-managed-edit.cjs",
     "New circular edge: src/tasks/capability-edit-grant.cjs -> src/project-identity.cjs",
-    "New circular edge: src/tasks/capability-edit-grant.cjs -> src/setup/capability-test-workspace.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/common.cjs",
     "New circular edge: src/tasks/capability-qa-grant.cjs -> src/project-identity.cjs",
-    "New circular edge: src/tasks/capability-qa-grant.cjs -> src/setup/capability-test-workspace.cjs",
-    "New circular edge: src/tasks/capability-qa-grant.cjs -> src/tasks/capability-edit-grant.cjs",
     "New circular edge: src/tasks/current-folder-task.cjs -> src/tasks/task-workspace.cjs",
     "New circular edge: src/tasks/current-folder-task.cjs -> src/team-recovery.cjs",
     "New circular edge: src/team-recovery.cjs -> src/agent-adapters.cjs",
@@ -1734,6 +1727,6 @@
     "New circular edge: src/team-recovery.cjs -> src/runner.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/runtimes/opencode-v2-managed-qa.cjs",
     "New circular edge: src/worker-bridge.cjs -> src/tasks/current-folder-task.cjs",
-    "New or expanded cyclic component: dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/execution-verification.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/setup/capability-test-workspace.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
+    "New or expanded cyclic component: dashboard/connections/test-workspace-managed-edit.cjs, src/agent-adapters.cjs, src/ceo-broker-mcp.cjs, src/client-auth.cjs, src/common.cjs, src/diagnostics/startup-diagnostics.cjs, src/evidence/execution-verification.cjs, src/layout/specialist-layout.cjs, src/layout/team-presentation.cjs, src/lifecycle/resource-lifecycle.cjs, src/lifecycle/specialist-lifecycle.cjs, src/lifecycle/workspace-lifecycle.cjs, src/manager.cjs, src/monitoring/monitoring.cjs, src/monitoring/process-metrics.cjs, src/project-identity.cjs, src/recovery/ceo-prompt-recovery.cjs, src/recovery/ceo-recovery-ownership.cjs, src/runner.cjs, src/runtimes/agent-adapters.cjs, src/runtimes/codex.cjs, src/runtimes/failed-startup-exit.cjs, src/runtimes/opencode-v2-managed-qa.cjs, src/runtimes/opencode-v2-managed.cjs, src/runtimes/opencode.cjs, src/sessions/owned-agent.cjs, src/sessions/role-acknowledgment.cjs, src/sessions/saved-role-session.cjs, src/setup/capability-test-terminal.cjs, src/tasks/capability-edit-grant.cjs, src/tasks/capability-qa-grant.cjs, src/tasks/current-folder-task.cjs, src/tasks/report-store.cjs, src/tasks/task-history.cjs, src/tasks/task-milestones.cjs, src/tasks/task-workspace.cjs, src/team-recovery.cjs, src/worker-bridge.cjs"
   ]
 }
