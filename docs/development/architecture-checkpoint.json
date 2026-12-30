@@ -26,19 +26,11 @@
       ],
       [
         "src/lifecycle/resource-lifecycle.cjs",
-        "src/runner.cjs"
-      ],
-      [
-        "src/lifecycle/resource-lifecycle.cjs",
         "src/worker-bridge.cjs"
       ],
       [
         "src/lifecycle/specialist-lifecycle.cjs",
         "src/lifecycle/resource-lifecycle.cjs"
-      ],
-      [
-        "src/lifecycle/specialist-lifecycle.cjs",
-        "src/runner.cjs"
       ],
       [
         "src/lifecycle/specialist-lifecycle.cjs",
@@ -63,14 +55,6 @@
       [
         "src/project-identity.cjs",
         "src/tasks/task-workspace.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/lifecycle/resource-lifecycle.cjs"
-      ],
-      [
-        "src/runner.cjs",
-        "src/worker-bridge.cjs"
       ],
       [
         "src/runtimes/agent-adapters.cjs",
@@ -164,7 +148,6 @@
         "src/ceo-broker-mcp.cjs",
         "src/lifecycle/resource-lifecycle.cjs",
         "src/lifecycle/specialist-lifecycle.cjs",
-        "src/runner.cjs",
         "src/worker-bridge.cjs"
       ],
       [
@@ -457,6 +440,10 @@
     ],
     [
       "src/lifecycle/resource-lifecycle.cjs",
+      "src/runner.cjs"
+    ],
+    [
+      "src/lifecycle/resource-lifecycle.cjs",
       "src/runtimes/opencode-v2-managed.cjs"
     ],
     [
@@ -494,6 +481,10 @@
     [
       "src/lifecycle/specialist-lifecycle.cjs",
       "src/project-identity.cjs"
+    ],
+    [
+      "src/lifecycle/specialist-lifecycle.cjs",
+      "src/runner.cjs"
     ],
     [
       "src/lifecycle/specialist-lifecycle.cjs",
@@ -737,6 +728,10 @@
     ],
     [
       "src/runner.cjs",
+      "src/lifecycle/resource-lifecycle.cjs"
+    ],
+    [
+      "src/runner.cjs",
       "src/lifecycle/workspace-lifecycle.cjs"
     ],
     [
@@ -818,6 +813,10 @@
     [
       "src/runner.cjs",
       "src/tasks/task-workspace.cjs"
+    ],
+    [
+      "src/runner.cjs",
+      "src/worker-bridge.cjs"
     ],
     [
       "src/runtimes/agent-adapters.cjs",
@@ -1688,7 +1687,5 @@
       "src/tasks/task-workspace.cjs"
     ]
   ],
-  "strictErrors": [
-    "New circular edge: src/runner.cjs -> src/worker-bridge.cjs"
-  ]
+  "strictErrors": []
 }

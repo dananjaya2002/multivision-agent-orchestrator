@@ -445,7 +445,7 @@ async function gatherReport(s,task,{partial=false,ceoRecoveryEvidence=null,omitC
  require('./assignments/assignment-attempts.cjs').assertReports(task);
  const dir=require('./tasks/report-store.cjs').ensure(task);
  fs.mkdirSync(dir,{recursive:true});
- const resources=require('./lifecycle/resource-lifecycle.cjs');
+ const resources=require('./lifecycle/resource-evidence.cjs');
  const records=[task.soloAgentId?null:s.ceo,...[...new Set([...task.specialists,...(task.retiredRoles||[])])].map(r=>s.workers[r])].filter(r=>r&&!(r.phase==='exited'&&resources.sameWorker(r,resources.latestReleased(task,r.role)||{})));
  const summary=[`# Herdr orchestration report`, '',`- Task: ${task.id}`,`- Parent session: ${s.id}`,`- Project: ${task.projectKey}`,`- Mode: ${task.mode}`,`- Captured at: ${c.ISO()}`,
   '- Evidence note: an agent status of idle/done does not independently verify that the task was fulfilled.','',milestones.markdown(task),require('./monitoring/monitoring.cjs').markdown(task)];
@@ -537,10 +537,10 @@ async function runTask(sid,taskId) {
   await c.withState(st=>{
    const session=st.sessions[sid],current=session?.tasks.find(t=>t.id===taskId);
    if(session?.runnerPid!==process.pid||session.endRequestedAt||current?.state!=='starting'||current.cancelRequestedAt||
-      !require('./lifecycle/resource-lifecycle.cjs').sameWorker(session.workers[role],worker))throw Error('Solo reservation changed during startup.');
+      !require('./lifecycle/resource-evidence.cjs').sameWorker(session.workers[role],worker))throw Error('Solo reservation changed during startup.');
    Object.assign(current,{state:'running',startedAt:c.ISO()});
   });
-  await require('./worker-bridge.cjs').runSoloAssignment(sid,taskId);
+  await require('./assignments/worker-turn.cjs').runSoloAssignment(sid,taskId);
   s=await getCurrent(sid);task=s.tasks.find(x=>x.id===taskId);
   const reportPath=await gatherReport(s,task,{partial:completionGaps(task).length>0});
   return settleTask(sid,taskId,s,reportPath,task.delegations?.[role],worker);
@@ -581,7 +581,7 @@ async function runTask(sid,taskId) {
   const ss=await getCurrent(sid),tt=ss.tasks.find(t=>t.id===taskId);
   if(!tt||ss.endRequestedAt||tt.cancelRequestedAt)throw new Error('Task cancelled or session ended during CEO dispatch');
   projects.assertWorker(tt,ceo);
-  if(!require('./lifecycle/resource-lifecycle.cjs').sameWorker(ss.ceo,ceo)||ss.ceo.phase!==ceo.phase)throw new Error('CEO ownership changed during dispatch');
+  if(!require('./lifecycle/resource-evidence.cjs').sameWorker(ss.ceo,ceo)||ss.ceo.phase!==ceo.phase)throw new Error('CEO ownership changed during dispatch');
   return {ss,tt};
  };
  const updateAwaiting=async status=>{
@@ -593,7 +593,7 @@ async function runTask(sid,taskId) {
  const dispatchId=crypto.randomBytes(12).toString('hex');
  // Persist intent before native dispatch; an interruption must not imply delivery.
  await c.withState(st=>{const ss=st.sessions[sid],tt=ss?.tasks.find(t=>t.id===taskId);
-  if(!tt||ss.endRequestedAt||tt.cancelRequestedAt||Date.now()>=deadline||tt.ceoDispatchAttempt?.state==='pending'||!require('./lifecycle/resource-lifecycle.cjs').sameWorker(ss.ceo,ceo))throw Error('Coordinator dispatch is unavailable or unverified');
+  if(!tt||ss.endRequestedAt||tt.cancelRequestedAt||Date.now()>=deadline||tt.ceoDispatchAttempt?.state==='pending'||!require('./lifecycle/resource-evidence.cjs').sameWorker(ss.ceo,ceo))throw Error('Coordinator dispatch is unavailable or unverified');
   tt.ceoDispatched=true;tt.resumePending=false;tt.ceoDispatchAttempt={id:dispatchId,state:'pending',turnTag:codexTurnTag,promptHash:crypto.createHash('sha256').update(prompt).digest('hex'),recordedAt:c.ISO()};
  });
  try{await currentTask();const remaining=Math.max(1,deadline-Date.now());result=(await ceoAdapter.delegate(ceo,prompt,{waitMs:remaining,timeoutMs:remaining+30000})).result;}
@@ -608,7 +608,7 @@ async function runTask(sid,taskId) {
  }
  owned.assertIdentity(ceo,result?.agent);
  await c.withState(st=>{const ss=st.sessions[sid],tt=ss?.tasks.find(t=>t.id===taskId);
-  if(!tt||tt.ceoDispatchAttempt?.id!==dispatchId||!require('./lifecycle/resource-lifecycle.cjs').sameWorker(ss.ceo,ceo))throw Error('Coordinator dispatch identity changed');
+  if(!tt||tt.ceoDispatchAttempt?.id!==dispatchId||!require('./lifecycle/resource-evidence.cjs').sameWorker(ss.ceo,ceo))throw Error('Coordinator dispatch identity changed');
   tt.ceoDispatchAttempt.state='observed';tt.ceoDispatchAttempt.observedAt=c.ISO();
  });
  if(result?.agent?.agent_status==='working'){
@@ -634,7 +634,7 @@ async function runTask(sid,taskId) {
  const pending=approvalContinuation.pendingWorkers(task).filter(role=>!followedAssignments.has(task.assignmentIds[role]));
  if(!pending.length)break;
  for(const role of pending){
-  const record=s.workers[role],assignmentId=task.assignmentIds[role],resources=require('./lifecycle/resource-lifecycle.cjs');
+  const record=s.workers[role],assignmentId=task.assignmentIds[role],resources=require('./lifecycle/resource-evidence.cjs');
   const compatibilityContext={ticket:process.env.HSO_COMPAT_BATCH_TICKET,secret:process.env.HSO_COMPAT_BATCH_SECRET,
    data:c.DATA_DIR,configPath:c.CONFIG_PATH,endpoint:process.env.HERDR_SOCKET_PATH};
   const batchBinding=(ss,tt,worker)=>require('./setup/compatibility-codex-binding.cjs').activeReadBinding(worker,tt,ss,compatibilityContext);
@@ -685,7 +685,7 @@ async function runTask(sid,taskId) {
  return settleTask(sid,taskId,s,reportPath,result?.agent?.agent_status||'unknown');
 }
 async function settleTask(sid,taskId,s,reportPath,ceoState,soloWorker){
- const resources=require('./lifecycle/resource-lifecycle.cjs');
+ const resources=require('./lifecycle/resource-evidence.cjs');
  // Report capture can await I/O while an owner cancels the task. Decide from the
  // persisted task under the same lock used by cancellation, not the capture snapshot.
  const settled=await c.withState(async st=>{
@@ -766,7 +766,7 @@ async function markRoleExited(sid,role,shellPid,shellOutputHash) {
 async function tryRetire(sid,role,session,all,workspaces) {
  if(session.id!==sid)throw new Error('Session registry ownership mismatch');
  const r=role==='ceo'?session.ceo:session.workers[role];
- const resources=require('./lifecycle/resource-lifecycle.cjs');
+ const resources=require('./lifecycle/resource-evidence.cjs');
  const releasing=(session.tasks||[]).filter(t=>resources.pendingV2Release(t,r)||resources.pendingCodexRelease(t,r));
  if(releasing.length>1)throw Error('Ambiguous pending owned release');
  const pending=releasing[0];
