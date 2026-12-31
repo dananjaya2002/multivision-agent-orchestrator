@@ -282,3 +282,6 @@ test('cancelling an already verified finalization leaves the entire registry unc
  await assert.rejects(reconcileCeo([f.tag],terminal({answer:'NO'})),/did not exactly match/);
  assert.deepEqual(f.state,before);assert.equal(registry.writes,0);
 }));
+test('unresolved runner fence blocks reviewed CEO reconciliation',async()=>scenario(f=>{
+ f.session.runnerPid=72;f.session.runnerLaunch={id:'ee'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+},async(f,d,run)=>{await assert.rejects(run(),/pending work|active runner/i);assert.equal(f.ceo.phase,'workspace_created');}));

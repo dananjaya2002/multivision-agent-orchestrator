@@ -293,3 +293,13 @@ test('dashboard history reuses pure recorded session checks without caching chan
  const third=history.dashboardLocalList(state,[],{archived:false});
  assert.ok(third.tasks.every(row=>!row.can_archive));
 });
+
+test('unresolved runner fence prevents archiving an otherwise closed incomplete task',t=>{
+ t.mock.method(c,'runnerActive',()=>false);
+ const record={...task('abcdef1234',owner,'incomplete'),settledAt:'settled'};
+ const session={status:'closed',endRequestedAt:'ended',runnerPid:null,workers:{},tasks:[record]};
+ const state={sessions:{closed:session}},plan=history.ownerArchivePlan(state,owner,{ids:[record.id]});assert.equal(plan.records.length,1);
+ session.runnerPid=72;session.runnerLaunch={id:'ab'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ assert.equal(history.ownerArchivePlan(state,owner,{ids:[record.id]}).records.length,0);
+ assert.throws(()=>history.ownerArchiveApply(state,owner,plan),/changed/);assert.equal(record.dashboardArchivedAt,undefined);
+});

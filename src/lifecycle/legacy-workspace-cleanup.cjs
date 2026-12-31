@@ -3,10 +3,11 @@
 // Never run from a child agent, and never accept arbitrary workspace identifiers.
 const c=require('../common.cjs'),path=require('node:path');
 const layouts=require('./workspace-lifecycle.cjs');
+const reservation=require('../recovery/runner-reservation.cjs');
 function eligible(session) {
  if(!session||session.tag!==c.sessionTag(session.id))return false;
  if((session.tasks||[]).some(t=>['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)))return false;
- if(session.runnerPid===-1||(session.runnerPid&&c.runnerActive(session.runnerPid)))return false;
+ if(!reservation.idle(reservation.inspect(session,c.runnerActive)))return false;
  const records=[session.ceo,...Object.values(session.workers||{})].filter(Boolean);
  return records.length>0&&(!!session.endRequestedAt||records.every(r=>r.phase==='exited'));
 }

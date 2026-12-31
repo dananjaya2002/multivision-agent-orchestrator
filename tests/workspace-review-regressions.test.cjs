@@ -132,3 +132,10 @@ test('regenerated terminal pins require individual review with owned current she
  f.terminal='changed-again';assert.equal((await layout.closeBulk(owner,individual.eligible,()=>{}))[0].state,'retained');assert.equal(f.closeCalls,0);f.terminal='restored';
  assert.equal((await layout.closeBulk(owner,individual.eligible,()=>{}))[0].state,'closed');assert.equal(f.closeCalls,1);assert.equal(f.original.terminalId,'old');
 });
+
+test('new unresolved runner fence invalidates an already reviewed historical workspace close',async t=>{
+ const f=fixture(t,{absent:true}),review=await layout.previewOwnerClose(owner,id);t.mock.method(c,'runnerActive',()=>false);
+ f.session.runnerPid=72;f.session.runnerLaunch={id:'ab'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ await assert.rejects(layout.closeOwnerWorkspace(owner,id,review.proof,()=>{}));
+ assert.equal(f.closeCalls,0);assert.equal(f.ownerLayout.closedAt,undefined);
+});

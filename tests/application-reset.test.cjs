@@ -243,3 +243,13 @@ test('rollback does not restore a changed backed-up file into the active setting
  const root=p.join(f.data,'reset-backups'),dir=fs.readdirSync(root)[0];
  assert.equal(fs.readFileSync(p.join(root,dir,'organization.json'),'utf8'),'settings changed during reset');
 });
+test('reset refuses unresolved runner fences and rechecks work after asynchronous process observations',async()=>{
+ const fence={id:'aa'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ const session={tasks:[],runnerPid:72,runnerLaunch:fence,workers:{}},state={sessions:{one:session}};
+ const c={ROOT:'fixture',readState:()=>state,runnerActive:()=>false};
+ await assert.rejects(reset.ensureNativeWorkIdle(c,{packageProcesses:async()=>assert.fail('Unresolved fence must block before process inspection')}),/active MultiVision tasks/);
+ delete session.runnerLaunch;session.runnerPid=null;
+ await assert.rejects(reset.ensureNativeWorkIdle(c,{packageProcesses:async()=>{session.runnerPid=72;session.runnerLaunch=fence;return 0;}}),/active MultiVision tasks/);
+ delete session.runnerLaunch;session.runnerPid=null;
+ await assert.rejects(reset.ensureNativeIdle(c,{packageProcesses:async()=>0,herdrProcessCount:async()=>{session.runnerPid=72;session.runnerLaunch=fence;return 0;}}),/active MultiVision tasks/);
+});

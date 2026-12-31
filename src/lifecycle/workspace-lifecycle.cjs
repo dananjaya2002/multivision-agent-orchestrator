@@ -1,5 +1,6 @@
 'use strict';
 const c=require('../common.cjs');
+const reservation=require('../recovery/runner-reservation.cjs');
 const crypto=require('node:crypto');
 const path=require('node:path');
 const fs=require('node:fs');
@@ -96,7 +97,7 @@ function ownerWorkspace(state,owner,id){
  if(!session||session.ownerId!==owner||session.tag!==c.sessionTag(session.id)||
     layout.ownerId!==session.id||layout.workspaceId!==id||layout.closedAt)return null;
  const tasks=Array.isArray(session.tasks)?session.tasks:[],milestones=require('../tasks/task-milestones.cjs');
- const active=!Array.isArray(session.tasks)||session.runnerPid===-1||c.runnerActive(session.runnerPid)||tasks.some(t=>['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)||t.lifecycleRequest!=null);
+ const active=!Array.isArray(session.tasks)||!reservation.idle(reservation.inspect(session,c.runnerActive))||tasks.some(t=>['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)||t.lifecycleRequest!=null);
  const terminal=tasks.some(t=>t.state==='failed'&&t.error||
   ['completed','reported'].includes(t.state)&&t.reportPath&&!milestones.requiresOwnerReview(t));
  const other=Object.values(state.sessions).some(s=>s.id!==session.id&&

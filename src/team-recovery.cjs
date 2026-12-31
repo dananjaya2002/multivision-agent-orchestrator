@@ -1,12 +1,13 @@
 'use strict';
 const path=require('node:path');
 const c=require('./common.cjs');
+const reservation=require('./recovery/runner-reservation.cjs');
 const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
 const {observeIdleShell}=require('./lifecycle/worker-exit-proof.cjs');
 const workflowCleanup=require('./tasks/workflow-cleanup.cjs');
 
 const records=s=>[...Object.entries(s.workers||{}),['ceo',s.ceo]].filter(([,r])=>r&&r.phase!=='exited');
-const pending=s=>!Array.isArray(s.tasks)||s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
+const pending=s=>!reservation.idle(reservation.inspect(s,c.runnerActive))||!Array.isArray(s.tasks)||s.tasks.some(t=>!t||ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
 const tagPattern=/^[a-f0-9]{10}$/;
 function rows(state,owner) {
  return Object.values(state.sessions).filter(s=>s.ownerId===owner&&tagPattern.test(s.tag)&&records(s).length)
@@ -18,7 +19,7 @@ function select(state,owner,tag) {
  const s=matches.length===1?matches[0]:null;
  if(!s||s.ownerId!==owner||s.tag!==c.sessionTag(s.id)||state.sessions[s.id]!==s)
   throw new Error('Team ownership could not be verified.');
- if(pending(s)||s.runnerPid===-1||c.runnerActive(s.runnerPid))throw new Error('The team still has pending work or a running task runner.');
+ if(pending(s))throw new Error('The team still has pending work or a running task runner.');
  const active=records(s);
  if(!active.length)throw new Error('No outstanding reservations remain for this team.');
  if(active.some(([role,r])=>r.role!==role||r.name!==require('./session-identity.cjs').agentName(s,role)||!r.paneId||!r.workspaceId)||
@@ -380,7 +381,7 @@ async function applyOwnerTeam(owner,plan,verify=()=>{},deps=c){
   const done=await deps.withState(async state=>{
    verify(state);
    const s=state.sessions[sid];
-   if(!s||s.ownerId!==owner||s.tag!==plan.team||s.tag!==c.sessionTag(s.id)||pending(s)||s.runnerPid===-1||c.runnerActive(s.runnerPid)||!s.endRequestedAt)throw new Error('Team changed; stop retained for inspection');
+   if(!s||s.ownerId!==owner||s.tag!==plan.team||s.tag!==c.sessionTag(s.id)||pending(s)||!s.endRequestedAt)throw new Error('Team changed; stop retained for inspection');
    const all=(await deps.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
    if(!Array.isArray(all))throw new Error('Agent roster unavailable');
    const retire=async(role,r)=>{

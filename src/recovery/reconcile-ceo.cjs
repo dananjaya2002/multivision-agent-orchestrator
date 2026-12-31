@@ -1,6 +1,7 @@
 'use strict';
 const {isDeepStrictEqual}=require('node:util');
 const c=require('../common.cjs');
+const reservation=require('./runner-reservation.cjs');
 const {ACTIVE_TASKS}=require('../tasks/task-reservations.cjs');
 const {agentName}=require('../session-identity.cjs');
 const projects=require('../project-identity.cjs');
@@ -24,8 +25,7 @@ function ownerSession(state,tag) {
   throw new Error('Owner session must already be ending');
  if(!Array.isArray(session.tasks)||!session.workers||typeof session.workers!=='object'||Array.isArray(session.workers)||
   session.tasks.some(task=>!hasId(task?.state)||ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval')||
-  (session.runnerPid!=null&&(!Number.isInteger(session.runnerPid)||session.runnerPid===0||session.runnerPid< -1))||
-  session.runnerPid===-1||c.runnerActive(session.runnerPid))
+  !reservation.idle(reservation.inspect(session,c.runnerActive)))
   throw new Error('Owner session still has pending work or an active runner');
  if(session.tasks.some(task=>task.lifecycleRequest!=null))
   throw new Error('Owner session has a pending specialist lifecycle request');

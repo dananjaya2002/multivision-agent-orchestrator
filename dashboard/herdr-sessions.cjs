@@ -3,6 +3,7 @@
 // Never delete persistent sessions or force-kill an endpoint.
 const path=require('node:path').win32, c=require('../src/common.cjs'), crypto=require('node:crypto');
 const {findHerdr}=require('./open-herdr.cjs');
+const reservation=require('../src/recovery/runner-reservation.cjs');
 const namePattern=/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const canonical=p=>typeof p==='string'&&/^[a-z]:[\\/]/i.test(p)?path.normalize(p).toLowerCase():null;
 const restoreError='Saved directory is unavailable. Restore the directory and restart this session.';
@@ -10,7 +11,8 @@ function missingDirectory(dir){try{require('node:fs').lstatSync(dir);return fals
 function isRestorePlaceholder(pane,error,missing=missingDirectory){return error?.herdrErrorCode==='pane_not_found'&&pane?.restore_error===restoreError&&pane.agent_status==='unknown'&&!pane.agent&&!!canonical(pane.cwd)&&missing(pane.cwd);}
 const activeStates=new Set(['queued','starting','running','awaiting_report','awaiting_owner_approval']);
 function idleState(state){
- return !Object.values(state.sessions||{}).some(s=>s.runnerPid===-1||c.runnerActive(s.runnerPid)||!Array.isArray(s.tasks)||(s.tasks||[]).some(t=>activeStates.has(t.state)||t.lifecycleRequest!=null));
+ const sessions=state?.sessions;
+ return !!sessions&&typeof sessions==='object'&&!Array.isArray(sessions)&&!Object.values(sessions).some(s=>!s||!reservation.idle(reservation.inspect(s,c.runnerActive))||!Array.isArray(s.tasks)||s.tasks.some(t=>!t||activeStates.has(t.state)||t.lifecycleRequest!=null));
 }
 const probeScript=String.raw`$ErrorActionPreference='Stop'
 try{

@@ -5,6 +5,7 @@ const c=require('../common.cjs'),fs=require('node:fs'),path=require('node:path')
 const ACTIVE=new Set(['queued','starting','running','awaiting_report']);
 const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-release-records.cjs');
 const clients=require('../client-auth.cjs'),admission=require('./task-admission.cjs');
+const reservation=require('../recovery/runner-reservation.cjs');
 function assertCaller(id,state=c.readState()){
  c.assertSessionId(id);
  const session=state.sessions[id];
@@ -175,7 +176,7 @@ function canArchive(task,session=null,summaryFor=workflowSummary,sessionSettled=
  // A closed historical task can be hidden without accepting its report or
  // deleting its evidence. Never hide outstanding approval or live work.
  return ['needs_review','needs_attention','incomplete'].includes(task.state)&&!!task.settledAt&&!!(task.reportPath||task.error)&&
-  session?.status==='closed'&&!!session.endRequestedAt&&session.runnerPid!==-1&&!c.runnerActive(session.runnerPid)&&
+  session?.status==='closed'&&!!session.endRequestedAt&&reservation.idle(reservation.inspect(session,c.runnerActive))&&
   sessionSettled(session);
 }
 function dashboardArchive(callerId,taskId,archived,state){
@@ -316,7 +317,7 @@ async function resume(callerId,taskId){
  if(Object.hasOwn(task,'workflow'))throw new Error('Reviewed workflow recovery requires its exact saved plan; legacy resubmission is unavailable.');
  if(task.checkoutMode==='plain_folder')throw new Error('Inspect partial files before retrying a plain-folder task; it cannot be resumed automatically.');
  if(!['incomplete','needs_attention','failed'].includes(task.state))throw new Error('Only interrupted, failed or attention-required tasks can be resumed');
- if(session.runnerPid===-1||(session.runnerPid&&c.runnerActive(session.runnerPid)))throw new Error('Old task runner still active; inspect before resuming');
+ if(!reservation.idle(reservation.inspect(session,c.runnerActive)))throw new Error('Old task runner still active or unverified; inspect before resuming');
  if([session.ceo,...Object.values(session.workers||{})].filter(Boolean).some(r=>r.phase!=='exited'))
   throw new Error('Old task agents have not verified exit; inspect before resuming in a new conversation');
  const checkout=require('./task-workspace.cjs').resolve(task);

@@ -110,3 +110,13 @@ test('workspace-scoped stop fails closed if a selected agent changes, is busy or
  g.rows[0].revision++;await assert.rejects(g.api.apply(q,g.state),/changed/);
  assert.equal(g.writes().length+g.closes.length,0);
 });
+
+test('unresolved runner fences block native cleanup review and invalidate an existing review',async t=>{
+ const c=require('../src/common.cjs');t.mock.method(c,'runnerActive',()=>false);
+ const f=fixture(),fence={id:'bb'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ const plan=await f.api.review('native-session','named',null,f.state);
+ f.state.sessions.one={tasks:[],runnerPid:72,runnerLaunch:fence};
+ await assert.rejects(f.api.review('native-session','named',null,f.state),/pending managed work/i);
+ await assert.rejects(f.api.apply(plan,f.state),/pending managed work/i);
+ assert.equal(f.writes().length,0);assert.equal(f.closes.length,0);
+});
