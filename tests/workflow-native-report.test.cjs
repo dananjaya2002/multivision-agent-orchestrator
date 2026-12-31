@@ -480,4 +480,56 @@ test('offline transport proof binds the exact committed read intent, prompt, and
  assert.throws(()=>capacity.createReservationPolicy(()=>({maxActiveSpecialists:2})).assertCapacity(snapshotFor(recordedOnly),'third',['qa']),/capacity full/i);
  forged.specialists=[];assert.deepEqual(capacity.capacityView(snapshotFor(forged),3),{reserved:null,limit:3,status:'unverified'});
  assert.throws(()=>capacity.occupiedKeys(snapshotFor(forged)),/unverified/i);
+ // Exact release is produced by the existing owned resource lifecycle, not
+ // by the graph's assertion that a read succeeded.
+ const resource=require('../src/lifecycle/resource-evidence.cjs'),releaseId=id(),archived=resource.archiveReport(t,role,releaseId);
+ const release={id:releaseId,role,name:worker.name,paneId:worker.paneId,workspaceId:worker.workspaceId,initializationToken:worker.initializationToken,harness:'codex',projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,nativeSessionId,assignmentId,requestedAt:now(),status:'prepared',report:archived};
+ t.resourceReleases=[release];t.lifecycleRequest={action:'release',role,receiptId:releaseId,at:now()};
+ const exited={...worker,role,phase:'exited',exitRequestedAt:now(),exitedAt:now(),exitShellPid:4312,exitShellOutputHash:'d'.repeat(64),agentStartedAt:now()};
+ const priorRelease=structuredClone(t);
+ assert.throws(()=>resource.finalize(t,{...exited,allocationTerminalId:'other-terminal'},release,now()),/reader.*identity|reader.*exit|release.*proof/i);
+ assert.deepEqual(t,priorRelease);
+ assert.throws(()=>resource.finalize(t,{...exited,permissionProfileIdentity:'0'.repeat(64)},release,now()),/reader.*identity|reader.*exit|release.*proof/i);
+ assert.deepEqual(t,priorRelease);
+ assert.throws(()=>resource.finalize(t,exited,structuredClone(release),now()),/reader.*identity|reader.*exit|release.*proof/i);
+ assert.throws(()=>resource.finalize(t,{...exited,exitShellOutputHash:null},release,now()),/reader.*identity|reader.*exit|release.*proof/i);
+ assert.deepEqual(t,priorRelease);
+ const result=resource.finalize(t,exited,release,now());assert.equal(result.status,'verified');assert.equal(Object.hasOwn(result,'readerExit'),false);
+ assert.equal(release.readerExit.terminalId,worker.allocationTerminalId);
+ assert.equal(release.readerExit.nativeSessionId,nativeSessionId);
+ assert.equal(release.readerExit.exitShellPid,4312);
+ const readerRelease=require('../src/tasks/workflow-reader-release.cjs');
+ const savedBeforeRelease=structuredClone(t);
+ // State must reject a pending or altered exact receipt without updating the graph.
+ for(const mutation of [
+  x=>x.resourceReleases[0].status='exit_pending',
+  x=>x.resourceReleases[0].readerExit.terminalId='foreign-terminal',
+  x=>x.resourceReleases[0].readerExit.exitShellPid=0,
+  x=>x.resourceReleases[0].report.sha256='1'.repeat(64),
+  x=>x.resourceReleases.push(structuredClone(x.resourceReleases[0]))
+ ]){const invalid=structuredClone(savedBeforeRelease);mutation(invalid);const snapshot=structuredClone(invalid);assert.throws(()=>readerRelease.record(invalid,invalid.workflow.authority,assignmentId,now()),/release|receipt/i);assert.deepEqual(invalid,snapshot);}
+ const admitted=readerRelease.record(t,t.workflow.authority,assignmentId,now());assert.equal(admitted.effect,null);assert.equal(admitted.receipt.status,'released');
+ assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,0);
+ assert.equal(receipts.verify(t,t.workflow.authority,before).verifiedReceipts,1);
+ assert.deepEqual(capacity.capacityView(snapshotFor(t),3),{reserved:1,limit:3});
+ const savedReleased=structuredClone(t),again=readerRelease.record(t,t.workflow.authority,assignmentId,now());assert.equal(again.replayed,true);assert.equal(again.effect,null);assert.deepEqual(t,savedReleased);
+ // A later role binding cannot substitute for this historical release.
+ const reused=structuredClone(t);reused.assignmentIds[role]=id();reused.assignmentWorkers[role]={...worker,name:'later-reader',assignmentId:reused.assignmentIds[role]};
+ assert.equal(readerRelease.record(reused,reused.workflow.authority,assignmentId,now()).replayed,true);
+ assert.equal(receipts.verify(reused,reused.workflow.authority,before).verifiedReceipts,1);
+ const damaged=structuredClone(t);damaged.resourceReleases[0].readerExit.exitShellPid=4321;
+ assert.throws(()=>receipts.verify(damaged,damaged.workflow.authority,before),/release|receipt/i);
+ assert.deepEqual(capacity.capacityView(snapshotFor(damaged),3),{reserved:null,limit:3,status:'unverified'});
+ const archiveFile=path.join(R.directory(t),release.report.file),archiveBytes=fs.readFileSync(archiveFile);
+ try{fs.writeFileSync(archiveFile,'changed release archive');assert.throws(()=>receipts.verify(t,t.workflow.authority,before),/release.*archive|archive.*integrity/i);}finally{fs.writeFileSync(archiveFile,archiveBytes);}
+ assert.equal(receipts.verify(t,t.workflow.authority,before).verifiedReceipts,1);
+ assert.deepEqual(t.specialists,[]);
+ // The exact released read epoch remains verifiable after a real synthetic
+ // edit and separate QA transcript at the next checkpoint. No native route
+ // or final completion seal is approved by this fixture.
+ const edit=settled(f,'engineer','edit',{edit:true});assert.equal(finish(f,edit).settlement.outcome,'succeeded');
+ const qa=settled(f,'qa','test',{qa:{passed:true,commands:['node --test'],exitCodes:[0]},checks:[{command:'node --test',argv:['node','--test'],exitCode:0}]});
+ assert.equal(finish(f,qa).settlement.evidenceKind,'verified_test_pass');
+ assert.deepEqual(receipts.verify(t,t.workflow.authority,qa.after),{complete:true,status:'completed',verifiedReceipts:3});
+ assert.equal(require('../src/tasks/workflow-completion.cjs').valid(t),false);
 });
