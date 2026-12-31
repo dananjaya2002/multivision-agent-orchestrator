@@ -3,7 +3,7 @@
 // execution authorization and native evidence. Persist before issuing effects.
 const {createHash}=require('node:crypto'),{isDeepStrictEqual}=require('node:util');
 const plans=require('./workflow-plan.cjs');
-const SCHEMA=1,MAX_ATTEMPTS=64,MAX_STEP_ATTEMPTS=3,MAX_EVENTS=384;
+const SCHEMA=1,MAX_ATTEMPTS=64,MAX_STEP_ATTEMPTS=3,MAX_EVENTS=384,PARALLEL_MAX_EVENTS=512;
 const ACTIVE=new Set(['reserved','dispatch_pending','transport_accepted','running','uncertain','blocked']);
 const EXEC=new Set(['reserve','retry','dispatch']);
 const hex=(value,n)=>typeof value==='string'&&value.length===n&&/^[a-f0-9]+$/.test(value);
@@ -34,19 +34,23 @@ function normalizeTransportProof(value){
  if(!exact(value,[...proofKeys,'transportReceiptSha256'])||!hex(value.taskId,10)||!hex(value.planFingerprint,64)||!hex(value.transportReceiptSha256,64))fail('Invalid workflow transport receipt');
  return {...identity(value),taskId:value.taskId,planFingerprint:value.planFingerprint,transportReceiptSha256:value.transportReceiptSha256};
 }
+function normalizeReleaseProof(value){
+ if(!exact(value,[...proofKeys,'reportSha256','releaseReceiptSha256'])||!hex(value.taskId,10)||!hex(value.planFingerprint,64)||!hex(value.reportSha256,64)||!hex(value.releaseReceiptSha256,64))fail('Invalid workflow reader release receipt');
+ return {...identity(value),taskId:value.taskId,planFingerprint:value.planFingerprint,reportSha256:value.reportSha256,releaseReceiptSha256:value.releaseReceiptSha256};
+}
 function normalizeCommand(input,withRevision=false){
  if(!plain(input)||!requestId(input.requestId))fail('Invalid workflow request identity');
  const kind=input.kind,base=['requestId','kind',...(withRevision?['expectedRevision']:[])];
  let fields;
  if(kind==='reserve'||kind==='retry')fields=identityKeys.slice(0,3);
  else if(kind==='dispatch'||kind==='uncertain')fields=identityKeys;
- else if(kind==='acknowledge'||kind==='settle'||kind==='transport_accept')fields=['proof'];
+ else if(kind==='acknowledge'||kind==='settle'||kind==='transport_accept'||kind==='reader_release')fields=['proof'];
  else if(kind==='cancel')fields=[];
  else fail('Unknown workflow command');
- if(!exact(input,[...base,...fields])||withRevision&&!integer(input.expectedRevision,0,MAX_EVENTS))fail('Malformed workflow command or revision');
+ if(!exact(input,[...base,...fields])||withRevision&&!integer(input.expectedRevision,0,PARALLEL_MAX_EVENTS))fail('Malformed workflow command or revision');
  const command={requestId:input.requestId,kind};
  if(fields[0]==='stepId')return {...command,...identity(input,fields.length===4)};
- if(fields[0]==='proof')return {...command,proof:kind==='transport_accept'?normalizeTransportProof(input.proof):normalizeProof(input.proof,kind==='settle')};
+ if(fields[0]==='proof')return {...command,proof:kind==='transport_accept'?normalizeTransportProof(input.proof):kind==='reader_release'?normalizeReleaseProof(input.proof):normalizeProof(input.proof,kind==='settle')};
  return command;
 }
 function normalizeContext(kind,context){
@@ -57,7 +61,8 @@ function normalizeContext(kind,context){
  return {now:context.now,executionAllowed:true,capacity:{limit:c.limit,externalActive:c.externalActive,busyAgentIds:[...c.busyAgentIds].sort(),writerBusy:c.writerBusy}};
 }
 function projection(plan){return {plan,steps:new Map(plan.steps.map(step=>[step.id,step])),latest:new Map(),attempts:new Map(),assignments:new Set(),requests:new Map(),cancelledAt:null};}
-function active(p){return [...p.attempts.values()].filter(attempt=>ACTIVE.has(attempt.status));}
+function readReleasePending(p,a){return !!p.plan.executionPolicy&&p.steps.get(a.stepId)?.capability==='read'&&!!a.assignmentId&&['succeeded','failed'].includes(a.status)&&!a.releaseReceiptSha256;}
+function active(p){return [...p.attempts.values()].filter(a=>ACTIVE.has(a.status)||readReleasePending(p,a));}
 function satisfied(p,step){return step.dependsOn.every(id=>p.latest.get(id)?.status==='succeeded');}
 function bound(p,id,assignment=true){
  const attempt=p.latest.get(id.stepId);
@@ -92,7 +97,7 @@ function checkParallel(p,step,c,attemptId=null){
 function outcome(p){
  const current=p.plan.steps.map(step=>p.latest.get(step.id));
  if(p.cancelledAt)return active(p).length?'cancelling':'cancelled';
- if(current.every(a=>a?.status==='succeeded'))return 'completed';
+ if(current.every(a=>a?.status==='succeeded'))return active(p).length?'in_progress':'completed';
  if(current.some(a=>['failed','blocked','uncertain'].includes(a?.status)))return 'needs_attention';
  return active(p).length?'in_progress':p.attempts.size>=MAX_ATTEMPTS?'needs_attention':'ready';
 }
@@ -112,6 +117,7 @@ function transition(p,command,context){
   const previous=p.latest.get(step.id);
   if(kind==='reserve'?!!previous:previous?.status!=='failed')fail('Workflow retry requires a current verified failed attempt; do not replay');
   if(!satisfied(p,step))fail('Workflow step dependencies are not verified complete');
+  if(previous&&readReleasePending(p,previous))fail('Prior reader release must be verified before retry');
   if(!step.candidateAgentIds.includes(command.agentId))fail('Specialist is not eligible for the approved workflow step');
   if(p.attempts.has(command.attemptId))fail('Workflow attempt identity already exists');
   if(p.attempts.size>=MAX_ATTEMPTS||[...p.attempts.values()].filter(a=>a.stepId===step.id).length>=MAX_STEP_ATTEMPTS)fail('Workflow retry attempt limit reached');
@@ -128,6 +134,12 @@ function transition(p,command,context){
   if(a.status!=='reserved'||p.assignments.has(command.assignmentId))fail('Workflow dispatch is not a new exact reservation');
   checkExternal(p,p.steps.get(a.stepId),a.agentId,context.capacity);checkParallel(p,p.steps.get(a.stepId),context.capacity,a.attemptId);
   a.assignmentId=command.assignmentId;a.status='dispatch_pending';a.dispatchedAt=at;p.assignments.add(a.assignmentId);return a;
+ }
+ if(kind==='reader_release'){
+  if(!p.plan.executionPolicy)fail('Reader release requires the reviewed schema-2 workflow policy');
+  const proof=command.proof,a=approvedProof(p,proof);
+  if(!readReleasePending(p,a)||a.reportSha256!==proof.reportSha256||[...p.attempts.values()].some(x=>x.releaseReceiptSha256===proof.releaseReceiptSha256))fail('Reader release requires the exact unsettled resource and verified report receipt');
+  a.releaseReceiptSha256=proof.releaseReceiptSha256;a.releasedAt=at;return {...a,status:'released'};
  }
  if(kind==='transport_accept'){
   if(!p.plan.executionPolicy)fail('Transport receipt requires the reviewed schema-2 workflow policy');
@@ -153,7 +165,7 @@ function transition(p,command,context){
 }
 function receipt(event,result){return {requestId:event.command.requestId,revision:event.revision,kind:event.command.kind,...(result.stepId?{stepId:result.stepId,attemptId:result.attemptId,agentId:result.agentId,assignmentId:result.assignmentId}:{}),status:result.status,eventFingerprint:event.fingerprint};}
 function replay(ledger,authority){
- if(!exact(ledger,['schema','plan','events'])||ledger.schema!==SCHEMA||!Array.isArray(ledger.events)||ledger.events.length>MAX_EVENTS)fail('Invalid stored workflow ledger');
+ if(!exact(ledger,['schema','plan','events'])||ledger.schema!==SCHEMA||!Array.isArray(ledger.events)||ledger.events.length>(ledger.plan?.schema===2?PARALLEL_MAX_EVENTS:MAX_EVENTS))fail('Invalid stored workflow ledger');
  const plan=plans.assertCurrent(ledger.plan,authority),p=projection(plan);let previous=plan.fingerprint;
  for(const event of ledger.events){
   if(!exact(event,['revision','previousFingerprint','command','context','fingerprint'])||event.revision!==p.requests.size+1||event.previousFingerprint!==previous||!hex(event.fingerprint,64))fail('Workflow event history is invalid');
@@ -168,7 +180,7 @@ function apply(ledger,authority,input,trustedContext){
  const p=replay(ledger,authority),command=normalizeCommand(input,true),seen=p.requests.get(command.requestId);
  if(seen){if(!isDeepStrictEqual(seen.command,command))fail('Workflow request ID reused with changed payload');return {ledger,receipt:seen.receipt,replayed:true,effect:null};}
  if(input.expectedRevision!==ledger.events.length)fail('Workflow revision changed; inspect current state');
- if(ledger.events.length>=MAX_EVENTS)fail('Workflow event history limit reached; owner review required');
+ if(ledger.events.length>=(p.plan.executionPolicy?PARALLEL_MAX_EVENTS:MAX_EVENTS))fail('Workflow event history limit reached; owner review required');
  const context=normalizeContext(command.kind,trustedContext),previousFingerprint=ledger.events.at(-1)?.fingerprint||p.plan.fingerprint;
  const result=transition(p,command,context),body={revision:ledger.events.length+1,previousFingerprint,command,context},event={...body,fingerprint:digest(body)};
  const next={schema:SCHEMA,plan:p.plan,events:[...ledger.events,event]};
@@ -188,5 +200,8 @@ function view(ledger,authority){
  const ready=step=>step.status==='ready'&&(!p.plan.executionPolicy||!parallelBlock(p,step,occupied)&&step.candidateAgentIds.some(id=>!occupied.some(a=>a.agentId===id)));
  return {revision:ledger.events.length,status:outcome(p),activeCount:occupied.length,attemptBudget,readyStepIds:attemptBudget.remaining?steps.filter(ready).map(step=>step.id):[],steps,attempts:[...p.attempts.values()].map(a=>({...a}))};
 }
-function activeReservations(ledger,authority){return active(replay(ledger,authority)).map(({agentId,attemptId,status})=>({agentId,attemptId,status}));}
+function activeReservations(ledger,authority){
+ const p=replay(ledger,authority);
+ return active(p).map(a=>({agentId:a.agentId,attemptId:a.attemptId,status:readReleasePending(p,a)?'release_pending':a.status}));
+}
 module.exports={create,apply,view,activeReservations,MAX_ATTEMPTS,MAX_STEP_ATTEMPTS,MAX_EVENTS};

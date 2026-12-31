@@ -158,6 +158,9 @@ const pView=state=>workflow.view(state,parallelAuthority);
 function pAck(state,id){return pAction(state,'acknowledge',{proof:{...proof(id),planFingerprint:parallelPlan.fingerprint}}).ledger;}
 function pSettle(state,id,outcome='succeeded',kind='verified_read_report'){return pAction(state,'settle',{proof:{...settleProof(id,outcome,kind),planFingerprint:parallelPlan.fingerprint}}).ledger;}
 
+const pReleaseProof=id=>({...id,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,reportSha256:'c'.repeat(64),releaseReceiptSha256:id.attemptId.padStart(64,'0')});
+const pRelease=(state,id)=>pAction(state,'reader_release',{proof:pReleaseProof(id)}).ledger;
+
 test('reviewed parallel policy admits two distinct reads, forbids third and serializes edits and checks',()=>{
  let state=pFresh();
  const read=identity('read',agent.reader,101),notes=identity('notes',agent.other,102),edit=identity('edit',agent.writer,103),extra=identity('extra',thirdReader,104),check=identity('check',agent.qa,105);
@@ -169,9 +172,9 @@ test('reviewed parallel policy admits two distinct reads, forbids third and seri
  state=pAction(state,'dispatch',notes).ledger;
  state=pAck(state,notes);state=pAck(state,read);
  // Either native final may settle first; the writer still waits for every active reader.
- state=pSettle(state,read);assert.deepEqual(pView(state).readyStepIds,['extra']);
+ state=pSettle(state,read);assert.deepEqual(pView(state).readyStepIds,[]);state=pRelease(state,read);assert.deepEqual(pView(state).readyStepIds,['extra']);
  assert.throws(()=>pReserve(state,'edit',agent.writer,103),/parallel|overlap|read/i);
- state=pSettle(state,notes);
+ state=pSettle(state,notes);state=pRelease(state,notes);
  state=pReserve(state,'edit',agent.writer,103);assert.deepEqual(pView(state).readyStepIds,[]);
  assert.throws(()=>pReserve(state,'extra',thirdReader,104),/parallel|overlap|read/i);
  state=pAction(state,'dispatch',edit).ledger;
@@ -179,7 +182,7 @@ test('reviewed parallel policy admits two distinct reads, forbids third and seri
  state=pAck(state,edit);state=pSettle(state,edit,'succeeded','verified_edit_checkpoint');
  state=pReserve(state,'extra',thirdReader,104);
  assert.throws(()=>pReserve(state,'check',agent.qa,105),/parallel|overlap|read/i);
- state=pAction(state,'dispatch',extra).ledger;state=pAck(state,extra);state=pSettle(state,extra);
+ state=pAction(state,'dispatch',extra).ledger;state=pAck(state,extra);state=pSettle(state,extra);state=pRelease(state,extra);
  state=pReserve(state,'check',agent.qa,105);state=pAction(state,'dispatch',check).ledger;state=pAck(state,check);state=pSettle(state,check,'succeeded','verified_test_pass');
  assert.equal(pView(state).status,'completed');assert.equal(pView(state).activeCount,0);
  assert.deepEqual(pView(JSON.parse(JSON.stringify(state))),pView(state));
@@ -259,4 +262,37 @@ test('schema-2 accepted transport can become uncertain without resending, and le
  state=pAction(state,'cancel').ledger;assert.equal(pView(state).activeCount,1);
  const old=identity('read',agent.reader,603);let legacy=reserve(fresh(),'read',agent.reader,603);legacy=action(legacy,'dispatch',old).ledger;
  assert.throws(()=>action(legacy,'transport_accept',{proof:{...old,taskId:plan.taskId,planFingerprint:plan.fingerprint,transportReceiptSha256:'d'.repeat(64)}}),/policy|schema/i);
+});
+
+test('settled parallel readers retain capacity until exact release, and no writer begins the next epoch early',()=>{
+ let state=pFresh();const read=identity('read',agent.reader,701),notes=identity('notes',agent.other,702);
+ state=pReserve(state,'read',agent.reader,701);state=pReserve(state,'notes',agent.other,702);
+ state=pAction(state,'dispatch',read).ledger;state=pAck(state,read);state=pAction(state,'dispatch',notes).ledger;state=pAck(state,notes);
+ state=pSettle(state,read);state=pSettle(state,notes);
+ assert.equal(pView(state).activeCount,2);assert.deepEqual(pView(state).readyStepIds,[]);
+ assert.throws(()=>pReserve(state,'edit',agent.writer,703),/parallel|release|overlap/i);
+ const releaseProof=id=>({...id,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,reportSha256:'c'.repeat(64),releaseReceiptSha256:(id.agentId===agent.reader?'a':'f').repeat(64)});
+ const command=cmd(state,'reader_release',{proof:releaseProof(read)}),first=workflow.apply(state,parallelAuthority,command,observe);state=first.ledger;
+ assert.equal(first.effect,null);assert.equal(pView(state).activeCount,1);
+ assert.throws(()=>pReserve(state,'edit',agent.writer,703),/parallel|release|overlap/i);
+ const replay=workflow.apply(state,parallelAuthority,command,observe);assert.equal(replay.replayed,true);assert.equal(replay.effect,null);assert.equal(pView(replay.ledger).activeCount,1);
+ assert.throws(()=>pAction(state,'reader_release',{proof:{...releaseProof(notes),reportSha256:'d'.repeat(64)}}),/report|release/i);
+ assert.throws(()=>pAction(state,'reader_release',{proof:releaseProof(read)}),/release|settled/i);
+ state=pAction(state,'reader_release',{proof:releaseProof(notes)}).ledger;assert.equal(pView(state).activeCount,0);
+ state=pReserve(state,'edit',agent.writer,703);assert.equal(pView(state).attempts.find(a=>a.stepId==='edit').status,'reserved');
+ assert.deepEqual(pView(JSON.parse(JSON.stringify(state))),pView(state));
+});
+
+test('schema-2 failed reader retry retains resource until exact release, duplicate receipt cannot release a different reader, and schema-1 rejects release',()=>{
+ let state=pFresh();const read=identity('read',agent.reader,801),notes=identity('notes',agent.other,802);
+ state=pReserve(state,'read',agent.reader,801);state=pAction(state,'dispatch',read).ledger;state=pAck(state,read);state=pSettle(state,read,'failed','verified_failed_report');
+ assert.equal(pView(state).activeCount,1);
+ assert.throws(()=>pAction(state,'retry',{stepId:'read',agentId:agent.reader,attemptId:hex(803)}),/release/i);
+ state=pRelease(state,read);assert.equal(pView(state).activeCount,0);
+ state=pAction(state,'retry',{stepId:'read',agentId:agent.reader,attemptId:hex(803)}).ledger;
+ state=pReserve(state,'notes',agent.other,802);state=pAction(state,'dispatch',notes).ledger;state=pAck(state,notes);state=pSettle(state,notes);
+ assert.throws(()=>pAction(state,'reader_release',{proof:{...pReleaseProof(notes),releaseReceiptSha256:pReleaseProof(read).releaseReceiptSha256}}),/release/i);
+ state=pRelease(state,notes);assert.equal(pView(state).activeCount,1);
+ let legacy=run(fresh(),'read',agent.reader,804);const legacyRead=identity('read',agent.reader,804);
+ assert.throws(()=>action(legacy,'reader_release',{proof:{...pReleaseProof(legacyRead),planFingerprint:plan.fingerprint}}),/schema-2|policy/i);
 });

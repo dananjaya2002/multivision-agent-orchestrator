@@ -463,6 +463,21 @@ test('offline transport proof binds the exact committed read intent, prompt, and
  const report=A.parseCapturedReport(t,role,final,before,final),file=R.workerCapture(t,role,final);assert.ok(report);
  t.workerReports={[role]:file};t.reportsRead={[role]:now()};t.delegations[role]='done';A.record(t,role,report,before,now());T.record(t,role,report,final,file,null,now());
  const proof=receipts.record(t,t.workflow.authority,role,worker,final,before,now());
- assert.equal(proof.settlement.outcome,'succeeded');assert.equal(proof.settlement.evidenceKind,'verified_read_report');assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,0);
+ assert.equal(proof.settlement.outcome,'succeeded');assert.equal(proof.settlement.evidenceKind,'verified_read_report');assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,1);
  assert.equal(receipts.verify(t,t.workflow.authority,before).verifiedReceipts,1);assert.equal(t.workflow.transportReceipts.length,1);
+ // Pure event hash alone is not a native resource exit. Until the adapter is
+ // available, ordinary durable history must reject any claimed reader release.
+ const forged=structuredClone(t);
+ change(forged,{kind:'reader_release',proof:{...ident,assignmentId,taskId:t.id,planFingerprint:t.workflow.ledger.plan.fingerprint,reportSha256:proof.settlement.reportSha256,releaseReceiptSha256:'1'.repeat(64)}});
+ assert.equal(ledger.view(forged.workflow.ledger,forged.workflow.authority).activeCount,0);
+ assert.throws(()=>receipts.verify(forged,forged.workflow.authority,before),/release.*proof|release.*unverified/i);
+ const capacity=require('../src/tasks/task-reservations.cjs'),snapshotFor=task=>({sessions:{one:{workers:{},tasks:[task]},other:{workers:{engineer:{phase:'ready'}},tasks:[]}}});
+ // Settled logical reader still counts once even when the physical record is
+ // absent; an independent session has one additional slot, not the held reader.
+ const recordedOnly=structuredClone(t);recordedOnly.specialists=[];
+ assert.deepEqual(capacity.capacityView(snapshotFor(recordedOnly),3),{reserved:2,limit:3});
+ assert.doesNotThrow(()=>capacity.createReservationPolicy(()=>({maxActiveSpecialists:3})).assertCapacity(snapshotFor(recordedOnly),'third',['qa']));
+ assert.throws(()=>capacity.createReservationPolicy(()=>({maxActiveSpecialists:2})).assertCapacity(snapshotFor(recordedOnly),'third',['qa']),/capacity full/i);
+ forged.specialists=[];assert.deepEqual(capacity.capacityView(snapshotFor(forged),3),{reserved:null,limit:3,status:'unverified'});
+ assert.throws(()=>capacity.occupiedKeys(snapshotFor(forged)),/unverified/i);
 });
