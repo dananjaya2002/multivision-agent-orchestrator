@@ -80,34 +80,71 @@ async function apply(ctx,reviewed,{ensureIdle,ensureBefore=ensureIdle,beforeRese
   verifyDirectory(root);
   const backup=p.join(root,'reset-'+crypto.randomUUID());
   makeDirectory(backup);verifyDirectory(backup);
-  const manifest=p.join(backup,'manifest.json');
-  fs.writeFileSync(manifest,JSON.stringify({schema:1,createdAt:new Date().toISOString(),items:rows.map(({target,name,label})=>({target,name,label})),state:'prepared'},null,2),{mode:0o600,flag:'wx'});
+  const manifest=p.join(backup,'manifest.json'),backupIdentity=fileInfo(backup).pin.slice(0,2);
+  const journal={schema:1,createdAt:new Date().toISOString(),items:rows.map(({target,name,label})=>({target,name,label})),state:'prepared'};
+  const encode=value=>JSON.stringify(value,null,2);
+  fs.writeFileSync(manifest,encode(journal),{mode:0o600,flag:'wx',flush:true});
+  const prepared=fileInfo(manifest);
+  if(prepared?.kind!=='file')throw problem('Prepared reset backup journal could not be verified.');
+  function verifyBackup(){
+   const actual=fileInfo(backup);
+   if(actual?.kind!=='dir'||!eq(actual.pin.slice(0,2),backupIdentity))throw problem('Reset backup identity changed. Review the retained backup.');
+  }
+  function verifyJournal(){
+   verifyBackup();
+   if(!eq(fileInfo(manifest),prepared))throw problem('Reset backup journal changed. Review the retained backup.');
+  }
+  function finishJournal(state){
+   // Preserve the prepared receipt on interruption: never truncate it in place.
+   // An unexpected replacement is not our journal and must not be overwritten.
+   verifyJournal();verifyDirectory(backup);verifyJournal();
+   const staged=p.join(backup,'manifest-'+crypto.randomUUID()+'.pending');
+   fs.writeFileSync(staged,encode({...journal,state,finishedAt:new Date().toISOString()}),{mode:0o600,flag:'wx',flush:true});
+   const stagedInfo=fileInfo(staged);
+   verifyJournal();
+   if(stagedInfo?.kind!=='file'||!eq(fileInfo(staged),stagedInfo))throw problem('Reset backup journal staging changed.');
+   fs.renameSync(staged,manifest);
+  }
   const moved=[];
   try{
    verifyOwner();await ensureBefore();
    if(reviewed.revision!==revision(inventory(ctx)))throw problem('Reset review changed. No settings were reset.');
    // The owner already approved the exact dependency plan. Stop only after
    // verifying the reviewed data and the private backup location.
+   verifyJournal();
    await beforeReset();
    await ensureIdle();
    if(reviewed.revision!==revision(inventory(ctx)))throw problem('Reset review changed. No settings were reset.');
+   verifyJournal();verifyDirectory(backup);
    for(const row of rows){
+    verifyJournal();
     const target=p.join(backup,row.name);
     if(fileInfo(target)||!eq(fileInfo(row.target),row.info))throw problem('Reset data changed during backup.');
-    move(row.target,target);moved.push({row,target});
+    move(row.target,target);const entry={row,target,info:null};moved.push(entry);
+    verifyBackup();
     const restored=fileInfo(target);
-    if(!restored||restored.kind!==row.info.kind||!eq(restored.pin.slice(0,2),row.info.pin.slice(0,2)))throw problem('Reset backup identity could not be verified.');
+    // Rename may update ctime, but must retain the reviewed identity, size
+    // and modification time. Record the exact post-move pin for rollback.
+    if(!restored||restored.kind!==row.info.kind||!eq(restored.pin.slice(0,4),row.info.pin.slice(0,4)))throw problem('Reset backup identity could not be verified.');
+    entry.info=restored;
    }
-   fs.writeFileSync(manifest,JSON.stringify({schema:1,createdAt:new Date().toISOString(),items:rows.map(({target,name,label})=>({target,name,label})),state:'complete'},null,2));
+   finishJournal('complete');
   }catch(error){
-   if(!moved.length&&error?.status===409)throw error;
+   const hadMoves=moved.length>0;
    let rollbackFailed=false;
-   for(const {row,target} of moved.reverse())try{
+   for(const {row,target,info} of moved.reverse())try{
+    verifyBackup();
     const actual=fileInfo(target);
-    if(fileInfo(row.target)||!actual||actual.kind!==row.info.kind||!eq(actual.pin.slice(0,2),row.info.pin.slice(0,2)))throw Error('changed');
+    if(fileInfo(row.target)||!info||!eq(actual,info))throw Error('changed');
     move(target,row.target);
    }catch{rollbackFailed=true;}
+   try{finishJournal(rollbackFailed?'interrupted':hadMoves?'rolled_back':'aborted');}
+   catch{
+    throw problem((rollbackFailed?'Reset was interrupted and could not fully roll back. ':hadMoves?'Reset did not complete. Previous settings were restored. ':'Reset did not complete. No reviewed settings were moved. ')+
+     'Backup status could not be recorded; review the retained backup at '+backup);
+   }
    if(rollbackFailed)throw problem('Reset was interrupted and could not fully roll back. Review the retained backup at '+backup);
+   if(!hadMoves&&error?.status===409)throw error;
    throw problem('Reset did not complete. Previous settings were restored; any backup was kept.');
   }
   return {reset:true,backup,restartRequired:true};

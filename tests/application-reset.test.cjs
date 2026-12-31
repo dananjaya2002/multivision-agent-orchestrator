@@ -193,3 +193,53 @@ test('owner reset controller rejects unreviewed selection and passes only select
  await assert.rejects(()=>ctl.action('owner',{action:'apply',review:r.review},()=>{}),/Select at least one/);
  assert.equal(applied,0);await ctl.action('owner',{action:'apply',review:r.review,groups:['connections']},()=>{});assert.equal(applied,1);
 });
+
+function backupManifest(f){
+ const root=p.join(f.data,'reset-backups'),dirs=fs.readdirSync(root);
+ assert.equal(dirs.length,1);return JSON.parse(fs.readFileSync(p.join(root,dirs[0],'manifest.json'),'utf8'));
+}
+test('reset journal records a cancelled dependency stop without moving any reviewed data',async t=>{
+ const f=fixture(t),plan=await reset.review(f,deps);
+ await assert.rejects(reset.apply(f,plan,{...deps,beforeReset:async()=>{throw Object.assign(Error('stop not verified'),{status:409});}}),/stop not verified/);
+ assert.equal(backupManifest(f).state,'aborted');assert.equal(fs.readFileSync(f.config,'utf8'),'settings');
+ assert.equal(fs.readFileSync(p.join(f.data,'state.json'),'utf8'),'history');
+});
+test('reset journal records a successful rollback separately from a crash or partial rollback',async t=>{
+ const f=fixture(t),plan=await reset.review(f,deps);let attempted=false;
+ await assert.rejects(reset.apply(f,plan,{...deps,move(src,dst){
+  if(!attempted&&p.basename(src)==='state.json'){attempted=true;throw Error('sharing violation');}
+  fs.renameSync(src,dst);
+ }}),/Previous settings were restored/);
+ assert.equal(backupManifest(f).state,'rolled_back');assert.equal(fs.readFileSync(f.config,'utf8'),'settings');
+});
+test('reset journal keeps interrupted status and backup when a rollback cannot complete',async t=>{
+ const f=fixture(t),plan=await reset.review(f,deps);let attempted=false;
+ await assert.rejects(reset.apply(f,plan,{...deps,move(src,dst){
+  if(p.basename(src)==='state.json'){attempted=true;throw Error('sharing violation');}
+  if(attempted&&p.basename(src)==='organization.json')throw Error('rollback failure');
+  fs.renameSync(src,dst);
+ }}),/could not fully roll back/);
+ assert.equal(backupManifest(f).state,'interrupted');assert.equal(fs.existsSync(f.config),false);
+ const parent=p.join(f.data,'reset-backups'),dir=fs.readdirSync(parent)[0];
+ assert.equal(fs.readFileSync(p.join(parent,dir,'organization.json'),'utf8'),'settings');
+});
+test('a changed backup journal stops reset before any reviewed data is moved',async t=>{
+ const f=fixture(t),plan=await reset.review(f,deps);let moves=0;
+ const root=p.join(f.data,'reset-backups');
+ await assert.rejects(reset.apply(f,plan,{...deps,beforeReset:async()=>{
+  const journal=p.join(root,fs.readdirSync(root)[0],'manifest.json');fs.writeFileSync(journal,'changed by another process');
+ },move(){moves++;throw Error('move was not authorized');}}),/Backup status could not be recorded|journal changed/);
+ assert.equal(moves,0);assert.equal(fs.readFileSync(f.config,'utf8'),'settings');
+});
+test('rollback does not restore a changed backed-up file into the active settings path',async t=>{
+ const f=fixture(t),plan=await reset.review(f,deps);
+ await assert.rejects(reset.apply(f,plan,{...deps,move(src,dst){
+  if(p.basename(src)==='state.json'){
+   fs.appendFileSync(p.join(p.dirname(dst),'organization.json'),' changed during reset');throw Error('sharing violation');
+  }
+  fs.renameSync(src,dst);
+ }}),/could not fully roll back/);
+ assert.equal(backupManifest(f).state,'interrupted');assert.equal(fs.existsSync(f.config),false);
+ const root=p.join(f.data,'reset-backups'),dir=fs.readdirSync(root)[0];
+ assert.equal(fs.readFileSync(p.join(root,dir,'organization.json'),'utf8'),'settings changed during reset');
+});
