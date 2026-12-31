@@ -195,6 +195,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
     else{here.assertFresh(id,session,oneTimeFolder);here.assertTrust(st,oneTimeFolder);}
     if(directoryWork){
      directoryTeam=directoryPolicy.selectDirectoryTeam(st,session.ownerId,c.config(),oneTimeFolder.teamId,oneTimeFolder.soloId);
+     if(Object.hasOwn(oneTimeFolder,'workflowReview'))require('./tasks/workflow-admission.cjs').assertGrant(oneTimeFolder.workflowReview,oneTimeFolder,session.ownerId);
      if(directoryTeam?.coordinatorRole!==oneTimeFolder.coordinatorRole)throw Error('Coordinator selection changed. Nothing was submitted.');
      if(solo&&(specialists.length!==1||specialists[0]!==directoryTeam.members[0].role||
         [session.ceo,...Object.values(session.workers||{})].some(isLiveRecord)))throw Error('Release active workers before starting a solo assignment.');
@@ -236,11 +237,12 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   session.projectKey=project.key;session.projectIdentity=project.identity;session.lastTouchedAt=c.ISO();session.tasks.push(t);
   st.taskIndex=st.taskIndex||{};st.taskIndex[t.id]={sessionId:id,ownerId:t.ownerId};
   if(session.status==='dormant')session.status='active';
+  if(directoryWork&&Object.hasOwn(oneTimeFolder,'workflowReview'))require('./tasks/workflow-admission.cjs').consume(oneTimeFolder.workflowReview,oneTimeFolder,st,id,t,c.rawConfig(),session.ownerId);
   return t;
  });
  const accepted=await prepareAcceptedTask(id,task,runnerEnv,'task_created');
  return {session_id:id,task_id:task.id,project:project.key,
-  background:true,allow_file_edits:edit,checkout:task.worktreePath,artifact_path:task.artifactPath,deadline_at:deadlineAt,...(harnessPlan?{harness_plan:harnessPlan}:{}),milestones:milestones.view(task),...accepted};
+  background:true,allow_file_edits:edit,checkout:task.worktreePath,artifact_path:task.artifactPath,deadline_at:deadlineAt,...(harnessPlan?{harness_plan:harnessPlan}:{}),...(task.workflow?{workflow:{plan_fingerprint:task.workflow.ledger.plan.fingerprint,step_count:task.workflow.ledger.plan.steps.length}}:{}),milestones:milestones.view(task),...accepted};
 }
 async function prepareAcceptedTask(id,task,runnerEnv,event){
  const admission=require('./tasks/task-admission.cjs'),attempt=task.admission.id;

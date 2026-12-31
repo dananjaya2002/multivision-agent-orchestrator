@@ -132,6 +132,7 @@ test('actual scoped workflow MCP routes one reviewed read, edit and check throug
   const args={kind:'reserve',request_id:'native-'+step_id+'-request',step_id,agent_id:records[role].agentId},reserved=JSON.parse(await ok('workflow_reserve_step',args)),attempt_id=reserved.receipt.attemptId;
   assert.equal(JSON.parse(await ok('workflow_reserve_step',args)).replayed,true);await ok('workflow_request_worker',{attempt_id});const result=JSON.parse(await ok('workflow_dispatch_step',{attempt_id}));assert.equal(result.assignment_state,'report_ready');assert.equal((await call('workflow_dispatch_step',{attempt_id})).result.isError,true);assert.match(await ok('workflow_collect_step',{attempt_id}),/"outcome":"succeeded"/);assert.equal((await call('workflow_collect_step',{attempt_id})).result.isError,true);
   const released=JSON.parse(await ok('workflow_release_worker',{attempt_id}));assert.equal(released.released,true);assert.equal(released.receipt.status,'verified');
+  if(role==='notetaker')await c.withState(state=>{const s=state.sessions[f.sid];s.parentEndedAt=now();s.detachedAt=now();});
  }
  assert.equal(submissions.length,3);assert.deepEqual(submissions.map(s=>s.role),['notetaker','engineer','qa']);const final=c.readState().sessions[f.sid].tasks[0];assert.equal(ledger.view(final.workflow.ledger,final.workflow.authority).status,'completed');assert.equal(receipts.verify(final,final.workflow.authority,dir.inspect(f.project)).complete,true);assert.equal(final.workflow.proofs.length,3);const completion=require('../src/tasks/workflow-completion.cjs'),milestones=require('../src/tasks/task-milestones.cjs'),readArchive=require('../src/lifecycle/resource-evidence.cjs').readArchive,sessionFinal=c.readState().sessions[f.sid],cp=dir.inspect(f.project);
  assert.equal(completion.valid(final),false);assert.ok(milestones.completionGaps(final).some(gap=>/workflow/i.test(gap)));
@@ -151,4 +152,19 @@ test('workflow coordinator initial and approval-continuation guidance use only r
   if(continued)assert.match(msg,/existing attempts/i);
  }
  const tampered=structuredClone(f.task);tampered.workflow.ledger.plan.fingerprint='f'.repeat(64);assert.throws(()=>prompt.message(tampered,f.project),/plan|authority/i);
+});
+
+test('explicit owner workflow review displays exact steps and atomically pins them before task admission, while declines and changed reviews submit nothing',async()=>{
+ const roster=require('../src/config/team-catalog.cjs'),editor=roster.rosterId('engineer'),checker=roster.rosterId('qa'),reader=roster.rosterId('notetaker');
+ const proposal=()=>({schema:1,steps:[{id:'read',goal:'Read sample requirements',capability:'read',dependsOn:[],agentId:reader},{id:'edit',goal:'Implement sample safely',capability:'edit',dependsOn:['read'],agentId:editor},{id:'check',goal:'Run independent checks',capability:'test',dependsOn:['edit'],agentId:checker}]});
+ const models=async()=>({account:'connected',models:[{id:'choose-with-codex'}]});
+ async function setup(){const n=++count,project=path.join(root,'owner-review-'+n),sid='workflow_owner_review_'+n;fs.mkdirSync(project);await manager.registerSession({session_id:sid,cwd:project});return {sid,project};}
+ const invoke=(f,ask,graph)=>here.workHere(f.sid,'Implement and verify a synthetic sample website.',ask,models,['engineer','qa'],undefined,undefined,graph);
+ const a=await setup(),graph=proposal(),originalGoal=graph.steps[1].goal;let reviewed;
+ const result=await invoke(a,async msg=>{reviewed=msg;graph.steps[1].goal='Unreviewed substitution';return true;},graph);
+ assert.match(reviewed,/reviewed workflow|workflow review/i);assert.ok(reviewed.includes(originalGoal));assert.ok(reviewed.includes('Run independent checks'));assert.ok(reviewed.includes(editor));assert.ok(reviewed.includes('depends on: read'));assert.ok(reviewed.includes(a.project));
+ const state=c.readState(),t=state.sessions[a.sid].tasks[0];assert.equal(result.task_id,t.id);assert.equal(t.state,'queued');assert.equal(t.admission.phase,'ready');assert.equal(t.workflow.ledger.plan.steps.find(s=>s.id==='edit').goal,originalGoal);assert.equal(t.workflow.ledger.events.length,0);assert.equal(state.sessions[a.sid].runnerPid,null);assert.equal(result.workflow.plan_fingerprint,t.workflow.ledger.plan.fingerprint);
+ const b=await setup();let calls=0;const no=await invoke(b,async()=>{calls++;return false;},proposal());assert.equal(calls,1);assert.equal(no.state,'not_submitted');assert.equal(c.readState().sessions[b.sid].tasks.length,0);
+ const bad=await setup(),invalid=proposal();invalid.steps.pop();await assert.rejects(invoke(bad,async()=>{calls++;return true;},invalid),/required capability|specialist/i);assert.equal(calls,1);assert.equal(c.readState().sessions[bad.sid].tasks.length,0);
+ const race=await setup(),cfg=fs.readFileSync(process.env.HSO_CONFIG,'utf8');try{await assert.rejects(invoke(race,async()=>{const altered=JSON.parse(cfg);altered.agents.find(x=>x.role==='engineer').model='changed-during-review';fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(altered));return true;},proposal()),/changed|review/i);}finally{fs.writeFileSync(process.env.HSO_CONFIG,cfg);}assert.equal(c.readState().sessions[race.sid].tasks.length,0);
 });

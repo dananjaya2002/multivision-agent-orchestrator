@@ -9,7 +9,7 @@ const ACTIVE=new Set(['queued','starting','running','awaiting_report','awaiting_
 const fail=message=>{throw Error(message);};
 function current(ctx,now,{execution=true}={}){
  const {state,sessionId,taskId,owner,config}=ctx,session=state.sessions?.[sessionId],task=session?.tasks?.find(t=>t.id===taskId),workflow=task?.workflow;
- if(!workflow||session.status!=='active'||session.endRequestedAt||session.parentEndedAt||!['running','awaiting_report'].includes(task.state)||execution&&(task.cancelRequestedAt||task.scopeViolation||task.lifecycleRequest||task.ceoStatus==='blocked'||!Number.isFinite(Date.parse(task.deadlineAt))||Date.parse(now)>=Date.parse(task.deadlineAt)))fail('Current workflow task cannot start native work');
+ if(!workflow||session.status!=='active'||session.endRequestedAt||session.parentEndedAt&&!task.background||!['running','awaiting_report'].includes(task.state)||execution&&(task.cancelRequestedAt||task.scopeViolation||task.lifecycleRequest||task.ceoStatus==='blocked'||!Number.isFinite(Date.parse(task.deadlineAt))||Date.parse(now)>=Date.parse(task.deadlineAt)))fail('Current workflow task cannot start native work');
  const pinned=authority.derive(state,sessionId,taskId,config,owner);
  if(!isDeepStrictEqual(pinned,workflow.authority))fail('Workflow current authority changed; review again');
  const view=ledger.view(workflow.ledger,pinned);

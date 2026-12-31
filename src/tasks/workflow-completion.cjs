@@ -36,7 +36,7 @@ function facts(task,verifiedAt){
 }
 function certify(session,task,authority,current,now,readArchive){
  if(typeof readArchive!=='function')fail('Trusted native release archive verification is required');
- if(!session||session.ownerId!==task.ownerId||session.endRequestedAt||session.parentEndedAt||!timestamp(now)||Date.parse(now)>=Date.parse(task.deadlineAt))fail('Workflow owner session or deadline is no longer current');
+ if(!session||session.ownerId!==task.ownerId||session.endRequestedAt||session.parentEndedAt&&!task.background||!timestamp(now)||Date.parse(now)>=Date.parse(task.deadlineAt))fail('Workflow owner session or deadline is no longer current');
  if(!receipts.verify(task,authority,current).complete)fail('Workflow native graph is not verified complete');
  const {rows,seal}=facts(task,now);
  for(const {role,release} of rows){

@@ -34,7 +34,7 @@ function createWorkflowRoute({authenticate,readConfig,owner}){
  }
  function execution(current){
   const t=current.task,s=current.session;
-  if(t.cancelRequestedAt||t.scopeViolation||t.ceoStatus==='blocked'||s.endRequestedAt||s.parentEndedAt||!Number.isFinite(Date.parse(t.deadlineAt))||Date.now()>=Date.parse(t.deadlineAt))fail('Workflow native execution is cancelled, blocked or past its deadline');
+  if(t.cancelRequestedAt||t.scopeViolation||t.ceoStatus==='blocked'||s.endRequestedAt||s.parentEndedAt&&!t.background||!Number.isFinite(Date.parse(t.deadlineAt))||Date.now()>=Date.parse(t.deadlineAt))fail('Workflow native execution is cancelled, blocked or past its deadline');
  }
  function argv(operation,selected){
   const {role,step,attempt}=selected;

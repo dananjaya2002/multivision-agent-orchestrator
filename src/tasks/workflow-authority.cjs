@@ -39,10 +39,16 @@ function derive(state,sessionId,id,rawConfig,owner){
  }
  const currentApproval=approvals.plan(cfg),pinnedApproval=approvals.pinned(task);
  if(!isDeepStrictEqual(currentApproval,pinnedApproval))fail('Workflow routine approval configuration changed');
- const verifierRoles=plannedScope.testing?(plannedScope.testing_roles||[plannedScope.testing_role]):[];
- const coordinatorId=task.directoryAgentPlan.ceo.id;
+ const scopeFingerprint=hash({owner,taskId:id,projectKey:task.projectKey,projectIdentity:task.projectIdentity,checkout,checkoutMode:task.checkoutMode,artifactIdentity:task.artifactIdentity,
+  originalCheckpoint:task.gitCheckpoint.fingerprint,branch:task.branch||null,worktreeAdmin:task.worktreeAdmin||null,goal:task.goal,approvedAt:task.approvedAt,deadlineAt:task.deadlineAt,scope:plannedScope,
+  filePolicy:task.directoryFilePolicy,teamId:task.directoryTeamId||null,coordinatorRole:task.directoryCoordinatorRole||null,roster,routineApproval:pinnedApproval});
+ return graphAuthority(id,scopeFingerprint,task.directoryAgentPlan,plannedScope);
+}
+function graphAuthority(id,scopeFingerprint,directoryAgentPlan,plannedScope){
+ const roles=Object.keys(directoryAgentPlan).sort(); const verifierRoles=plannedScope.testing?(plannedScope.testing_roles||[plannedScope.testing_role]):[];
+ const coordinatorId=directoryAgentPlan.ceo.id;
  const members=roles.filter(role=>role!=='ceo').map(role=>{
-  const pinned=task.directoryAgentPlan[role];
+  const pinned=directoryAgentPlan[role];
   if(pinned.capabilities.includes('delegate'))fail('Coordinator authority cannot become a workflow specialist');
   // Native directory assignments pin one purpose for a role. Do not advertise
   // a narrower workflow step while the worker would launch with edit/verify
@@ -54,13 +60,21 @@ function derive(state,sessionId,id,rawConfig,owner){
   return {id:pinned.id,capabilities};
  }).filter(member=>member.capabilities.length).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
  const requiredAgentIds=plannedScope.required_roles.map(role=>{
-  const pinned=task.directoryAgentPlan[role];if(!pinned||!members.some(m=>m.id===pinned.id))fail('Required workflow specialist is not eligible');return pinned.id;
+  const pinned=directoryAgentPlan[role];if(!pinned||!members.some(m=>m.id===pinned.id))fail('Required workflow specialist is not eligible');return pinned.id;
  }).sort();
  const allowedCapabilities=['edit','read',...(plannedScope.testing?['test']:[])];
  const requiredCapabilities=['edit',...(plannedScope.testing&&(!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
- const scopeFingerprint=hash({owner,taskId:id,projectKey:task.projectKey,projectIdentity:task.projectIdentity,checkout,checkoutMode:task.checkoutMode,artifactIdentity:task.artifactIdentity,
-  originalCheckpoint:task.gitCheckpoint.fingerprint,branch:task.branch||null,worktreeAdmin:task.worktreeAdmin||null,goal:task.goal,approvedAt:task.approvedAt,deadlineAt:task.deadlineAt,scope:plannedScope,
-  filePolicy:task.directoryFilePolicy,teamId:task.directoryTeamId||null,coordinatorRole:task.directoryCoordinatorRole||null,roster,routineApproval:pinnedApproval});
  return {taskId:id,scopeFingerprint,coordinatorId,allowedCapabilities,requiredCapabilities,requiredAgentIds,members};
 }
-module.exports={derive};
+function preview(id,scopeFingerprint,rawConfig,plannedScope,team){
+ if(team?.soloId)fail('Workflow requires a delegating Codex team, not solo work');
+ const cfg=coordinator.project(rawConfig,team?.coordinatorRole),normalized=syntax.normalize(plannedScope,true,cfg.agents.map(a=>a.role)),roster=identities.directoryRoster(rawConfig,normalized,team),ids=new Set();
+ if(!roster.ceo)fail('Workflow requires a reviewed coordinator');
+ for(const [role,pinned] of Object.entries(roster)){
+  const agent=cfg.agents.find(a=>a.role===role);
+  if(!agent||!hex(pinned.id,16)||ids.has(pinned.id)||pinned.runtime!=='codex'||!profiles.supportsDirectoryRuntime(agent))fail('Workflow is not verified for this selected native runtime');
+  ids.add(pinned.id);
+ }
+ return {authority:graphAuthority(id,scopeFingerprint,roster,normalized),roster};
+}
+module.exports={derive,preview};
