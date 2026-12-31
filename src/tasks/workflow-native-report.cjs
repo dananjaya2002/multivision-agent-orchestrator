@@ -36,7 +36,8 @@ function derive(task,role,worker,nativeFinal,after){
    else if(report.outcome==='failed'&&claim.passed===false&&qa.checks.some(check=>check.exit_code!==0)){outcome='failed';evidenceKind='verified_test_failure';reason='verified_native_command_failure';}
    else reason='contradictory_or_blocked_check_report';
   }else reason='native_command_or_checkout_evidence_unverified';
- }else if(openCode&&(report.outcome!=='completed'||nativeEvidence.writeStatus!=='observed_write'||observation.changedCount===0))reason='native_editor_requires_owner_review';
+ }else if(openCode&&(report.outcome!=='completed'||nativeEvidence.writeStatus!=='observed_write'||observation.changedCount===0))
+  reason=observation.changedCount===0?'native_editor_no_observed_edit':nativeEvidence.writeStatus!=='observed_write'?'native_editor_write_receipt_missing':'native_editor_requires_owner_review';
  else if(report.outcome==='completed'&&(step.capability==='read'||observation.changedCount>0)){
   outcome='succeeded';evidenceKind=step.capability==='read'?'verified_read_report':'verified_edit_checkpoint';reason=step.capability==='read'?'exact_native_read_report':'observed_edit_delta';
  }else if(report.outcome==='failed'&&observation.changedCount===0){outcome='failed';evidenceKind='verified_failed_report';reason='verified_failed_report_without_delta';}

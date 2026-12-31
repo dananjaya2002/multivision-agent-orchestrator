@@ -44,6 +44,7 @@ test('ordinary directory prompt applies only the pinned editor guidance, without
  assert.ok(prompt.endsWith(report));
  assert.doesNotMatch(prompt,/Unrelated instruction/);
  assert.doesNotMatch(directoryPrompt({},'writer',detail,report),/Owner instructions/);
+ const reviewed=directoryPrompt({...task,workflow:{schema:1}},'writer',detail,report);assert.match(reviewed,/native edit or write tool call/i);assert.match(reviewed,/reading or describing.*not a completed edit/i);assert.match(reviewed,/Status: blocked/);assert.doesNotMatch(prompt,/reading or describing.*not a completed edit/i);
 });
 
 test('a v2 read is verified against only the current native session, prompt, model and authorized file',t=>{

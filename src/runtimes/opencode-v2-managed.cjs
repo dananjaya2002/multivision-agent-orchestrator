@@ -138,6 +138,7 @@ function directoryPrompt(task,role,detail,reportInstruction){
   'NEW ASSIGNMENT: your startup acknowledgment is finished. Do not repeat ROLE_READY or any previous readiness text. Use native file tools now to complete this objective.',
   'Work only inside the approved current directory. Create or edit as many files and subdirectories as the objective needs using native file tools. Preserve unrelated work; prefer targeted edits for existing files. Follow native approval prompts; never approve them yourself. No shell, external directories, other agents, or writes to report files.',
   'Objective: '+detail,
+  task.workflow?'For this reviewed Edit step, a needed file change requires a native edit or write tool call and a successful result. Reading or describing a change is not a completed edit. If the tool cannot make the approved change, report Status: blocked. Do not retry or pretend it happened.':null,
   c().ownerGuidanceText(task.directoryAgentPlan?.[role]?.guidance),
   reportInstruction
  ].filter(Boolean).join('\n');
