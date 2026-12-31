@@ -84,40 +84,52 @@ test('offline npm archive installs into an isolated prefix and reports its packa
     assert.match(result, /Connections separates availability/);
     assert.match(result, /Owner dashboard reviews bulk recovery/);
     assert.match(result, /Preferences creates a named starter team/);
-    // Exercise the exact installed entry point in a disposable owner home.
-    // Mock only native Herdr startup; no real runtime or project data.
-    const project=path.join(work,'fixture-project');
-    fs.mkdirSync(project);
-    execFileSync(process.execPath,[installed,'project','init','demo',project],options);
-    const preload=path.join(work,'owner-terminal.cjs');
-    fs.writeFileSync(preload,'Object.defineProperty(process.stdin,"isTTY",{value:true});Object.defineProperty(process.stdout,"isTTY",{value:true});'+
-      'require('+JSON.stringify(path.join(packageRoot,'src/setup/herdr-lifecycle.cjs'))+').createHerdrLifecycle=()=>({available:false,close:()=>{}});');
-    const dashboard=spawn(process.execPath,['--require',preload,installed],{...options,stdio:['ignore','pipe','pipe'],windowsHide:true});
-    const exited=new Promise(resolve=>dashboard.once('close',resolve));
-    try{
-      const {origin,key}=await new Promise((resolve,reject)=>{
-        let out='';const timer=setTimeout(()=>reject(Error('Installed owner dashboard failed to start')),10000);
-        dashboard.once('error',e=>{clearTimeout(timer);reject(e);});
-        dashboard.once('exit',code=>{clearTimeout(timer);reject(Error('Installed dashboard exited '+code));});
-        dashboard.stdout.on('data',data=>{
-          out+=data;const match=/Open privately: (http:\/\/127\.0\.0\.1:\d+)\/#k=([A-Za-z0-9_-]{22})/.exec(out);
-          if(match){clearTimeout(timer);resolve({origin:match[1],key:match[2]});}
+    // Native project setup is currently Windows-only. On other platforms,
+    // verify the real installed CLI fails closed without writing owner state.
+    // Browser asset tests above and npm uninstall below still run everywhere.
+    if(process.platform!=='win32'){
+      const project=path.join(work,'fixture-project');
+      fs.mkdirSync(project);
+      assert.throws(()=>execFileSync(process.execPath,[installed,'project','init','demo',project],options),
+        error=>error.status===1 && /MultiVision setup requires Windows\./.test(String(error.stderr)));
+      assert.deepEqual(fs.readdirSync(home), [], 'Unsupported-platform setup must leave owner data unchanged');
+      assert.deepEqual(fs.readdirSync(project), [], 'Unsupported-platform setup must leave project data unchanged');
+    }else{
+      // Exercise the exact installed entry point in a disposable owner home.
+      // Mock only native Herdr startup; no real runtime or project data.
+      const project=path.join(work,'fixture-project');
+      fs.mkdirSync(project);
+      execFileSync(process.execPath,[installed,'project','init','demo',project],options);
+      const preload=path.join(work,'owner-terminal.cjs');
+      fs.writeFileSync(preload,'Object.defineProperty(process.stdin,"isTTY",{value:true});Object.defineProperty(process.stdout,"isTTY",{value:true});'+
+        'require('+JSON.stringify(path.join(packageRoot,'src/setup/herdr-lifecycle.cjs'))+').createHerdrLifecycle=()=>({available:false,close:()=>{}});');
+      const dashboard=spawn(process.execPath,['--require',preload,installed],{...options,stdio:['ignore','pipe','pipe'],windowsHide:true});
+      const exited=new Promise(resolve=>dashboard.once('close',resolve));
+      try{
+        const {origin,key}=await new Promise((resolve,reject)=>{
+          let out='';const timer=setTimeout(()=>reject(Error('Installed owner dashboard failed to start')),10000);
+          dashboard.once('error',e=>{clearTimeout(timer);reject(e);});
+          dashboard.once('exit',code=>{clearTimeout(timer);reject(Error('Installed dashboard exited '+code));});
+          dashboard.stdout.on('data',data=>{
+            out+=data;const match=/Open privately: (http:\/\/127\.0\.0\.1:\d+)\/#k=([A-Za-z0-9_-]{22})/.exec(out);
+            if(match){clearTimeout(timer);resolve({origin:match[1],key:match[2]});}
+          });
         });
-      });
-      const headers={'X-Herdr-Dashboard':'1','X-MultiVision-Owner':key};
-      const unauthorized=await fetch(origin+'/api/config',{headers:{'X-Herdr-Dashboard':'1'}});
-      assert.equal(unauthorized.status,403);
-      const info=await (await fetch(origin+'/api/config',{headers})).json();
-      assert.equal((await fetch(origin+'/api/idle-cleanup',{headers:{'X-Herdr-Dashboard':'1'}})).status,403);
-      const idleResponse=await fetch(origin+'/api/idle-cleanup',{headers});assert.equal(idleResponse.status,200);const idle=await idleResponse.json();assert.equal(idle.enabled,false);assert.equal(idle.last,null);
-      assert.equal(info.historyOnly,true);assert.equal(info.canSubmit,false);assert.equal(info.canArchiveTasks,true);
-      const response=await fetch(origin+'/api/tasks',{headers:{...headers,Origin:origin,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({goal:'Must not run from implicit overview'})});
-      assert.equal(response.status,403);
-      const html=await(await fetch(origin)).text();
-      assert.match(html,/id="close-all-workspaces"/);assert.match(html,/id="resource-tree"/);
-      assert.match(html,/<button[^>]*id="refresh-team-recovery"[^>]*>/);
-      assert.match(html,/<button[^>]*id="bulk-review"[^>]*>/);assert.match(html,/id="remove-all-tasks"/);
-    }finally{if(dashboard.exitCode===null&&dashboard.signalCode===null)dashboard.kill();await exited;}
+        const headers={'X-Herdr-Dashboard':'1','X-MultiVision-Owner':key};
+        const unauthorized=await fetch(origin+'/api/config',{headers:{'X-Herdr-Dashboard':'1'}});
+        assert.equal(unauthorized.status,403);
+        const info=await (await fetch(origin+'/api/config',{headers})).json();
+        assert.equal((await fetch(origin+'/api/idle-cleanup',{headers:{'X-Herdr-Dashboard':'1'}})).status,403);
+        const idleResponse=await fetch(origin+'/api/idle-cleanup',{headers});assert.equal(idleResponse.status,200);const idle=await idleResponse.json();assert.equal(idle.enabled,false);assert.equal(idle.last,null);
+        assert.equal(info.historyOnly,true);assert.equal(info.canSubmit,false);assert.equal(info.canArchiveTasks,true);
+        const response=await fetch(origin+'/api/tasks',{headers:{...headers,Origin:origin,'Content-Type':'application/json'},method:'POST',body:JSON.stringify({goal:'Must not run from implicit overview'})});
+        assert.equal(response.status,403);
+        const html=await(await fetch(origin)).text();
+        assert.match(html,/id="close-all-workspaces"/);assert.match(html,/id="resource-tree"/);
+        assert.match(html,/<button[^>]*id="refresh-team-recovery"[^>]*>/);
+        assert.match(html,/<button[^>]*id="bulk-review"[^>]*>/);assert.match(html,/id="remove-all-tasks"/);
+      }finally{if(dashboard.exitCode===null&&dashboard.signalCode===null)dashboard.kill();await exited;}
+    }
     assert.doesNotMatch(result, /# SKIP|[▲✖] skip/i);
   }
   await npm('uninstall', '--global', '--prefix', prefix, manifest.name);
