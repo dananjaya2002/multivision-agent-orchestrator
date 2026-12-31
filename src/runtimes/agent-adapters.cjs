@@ -2,7 +2,7 @@
 // Trusted, static harness allowlist. Never load a plugin path, executable or
 // arguments from a task or worker report. Owner authentication is separate.
 const {harnessId,recordHarnessId,sameRecordedHarness:sameHarness,plan,assertAdapterContract}=require('./runtime-policy.cjs');
-const {descriptor,recordVersion}=require('./runtime-contract.cjs');
+const {descriptor,recordVersion,assertTaskVersion}=require('./runtime-contract.cjs');
 const loaders=Object.freeze({codex:()=>require('./codex.cjs'),opencode:()=>require('./opencode.cjs')});
 function resolve(id){
  id=harnessId(id);
@@ -33,5 +33,6 @@ function assertTaskRole(task,role,id){
  }
  if(task?.harnessPlan){if(task.harnessPlan[role]!==id)throw new Error('Configured harness differs from the owner task harness plan');}
  else if(id!=='codex')throw new Error('OpenCode requires a newly registered explicit multi-harness task');
+ assertTaskVersion(task,role,id);
 }
 module.exports={resolve,forRole,forRecord,assertLive,list,sameHarness,plan,assertTaskRole};

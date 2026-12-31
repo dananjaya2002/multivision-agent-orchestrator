@@ -229,3 +229,11 @@ test('terminal mismatch at the final pane check blocks rename and stays blocked 
 });
 
 test.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+
+test('wrong owner task runtime contract version blocks startup before any Herdr command',async()=>{
+ await reset();
+ await c.withState(st=>{st.sessions[sid].tasks[0].runtimeContractPlan={ceo:{runtime:'codex',version:2}};});
+ let contacted=false;
+ await intercept(()=>{contacted=true;throw Error('Synthetic unexpected Herdr call');},()=>assert.rejects(start(),/runtime contract version/i));
+ assert.equal(contacted,false);assert.equal(readOwner().ceo,null);
+});

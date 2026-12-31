@@ -32,6 +32,7 @@ function derive(state,sessionId,id,rawConfig,owner,{mixed=false}={}){
  for(const role of roles){
   const pinned=task.directoryAgentPlan[role],current=fresh[role],agent=cfg.agents.find(a=>a.role===role);
   if(!agent||!hex(pinned?.id,16)||ids.has(pinned.id)||!isDeepStrictEqual(boundFields(pinned),boundFields(current))||!isDeepStrictEqual(task.directoryCapabilityPlan[role],profiles.capabilitiesFor(agent))||task.permissionProfilePlan[role]!==profiles.identity(agent))fail('Workflow pinned agent, model or capability changed');
+  require('../runtimes/runtime-contract.cjs').assertTaskVersion(task,role,pinned.runtime);
   // Initial integration admits only the already established Codex directory
   // lane. Never silently replace a selected mixed-runtime team member.
   const codex=pinned.runtime==='codex'&&(task.harnessPlan?.[role]||'codex')==='codex'&&profiles.supportsDirectoryRuntime(agent);
@@ -43,7 +44,7 @@ function derive(state,sessionId,id,rawConfig,owner,{mixed=false}={}){
  if(!isDeepStrictEqual(currentApproval,pinnedApproval))fail('Workflow routine approval configuration changed');
  const scopeFingerprint=hash({owner,taskId:id,projectKey:task.projectKey,projectIdentity:task.projectIdentity,checkout,checkoutMode:task.checkoutMode,artifactIdentity:task.artifactIdentity,
   originalCheckpoint:task.gitCheckpoint.fingerprint,branch:task.branch||null,worktreeAdmin:task.worktreeAdmin||null,goal:task.goal,approvedAt:task.approvedAt,deadlineAt:task.deadlineAt,scope:plannedScope,
-  filePolicy:task.directoryFilePolicy,teamId:task.directoryTeamId||null,coordinatorRole:task.directoryCoordinatorRole||null,roster,routineApproval:pinnedApproval});
+  filePolicy:task.directoryFilePolicy,teamId:task.directoryTeamId||null,coordinatorRole:task.directoryCoordinatorRole||null,roster,routineApproval:pinnedApproval,...(Object.hasOwn(task,'runtimeContractPlan')?{runtimeContractPlan:task.runtimeContractPlan}:{})});
  return graphAuthority(id,scopeFingerprint,task.directoryAgentPlan,plannedScope);
 }
 function graphAuthority(id,scopeFingerprint,directoryAgentPlan,plannedScope){

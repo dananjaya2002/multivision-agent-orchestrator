@@ -319,3 +319,15 @@ test('each authorized task detail projects workflow once and a fresh read fails 
  assert.equal(status.view(f.task,{summary:true}).graph_status,'unverified');assert.equal(history.ownerArchivePlan(f.state,owner,{ids:[f.task.id]}).blocked,1);
  for(const malformed of [false,null,{}]){f.task.workflow.proofs=malformed;assert.equal(status.view(f.task,{summary:true}).graph_status,'unverified');}
 });
+test('manager pins the exact task runtime contract, denies caller pins and binds it to reviewed workflow authority',async()=>{
+ const f=await fixture(),contract=require('../src/runtimes/runtime-contract.cjs'),authority=require('../src/tasks/workflow-authority.cjs');
+ for(const [role,agent] of Object.entries(f.task.directoryAgentPlan))assert.deepEqual(f.task.runtimeContractPlan[role],{runtime:agent.runtime,version:1});
+ assert.doesNotThrow(()=>contract.assertTaskVersion(f.task,'qa','codex'));
+ const before=authority.derive(f.state,f.sid,f.task.id,c.config(),owner);
+ assert.equal(before.scopeFingerprint,f.task.workflow.authority.scopeFingerprint);
+ const legacy=structuredClone(f.state),old=legacy.sessions[f.sid].tasks[0];delete old.runtimeContractPlan;
+ assert.notEqual(authority.derive(legacy,f.sid,old.id,c.config(),owner).scopeFingerprint,before.scopeFingerprint);
+ const stale=structuredClone(f.state),changed=stale.sessions[f.sid].tasks[0];changed.runtimeContractPlan.qa.version=2;
+ assert.throws(()=>authority.derive(stale,f.sid,changed.id,c.config(),owner),/runtime contract version/i);
+ await assert.rejects(manager.requestTask({session_id:f.sid,runtimeContractPlan:{qa:{runtime:'codex',version:2}}}),/private dashboard approval/);
+});

@@ -190,3 +190,15 @@ test('owned native record compatibility pins reject incompatible versions before
  }
  assert.equal(R.forRecord({}),R.resolve('codex'));
 });
+test('owner task runtime contract plan is exact per role while old v1 tasks retain compatibility',()=>{
+ const contract=require('../src/runtimes/runtime-contract.cjs');
+ const plan=contract.taskPlan({ceo:'codex',engineer:'opencode',qa:'codex'});
+ assert.deepEqual(plan,{ceo:{runtime:'codex',version:1},engineer:{runtime:'opencode',version:1},qa:{runtime:'codex',version:1}});
+ assert.doesNotThrow(()=>R.assertTaskRole({},'qa','codex'));
+ assert.doesNotThrow(()=>R.assertTaskRole({harnessPlan:{engineer:'opencode'}},'engineer','opencode'));
+ assert.doesNotThrow(()=>R.assertTaskRole({runtimeContractPlan:plan},'qa','codex'));
+ for(const invalid of [null,{}, {qa:{runtime:'codex',version:2}},{qa:{runtime:'opencode',version:1}},{qa:{runtime:'codex',version:'1'}},{qa:{runtime:'codex',version:1,extra:true}},{qa:null}]){
+  assert.throws(()=>R.assertTaskRole({runtimeContractPlan:invalid},'qa','codex'),/runtime contract version/i);
+ }
+ assert.throws(()=>contract.taskPlan({qa:'copilot'}),/Unsupported agent harness/);
+});
