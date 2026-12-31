@@ -30,6 +30,6 @@ function observe(task,capability,before,after){
  const same=scope.sameCheckout(before,after);
  if(same!==(delta.length===0))throw Error('Workflow checkout fingerprint does not match the observed file changes');
  if(capability!=='edit'&&!same)throw Error('Workflow inspection or verification changed the checkout');
- return {kind:plain?'directory':'git',beforeFingerprint:before.fingerprint,afterFingerprint:after.fingerprint,indexFingerprint:before.indexFingerprint,changedCount:delta.length,deltaSha256:sha(delta)};
+ return {kind:plain?'directory':'git',beforeFingerprint:before.fingerprint,afterFingerprint:after.fingerprint,indexFingerprint:before.indexFingerprint,beforeManifestSha256:sha(beforeRows),afterManifestSha256:sha(afterRows),changedCount:delta.length,deltaSha256:sha(delta)};
 }
 module.exports={observe};

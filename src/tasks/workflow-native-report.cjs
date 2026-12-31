@@ -43,7 +43,12 @@ function derive(task,role,worker,nativeFinal,after){
  const identity={stepId:step.id,agentId:attempt.agentId,attemptId:attempt.attemptId,assignmentId,taskId:task.id,planFingerprint:plan.fingerprint};
  const receiptSha256=V.digest({...identity,worker:{name:record.name,paneId:record.paneId,workspaceId:record.workspaceId,initializationToken:record.initializationToken,nativeSessionId:worker.nativeSessionId||worker.codexSessionId||worker.initializationTranscriptId||null},reportSha256:saved.reportSha256});
  if(attempt.status==='running'&&attempt.acknowledgementSha256!==receiptSha256)fail('Workflow native acknowledgement no longer matches the exact collected assignment');
- const evidenceSha256=V.digest({...identity,receiptSha256,reportSha256:saved.reportSha256,observation,outcome,evidenceKind,reason,executionSha256});
- return {acknowledgement:{...identity,receiptSha256},settlement:{...identity,outcome,evidenceKind,reportSha256:saved.reportSha256,evidenceSha256},observation,reason,executionSha256};
+ const acknowledgement={...identity,receiptSha256},settlement={...identity,outcome,evidenceKind,reportSha256:saved.reportSha256};
+ const evidenceSha256=evidenceFingerprint({acknowledgement,settlement,observation,reason,executionSha256});
+ return {acknowledgement,settlement:{...settlement,evidenceSha256},observation,reason,executionSha256};
 }
-module.exports={derive};
+function evidenceFingerprint({acknowledgement,settlement,observation,reason,executionSha256}){
+ const {stepId,agentId,attemptId,assignmentId,taskId,planFingerprint,outcome,evidenceKind,reportSha256}=settlement;
+ return V.digest({stepId,agentId,attemptId,assignmentId,taskId,planFingerprint,receiptSha256:acknowledgement.receiptSha256,reportSha256,observation,outcome,evidenceKind,reason,executionSha256});
+}
+module.exports={derive,evidenceFingerprint};

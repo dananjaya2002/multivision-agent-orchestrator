@@ -3,7 +3,7 @@ const {test,after}=require('node:test'),assert=require('node:assert/strict'),fs=
 const temp=fs.realpathSync.native(os.tmpdir()),root=fs.realpathSync.native(fs.mkdtempSync(path.join(temp,'mv-workflow-native-')));
 process.env.HSO_TEST_MODE='1';process.env.HSO_DATA_DIR=path.join(root,'data');process.env.HSO_CONFIG=path.join(root,'organization.json');process.env.CODEX_HOME=path.join(root,'synthetic-codex');process.env.HSO_MOCK_HERDR=path.join(__dirname,'mock-herdr.cjs');process.env.HSO_MOCK_HERDR_STATE=path.join(root,'mock.json');fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify({count:0,workspaces:[],panes:[],agents:[],calls:[],fixtureEndpointReady:true}));
 fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify({ceoFirst:true,maxActiveSpecialists:2,idleWorkerMinutes:30,useModelOverrides:false,agents:['ceo','engineer','qa','notetaker'].map(role=>({role,model:'choose-with-codex',effort:'low',instructions:role+'.md'})),projects:[]}));
-const c=require('../src/common.cjs'),manager=require('../src/manager.cjs'),here=require('../src/tasks/current-folder-task.cjs'),attachment=require('../src/tasks/workflow-attachment.cjs'),ledger=require('../src/tasks/workflow-ledger.cjs'),native=require('../src/tasks/workflow-native-report.cjs');
+const c=require('../src/common.cjs'),manager=require('../src/manager.cjs'),here=require('../src/tasks/current-folder-task.cjs'),attachment=require('../src/tasks/workflow-attachment.cjs'),ledger=require('../src/tasks/workflow-ledger.cjs'),native=require('../src/tasks/workflow-native-report.cjs'),receipts=require('../src/tasks/workflow-receipts.cjs');
 const A=require('../src/assignments/assignment-evidence.cjs'),T=require('../src/assignments/assignment-attempts.cjs'),V=require('../src/evidence/execution-verification.cjs'),F=require('./execution-fixture.cjs'),R=require('../src/tasks/report-files.cjs'),dir=require('../src/tasks/directory-checkpoint.cjs');
 const owner=c.localOwnerId(),now=()=>new Date().toISOString(),id=()=>crypto.randomBytes(12).toString('hex');let count=0;
 after(()=>{assert.equal(path.dirname(root),temp);assert.ok(path.basename(root).startsWith('mv-workflow-native-'));fs.rmSync(root,{recursive:true,force:true});});
@@ -17,7 +17,7 @@ function settled(f,role,stepId,{outcome='completed',edit=false,qa,checks=[],unce
  const file=R.workerCapture(t,role,final);t.workerReports??={};t.workerReports[role]=file;t.reportsRead??={};t.reportsRead[role]=now();t.delegations[role]='done';A.record(t,role,report,after,now());const receipt=qa?V.capture(worker,t,report,after,now()):null;T.record(t,role,report,final,file,receipt,now());return {worker,after,final,file,assignmentId,attemptId,role};
 }
 const derive=(f,s)=>native.derive(f.task,s.role,s.worker,s.final,s.after);
-function finish(f,s){const proof=derive(f,s);change(f.task,{kind:'acknowledge',proof:proof.acknowledgement});change(f.task,{kind:'settle',proof:proof.settlement});return proof;}
+function finish(f,s){return receipts.record(f.task,f.task.workflow.authority,s.role,s.worker,s.final,s.after,now());}
 
 test('exact synthetic native final, owned report and actual checkpoint settle the same uncertain read attempt only once',async()=>{
  const f=await fixture(),s=settled(f,'notetaker','read',{uncertain:true}),p=derive(f,s);assert.equal(p.settlement.outcome,'succeeded');assert.equal(p.settlement.evidenceKind,'verified_read_report');assert.equal(p.acknowledgement.assignmentId,s.assignmentId);assert.equal(p.acknowledgement.attemptId,s.attemptId);assert.equal(p.observation.changedCount,0);
@@ -39,4 +39,18 @@ test('test step requires matching native command execution and checkpoint; quali
  const stale=pass.task.qaExecutionEvidence.checkoutFingerprint;pass.task.qaExecutionEvidence.checkoutFingerprint='0'.repeat(64);assert.equal(derive(pass,s).settlement.outcome,'blocked');pass.task.qaExecutionEvidence.checkoutFingerprint=stale;finish(pass,s);assert.equal(ledger.view(pass.task.workflow.ledger,pass.task.workflow.authority).status,'completed');
  const qualitative=await ready(),m=settled(qualitative,'qa','test');assert.equal(derive(qualitative,m).settlement.outcome,'blocked');
  const failure=await ready(),n=settled(failure,'qa','test',{outcome:'failed',qa:{passed:false,commands:['node --test'],exitCodes:[1]},checks:[{command:'node --test',argv:['node','--test'],exitCode:1}]});assert.equal(derive(failure,n).settlement.evidenceKind,'verified_test_failure');
+});
+
+test('durable receipt ledger binds every settled native attempt, previous checkout, and historical report bytes',async()=>{
+ const f=await fixture(),read=settled(f,'notetaker','read');finish(f,read);assert.equal(receipts.verify(f.task,f.task.workflow.authority,read.after).complete,false);
+ const before=structuredClone(f.task.workflow);fs.writeFileSync(path.join(f.project,'sample.txt'),'unreviewed intervention');const edit=settled(f,'engineer','edit',{edit:true}),pending=structuredClone(f.task.workflow);
+ assert.throws(()=>finish(f,edit),/continuity/i);assert.deepEqual(f.task.workflow,pending);assert.equal(before.proofs.length,1);
+ const g=await fixture(),r=settled(g,'notetaker','read');finish(g,r);const e=settled(g,'engineer','edit',{edit:true});finish(g,e);
+ const q=settled(g,'qa','test',{qa:{passed:true,commands:['node --test'],exitCodes:[0]},checks:[{command:'node --test',argv:['node','--test'],exitCode:0}]});finish(g,q);assert.equal(receipts.verify(g.task,g.task.workflow.authority,q.after).complete,true);assert.equal(g.task.workflow.proofs.length,3);
+ const corrupted=structuredClone(g.task);corrupted.workflow.proofs[0].observation.deltaSha256='f'.repeat(64);assert.throws(()=>receipts.verify(corrupted,corrupted.workflow.authority,q.after),/receipt|fingerprint/i);
+ const missing=structuredClone(g.task);missing.workflow.proofs.pop();assert.throws(()=>receipts.verify(missing,missing.workflow.authority,q.after),/receipt/i);
+ const alteredStatus=structuredClone(g.task);alteredStatus.assignmentAttempts.find(x=>x.id===r.assignmentId).status='failed';assert.throws(()=>receipts.verify(alteredStatus,alteredStatus.workflow.authority,q.after),/historical report/i);
+ const changed=structuredClone(g.task.workflow.authority);changed.scopeFingerprint='f'.repeat(64);assert.throws(()=>receipts.verify(g.task,changed,q.after),/authority/i);
+ fs.appendFileSync(r.file,'tampered historical report');assert.throws(()=>receipts.verify(g.task,g.task.workflow.authority,q.after),/report/i);fs.writeFileSync(r.file,r.final);
+ fs.writeFileSync(path.join(g.project,'sample.txt'),'modified after tests');assert.throws(()=>receipts.verify(g.task,g.task.workflow.authority,dir.inspect(g.project)),/continuity/i);
 });
