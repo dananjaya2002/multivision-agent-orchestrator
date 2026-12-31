@@ -11,6 +11,7 @@ Consolidates architecture, coordinated workflows and runtime reliability improve
 - Make durable state updates more efficient while preserving existing JSON compatibility and exact no-op bytes. Keep reset backups recoverable with atomic journals and verified ownership.
 - Add `multivision setup blockers` to explain setup/removal blockers and extend reviewed ending-team reconciliation without deleting historical records. Unverified active work remains protected.
 - Retry transient Windows Herdr tab identification once without launching duplicates or weakening verification, and show consistent feedback in Overview and Tasks.
+- In guided removal, optionally delete individually reviewed local settings, task history, compatibility data, caches and diagnostics only after successful package removal; preserve project folders, worktrees and unrecognized data. Report an already-stopped Herdr server accurately without assuming ownership.
 - Centralize versioned runtime contracts and native executable discovery. Windows remains the primary native installation platform; offline Linux checks cover supported portable boundaries, not full native Windows-feature parity.
 
 ## 1.0.14
