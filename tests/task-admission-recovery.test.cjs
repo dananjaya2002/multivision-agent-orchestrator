@@ -263,3 +263,61 @@ test('ordinary blocked or malformed admission is visible as owner review without
  await history.cancel(id,taskId);
  assert.equal(read().monitoring.blockers.some(b=>b.code==='task_launch_blocked'),false);
 });
+
+test('malformed or unfenced runner reservations must not be silently erased or claimed by a late child',async t=>{
+ const id='admission_ambiguous_runner_123';await m.registerSession({session_id:id,cwd:project});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected launch from ambiguous reservation');});
+ const prior=process.env.HSO_RUNNER_LAUNCH_ID;
+ try{
+  const fence={id:'fixture-invalid-fence',ownerPid:process.pid,createdAt:c.ISO()};
+  await c.withState(st=>{st.sessions[id].runnerPid=-1;st.sessions[id].runnerLaunch=fence;});
+  const before=c.readState().sessions[id];
+  process.env.HSO_RUNNER_LAUNCH_ID=fence.id;await runner.runSession(id);
+  assert.deepEqual(c.readState().sessions[id],before);
+  delete process.env.HSO_RUNNER_LAUNCH_ID;
+  await assert.rejects(m.requestTask(input(id)),/runner reservation.*unverified/i);
+  await c.withState(st=>{st.sessions[id].runnerPid=null;});
+  const malformed=c.readState().sessions[id];
+  const sweep=await runner.sweep();assert.equal(sweep.exit_code,1);
+  assert.deepEqual(c.readState().sessions[id],malformed);
+  await c.withState(st=>{st.sessions[id].runnerPid=-1;delete st.sessions[id].runnerLaunch;});
+  const legacy=c.readState().sessions[id];await runner.runSession(id);
+  assert.deepEqual(c.readState().sessions[id],legacy);
+  assert.equal(spawn.mock.callCount(),0);
+  await c.withState(st=>{st.sessions[id].runnerPid=null;});
+ }finally{if(prior===undefined)delete process.env.HSO_RUNNER_LAUNCH_ID;else process.env.HSO_RUNNER_LAUNCH_ID=prior;}
+});
+
+test('a valid interrupted fence must be recovered before another task can be admitted, while a live fence is preserved',async t=>{
+ const id='admission_valid_fence_review_123';await m.registerSession({session_id:id,cwd:project});
+ const dead=2147483646,live=2147483645,launch={id:'ef'.repeat(16),ownerPid:process.pid,createdAt:c.ISO()};
+ const active=c.runnerActive;t.mock.method(c,'runnerActive',pid=>pid===dead?false:pid===live?true:active(pid));
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Sweep must not launch native work');});
+ await c.withState(st=>{const s=st.sessions[id];s.runnerPid=live;s.runnerLaunch=launch;});
+ await runner.sweep();const retained=c.readState().sessions[id];assert.equal(retained.runnerPid,live);assert.deepEqual(retained.runnerLaunch,launch);
+ await c.withState(st=>{st.sessions[id].runnerPid=dead;});
+ await assert.rejects(m.requestTask(input(id)),/runner reservation.*interrupted/i);
+ assert.equal(c.readState().sessions[id].tasks.length,0);
+ const result=await runner.sweep();assert.equal(result.exit_code,0);const recovered=c.readState().sessions[id];assert.equal(recovered.runnerPid,null);assert.equal(recovered.runnerLaunch,undefined);
+ const receipt=await m.requestTask(input(id));assert.equal(receipt.state,'queued');assert.equal(c.readState().sessions[id].tasks.length,1);assert.equal(spawn.mock.callCount(),0);
+ await history.cancel(id,receipt.task_id);
+});
+
+test('a fence appearing after admission preparation is not overwritten by the launch reservation',async t=>{
+ const id='admission_raced_fence_123';await m.registerSession({session_id:id,cwd:project});
+ const dead=2147483646,launch={id:'fa'.repeat(16),ownerPid:process.pid,createdAt:c.ISO()},active=c.runnerActive;
+ t.mock.method(c,'runnerActive',pid=>pid===dead?false:active(pid));
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected replacement launch');});
+ const actual=c.withState;let injected=false;
+ const transaction=t.mock.method(c,'withState',async (...args)=>{const result=await actual(...args);
+  const live=c.readState().sessions[id];if(!injected&&live?.tasks[0]?.admission?.phase==='ready'){
+   injected=true;await actual(st=>{const s=st.sessions[id];s.runnerPid=dead;s.runnerLaunch=launch;});
+  }return result;});
+ const old=process.env.HSO_TEST_MODE;let receipt;
+ try{process.env.HSO_TEST_MODE='0';receipt=await m.requestTask(input(id));}finally{process.env.HSO_TEST_MODE=old;transaction.mock.restore();}
+ assert.equal(injected,true);assert.equal(receipt.launch_status,'unverified');assert.equal(receipt.owner_action_required,true);
+ const saved=c.readState().sessions[id];assert.equal(saved.runnerPid,dead);assert.deepEqual(saved.runnerLaunch,launch);
+ assert.equal(saved.tasks[0].id,receipt.task_id);assert.equal(spawn.mock.callCount(),0);
+ const swept=await runner.sweep();assert.equal(swept.exit_code,0);
+ const recovered=c.readState().sessions[id];assert.equal(recovered.tasks[0].state,'needs_attention');assert.equal(recovered.ceo,null);assert.equal(spawn.mock.callCount(),0);
+});

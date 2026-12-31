@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const crypto=require('node:crypto');
 const c=require('./common.cjs');
+const reservation=require('./recovery/runner-reservation.cjs');
 const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
 const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
@@ -173,6 +174,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(session,clientBinding,st);clients.requireSubmission(session,arg);
   }
+  if(['unverified','legacy_reserved','fenced_dead'].includes(reservation.inspect(session,c.runnerActive)))throw Error('Previous runner reservation is unverified or interrupted; inspect saved work before starting another task.');
   let approvedTeam,directoryTeam=null;
   const capabilityQa=qaGrant?.consume(capabilityQaReview,{session,state:st,cfg:c.config(),project});
   if(teamReview!==undefined){
@@ -283,7 +285,7 @@ async function reopenClosedTeam(s){
  const records=[s.ceo,...Object.values(s.workers||{})].filter(Boolean);
  if(records.some(r=>r.phase!=='exited')||(s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))
   throw new Error('Team has unverified exits or pending work; refusing restart');
- if(s.runnerPid===-1||(s.runnerPid&&c.runnerActive(s.runnerPid)))throw new Error('Previous runner is still active; retry after it settles');
+ if(!reservation.idle(reservation.inspect(s,c.runnerActive)))throw new Error('Previous runner is still active or unverified; retry after it settles');
  const all=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
  if(!Array.isArray(all))throw new Error('Cannot verify live agent roster before reopening');
  const expectedNames=new Set(c.config().agents.map(a=>require('./session-identity.cjs').agentName(s,a.role)));
@@ -307,7 +309,9 @@ async function scheduleRunner(id,runnerEnv={},expectedAdmission=null) {
  await c.withState(async st=>{
   const s=st.sessions[id];if(!s || s.endRequestedAt)return;
   if(expectedAdmission){const task=s.tasks.find(t=>t.id===expectedAdmission.taskId);if(!require('./tasks/task-admission.cjs').same(task,expectedAdmission.attempt,'ready')||task.cancelRequestedAt)return;}
-  if(s.runnerPid===-1 || (s.runnerPid && c.runnerActive(s.runnerPid)))return;
+  const runner=reservation.inspect(s,c.runnerActive);
+  if(['unverified','legacy_reserved','fenced_dead'].includes(runner))throw Error('Previous runner reservation is unverified or interrupted; inspect before launching.');
+  if(!reservation.idle(runner))return;
   s.runnerPid=-1;s.runnerLaunch={id:launchId,ownerPid:process.pid,createdAt:c.ISO()};should=true;
  });
  if(!should)return false;
@@ -361,7 +365,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
   if(!interruptedLaunch&&(!(['incomplete','needs_review'].includes(t.state)||interruptedRetirement)||!t.ceoDispatched||!(evidenceTracked?retryable:unfinished)))throw new Error('Task has no unfinished delegation or evidence gate eligible for continuation');
   if(t.ceoDispatchAttempt?.state==='pending')throw new Error('Coordinator dispatch is unverified; inspect the exact native turn before continuing');
   if(s.tasks.some(x=>x!==t&&(ACTIVE_TASKS.has(x.state)||x.state==='awaiting_owner_approval')))throw new Error('Another task is pending');
-  if(s.runnerPid===-1||(s.runnerPid&&c.runnerActive(s.runnerPid)))throw new Error('Previous runner is still active');
+  if(!reservation.idle(reservation.inspect(s,c.runnerActive)))throw new Error('Previous runner is still active or unverified');
   // Do not queue behind retirement: active tasks intentionally prevent cleanup.
   // A previous release could erase the end flag while the CEO was exiting.
   if(s.status!=='closed'&&s.ceo?.phase==='exiting'&&!s.endRequestedAt){s.endRequestedAt=c.ISO();s.status='ending';}

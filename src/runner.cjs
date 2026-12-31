@@ -4,7 +4,8 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const crypto=require('node:crypto');
 const {agentName}=require('./session-identity.cjs');
-const m=require('./manager.cjs');
+const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
+const reservation=require('./recovery/runner-reservation.cjs');
 const c=require('./common.cjs');
 const adapters=require('./agent-adapters.cjs');
 const workspaceLifecycle=require('./lifecycle/workspace-lifecycle.cjs');
@@ -76,7 +77,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  const roleConfig=c.roleForName(role);
  let s=await getCurrent(sid);let rec=role==='ceo'?s.ceo:s.workers[role];
  let freshCeo=false;
- const currentTask=s.tasks.find(t=>m.ACTIVE_TASKS.has(t.state));
+ const currentTask=s.tasks.find(t=>ACTIVE_TASKS.has(t.state));
  if(currentTask&&Object.hasOwn(currentTask,'approvedTeam')){
   scope.get(currentTask);
   const teams=require('./tasks/task-team.cjs');
@@ -308,7 +309,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
     persistLaunch:()=>saveAgent(sid,role,rec),
     active:()=>{
      const owner=c.readState().sessions[sid],task=owner?.tasks.find(t=>t.id===rec.opencodeV2.taskId);
-     return !!task&&!owner.endRequestedAt&&!task.cancelRequestedAt&&m.ACTIVE_TASKS.has(task.state)&&
+     return !!task&&!owner.endRequestedAt&&!task.cancelRequestedAt&&ACTIVE_TASKS.has(task.state)&&
       (!task.background||Date.now()<Date.parse(task.deadlineAt));
     }
    };
@@ -339,7 +340,7 @@ function roleAcknowledgment(record,token){
 }
 async function initializeAgent(sid,role,rec,s,cwd) {
  const adapter=adapters.forRecord(rec);
- const currentTask=(await getCurrent(sid)).tasks.find(t=>m.ACTIVE_TASKS.has(t.state));
+ const currentTask=(await getCurrent(sid)).tasks.find(t=>ACTIVE_TASKS.has(t.state));
  if(currentTask)projects.assertWorker(currentTask,rec);
  if(rec.initializationAttemptedAt){
   if(!rec.initializationToken)throw new Error(`${role} role initialization was interrupted; inspect its transcript before recovery (prompt will not be resent)`);
@@ -749,9 +750,7 @@ async function runSession(sid){
   const s=st.sessions[sid];if(!s)return false;
   const launchId=process.env.HSO_RUNNER_LAUNCH_ID;
   // Late children cannot claim a newer reservation or start after recovery.
-  if(launchId){if(s.runnerLaunch?.id!==launchId||s.runnerPid!==-1&&s.runnerPid!==process.pid)return false;}
-  else if(s.runnerLaunch)return false;
-  if(s.runnerPid && s.runnerPid!==-1 && s.runnerPid!==process.pid && c.runnerActive(s.runnerPid))return false;
+  if(!reservation.canClaim(s,launchId,process.pid,c.runnerActive))return false;
   s.runnerPid=process.pid;delete s.runnerLaunch;return true;
  });
  if(!acquired)return;
@@ -880,11 +879,13 @@ async function sweepLocked(state,result) {
  const sessions=Object.values(state.sessions);
  if(sessions.some(s=>!s || !Array.isArray(s.tasks)||!s.workers || s.id===undefined))throw new Error('Invalid session registry');
  result.sessions_inspected=sessions.length;
+ const runnerStates=new Map(sessions.map(session=>[session,reservation.inspect(session,c.runnerActive)]));
+ if([...runnerStates.values()].includes('unverified'))throw Error('Unverified runner reservation; preserve saved state for owner review.');
  const localActions=require('./client-auth.cjs').expireProfiles(state);
  // A finite execution lease prevents a forgotten background task from
  // indefinitely delegating more work. Never force-kill an active agent.
  for(const sess of sessions)for(const t of sess.tasks||[]){
-  if(!t.background||!m.ACTIVE_TASKS.has(t.state)||!t.deadlineAt||now<Date.parse(t.deadlineAt))continue;
+  if(!t.background||!ACTIVE_TASKS.has(t.state)||!t.deadlineAt||now<Date.parse(t.deadlineAt))continue;
   if(!t.cancelRequestedAt)t.cancelRequestedAt=c.ISO();
   if(t.state==='queued'){
    t.state='needs_attention';t.error='Execution deadline expired before startup';t.settledAt=c.ISO();
@@ -898,7 +899,7 @@ async function sweepLocked(state,result) {
  // The admitting process may die after committing the task but before launch.
  // Do not guess about a reserved or active runner; its existing fence owns recovery.
  const admission=require('./tasks/task-admission.cjs');
- for(const s of sessions)if(s.status==='active'&&!s.endRequestedAt&&s.runnerPid==null&&!s.runnerLaunch){
+ for(const s of sessions)if(s.status==='active'&&!s.endRequestedAt&&runnerStates.get(s)==='idle'){
   for(const t of s.tasks){
    const a=t.admission;
    if(admission.valid(a)&&['preparing','ready'].includes(a.phase)&&t.state==='queued'&&!t.startedAt&&!t.ceoDispatched&&!t.ceoDispatchAttempt&&!c.runnerActive(a.ownerPid)&&admission.block(t,a.id,'preparation_interrupted'))
@@ -907,11 +908,11 @@ async function sweepLocked(state,result) {
  }
  // Reclaim only a fenced launch whose recorded launcher is demonstrably dead.
  // An old unfenced -1 reservation remains ambiguous and requires owner review.
- for(const s of sessions)if(s.runnerLaunch&&/^[a-f0-9]{32}$/.test(s.runnerLaunch.id)&&((s.runnerPid===-1&&Number.isInteger(s.runnerLaunch.ownerPid)&&s.runnerLaunch.ownerPid>0&&!c.runnerActive(s.runnerLaunch.ownerPid))||(s.runnerPid>0&&!c.runnerActive(s.runnerPid)))){
-  delete s.runnerLaunch;s.runnerPid=null;localActions.push(s.tag+':runner_launch_interrupted');
+ for(const s of sessions)if(runnerStates.get(s)==='fenced_dead'){
+  delete s.runnerLaunch;s.runnerPid=null;runnerStates.set(s,'idle');localActions.push(s.tag+':runner_launch_interrupted');
   for(const t of s.tasks)if(t.state==='queued'){t.state='needs_attention';t.error='Runner launch interrupted before execution; inspect and resume this task';t.runnerLaunchInterruptedAt=c.ISO();t.settledAt=c.ISO();try{require('./tasks/report-store.cjs').record(t);}catch{localActions.push(s.tag+':'+t.id+':launch_metadata_unavailable');}}
  }
- for(const s of sessions)if(s.status!=='closed' && s.runnerPid!==-1 && !c.runnerActive(s.runnerPid)){
+ for(const s of sessions)if(s.status!=='closed' && reservation.idle(runnerStates.get(s))){
   // The child may have claimed the fence, then died before the first task claim.
   // Block only an exact never-started ready admission; no native retry or new authority.
   if(s.status==='active'&&!s.endRequestedAt&&!s.runnerLaunch&&Number.isInteger(s.runnerPid)&&s.runnerPid>0)
@@ -923,10 +924,10 @@ async function sweepLocked(state,result) {
    t.state='needs_attention';t.error='Runner interrupted; inspect saved reports and owned panes before retrying';
    localActions.push(`${s.tag}:runner_interrupted`);
   }
-  s.runnerPid=null;delete s.runnerLaunch;
+  s.runnerPid=null;delete s.runnerLaunch;runnerStates.set(s,'idle');
  }
- for(const s of sessions)if(s.status!=='closed' && s.endRequestedAt &&
-  !s.tasks.some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval') &&
+ for(const s of sessions)if(s.status!=='closed' && s.endRequestedAt && reservation.idle(runnerStates.get(s)) &&
+  !s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval') &&
   ![s.ceo,...Object.values(s.workers)].some(r=>r&&r.phase!=='exited')){
    s.status='closed';s.closedAt=c.ISO();localActions.push(`${s.tag}:closed`);
  }
@@ -949,13 +950,14 @@ async function sweepLocked(state,result) {
  const summary=[...localActions];
  for(const [sid,s] of Object.entries(state.sessions)) {
    if(s.status==='closed'||s.status==='dormant')continue;
+   if(!reservation.idle(reservation.inspect(s,c.runnerActive))){summary.push(s.tag+':runner_pending:deferred');continue;}
    // Do not shut down any agents while a bridge task is still active or a human approval is pending.
    // Recover only a queued continuation with no active runner from the old race.
    // It has not dispatched, so remove it from the execution queue, not its history.
    if(s.endRequestedAt&&s.runnerPid!==-1&&!c.runnerActive(s.runnerPid)){
     for(const t of s.tasks)if(t.state==='queued'&&t.resumePending===true){t.state='incomplete';t.error='Continuation waiting for previous team retirement';require('./tasks/report-store.cjs').record(t);}
    }
-   const active=s.tasks.some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
+   const active=s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
    if(active){summary.push(`${s.tag}:active_task:deferred`);continue;}
    if(s.parentEndedAt&&!s.endRequestedAt){s.endRequestedAt=c.ISO();s.status='ending';summary.push(`${s.tag}:background_settled_cleanup`);}
    const ownerEnded=!!s.endRequestedAt;
@@ -995,8 +997,8 @@ async function sweepIdleLocked(state,result){
  const now=Date.now(),owner=c.localOwnerId(),minutes=c.config().idleWorkerMinutes,eligible=[];
  if(!Number.isFinite(minutes)||minutes<=0)throw Error('Invalid idle cleanup limit');
  for(const [sid,s] of Object.entries(state.sessions)){
-  if(s?.id!==sid||s.ownerId!==owner||s.status!=='active'||s.endRequestedAt||s.runnerPid===-1||c.runnerActive(s.runnerPid)||s.runnerLaunch||!Array.isArray(s.tasks)||!s.workers)continue;
-  if(s.tasks.some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'||t.lifecycleRequest!=null||!['completed','failed','cancelled','reported','incomplete','needs_review','needs_attention'].includes(t.state)||!Number.isFinite(Date.parse(t.settledAt||''))))continue;
+  if(s?.id!==sid||s.ownerId!==owner||s.status!=='active'||s.endRequestedAt||!reservation.idle(reservation.inspect(s,c.runnerActive))||!Array.isArray(s.tasks)||!s.workers)continue;
+  if(s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'||t.lifecycleRequest!=null||!['completed','failed','cancelled','reported','incomplete','needs_review','needs_attention'].includes(t.state)||!Number.isFinite(Date.parse(t.settledAt||''))))continue;
   const lastSettled=Math.max(0,...s.tasks.map(t=>Date.parse(t.settledAt||'')).filter(Number.isFinite));
   for(const [role,r] of Object.entries(s.workers)){
    if(!r||role==='ceo'||r.role!==role||!['ready','exiting'].includes(r.phase))continue;

@@ -99,3 +99,20 @@ test('diagnostic lists only uniquely indexed active owner task IDs and never raw
  assert.deepEqual(result.sessions[0].tasks,[{task_id:other,state:'recorded_lifecycle'}]);
  assert.ok(!result.sessions[1].tasks);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
 });
+
+test('unresolved runner launch fences block integration changes even when no task or process is active',async()=>{
+ const {ensureIdle}=require('../src/setup/setup-lifecycle.cjs');
+ const launch={id:'ab'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ const state={sessions:{[id]:session({status:'active',runnerPid:72,runnerLaunch:launch})}};
+ const before=structuredClone(state),result=await inspect(state.sessions);
+ assert.equal(result.integration,'blocked');assert.equal(result.package_removal,'blocked');
+ assert.deepEqual(result.sessions[0].reasons,['runner_launch_pending']);
+ await assert.rejects(ensureIdle(false,{readState:()=>state,runnerActive:()=>false}),/active MultiVision work/i);
+ assert.deepEqual(state,before);
+ for(const bad of [{runnerPid:null,runnerLaunch:launch},{runnerPid:72,runnerLaunch:{...launch,id:'PRIVATE INVALID FENCE'}},{runnerPid:-1,runnerLaunch:{...launch,ownerPid:0}}]){
+  const invalid={sessions:{[id]:session({status:'active',...bad})}},view=await inspect(invalid.sessions);
+  assert.equal(view.integration,'unverified');assert.equal(view.package_removal,'unverified');
+  assert.doesNotMatch(JSON.stringify(view),/PRIVATE INVALID/);
+  await assert.rejects(ensureIdle(false,{readState:()=>invalid,runnerActive:()=>false}),/verify/i);
+ }
+});

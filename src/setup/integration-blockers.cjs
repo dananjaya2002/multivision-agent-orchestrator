@@ -1,6 +1,7 @@
 'use strict';
 const {sessionTag}=require('../session-identity.cjs');
 const {ACTIVE_TASKS}=require('../tasks/task-reservations.cjs');
+const reservation=require('../recovery/runner-reservation.cjs');
 const record=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const validTask=t=>record(t)&&typeof t.state==='string';
 // Keep the read-only diagnostic and destructive entry-point guards aligned.
@@ -8,13 +9,14 @@ function recordedSessions(state,runnerActive){
  if(!record(state?.sessions))return null;
  const entries=[];
  for(const [id,s] of Object.entries(state.sessions)){
-  if(!record(s)||(s.runnerPid!=null&&(!Number.isInteger(s.runnerPid)||s.runnerPid===0||s.runnerPid< -1))||
+  if(!record(s)||
    (s.tasks!=null&&(!Array.isArray(s.tasks)||!s.tasks.every(validTask)))||
    (s.workers!=null&&!record(s.workers))||[s.ceo,...Object.values(s.workers||{})].filter(r=>r!=null).some(r=>!record(r)||typeof r.phase!=='string'))return null;
   const tasks=s.tasks||[],reasons=[];
-  try{
-   if(s.runnerPid===-1||runnerActive(s.runnerPid))reasons.push('active_runner');
-  }catch{return null;}
+  const runner=reservation.inspect(s,runnerActive);
+  if(runner==='unverified')return null;
+  if(['active','fenced_live','legacy_reserved'].includes(runner))reasons.push('active_runner');
+  else if(runner==='fenced_dead')reasons.push('runner_launch_pending');
   if(tasks.some(t=>ACTIVE_TASKS.has(t.state)))reasons.push('active_task');
   if(tasks.some(t=>t.state==='awaiting_owner_approval'))reasons.push('pending_approval');
   if(tasks.some(t=>t.lifecycleRequest!=null))reasons.push('pending_lifecycle');
