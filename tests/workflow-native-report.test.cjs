@@ -545,6 +545,10 @@ test('native reader start receipt observes the exact bounded Codex transcript an
  fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(config));
  try{
   const f=await fixture([model]),t=f.task,plans=require('../src/tasks/workflow-plan.cjs'),role='notetaker',agentId=t.directoryAgentPlan[role].id,other=t.directoryAgentPlan.analyst.id,attemptId=id(),assignmentId=id(),peerAttempt=id();
+  // This detached scenario supplies its own registry. Earlier tests registered
+  // durable synthetic sessions; those are not part of this scenario. Explicit
+  // external reservations below still exercise the global capacity guard.
+  f.state.sessions={[f.sid]:f.state.sessions[f.sid]};
   const proposal={schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2},steps:[
    ...t.workflow.ledger.plan.steps.map(s=>({id:s.id,goal:s.goal,capability:s.capability,dependsOn:s.id==='edit'?['read','other']:s.dependsOn,...(s.agentId?{agentId:s.agentId}:{})})),
    {id:'other',goal:'Inspect the independent requirements',capability:'read',dependsOn:[],agentId:other}
@@ -574,11 +578,81 @@ test('native reader start receipt observes the exact bounded Codex transcript an
   const damaged=structuredClone(t);damaged.workflow.nativeStartReceipts[0].turnId='different-turn';
   assert.throws(()=>receipts.verify(damaged,damaged.workflow.authority,before),/start.*proof|start.*receipt/i);
   assert.deepEqual(require('../src/tasks/task-reservations.cjs').capacityView({sessions:{one:{workers:{},tasks:[damaged]}}},2),{reserved:null,limit:2,status:'unverified'});
+  const parallelCapacity=require('../src/tasks/workflow-parallel-capacity.cjs'),baseCtx={state:f.state,sessionId:f.sid,taskId:t.id,config,authority:t.workflow.authority};
+  const ownCapacity=parallelCapacity.context(baseCtx,now());
+  assert.equal(ownCapacity.capacity.externalActive,0);assert.equal(ownCapacity.capacity.limit,2);assert.equal(ownCapacity.capacity.writerBusy,false);
+  const separate=structuredClone(f.state);separate.sessions.otherPhysical={workers:{qa:{phase:'ready'}},tasks:[]};
+  const occupiedCapacity=parallelCapacity.context({...baseCtx,state:separate},now());assert.equal(occupiedCapacity.capacity.externalActive,1);
+  assert.throws(()=>ledger.apply(t.workflow.ledger,t.workflow.authority,{kind:'dispatch',requestId:id(),expectedRevision:t.workflow.ledger.events.length,stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:id()},occupiedCapacity),/capacity/i);
+  const overlapping=structuredClone(f.state);overlapping.sessions.unrelated={workers:{},tasks:[{id:'fresh-overlap',state:'running',checkoutIdentity:t.checkoutIdentity,specialists:[]}]};
+  assert.equal(parallelCapacity.context({...baseCtx,state:overlapping},now()).capacity.writerBusy,true);
+  const low=parallelCapacity.context({...baseCtx,config:{...config,maxActiveSpecialists:1}},now());assert.equal(low.capacity.limit,1);
+  assert.throws(()=>ledger.apply(t.workflow.ledger,t.workflow.authority,{kind:'dispatch',requestId:id(),expectedRevision:t.workflow.ledger.events.length,stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:id()},low),/capacity/i);
   const peerAssignment=id(),beforeSerial=structuredClone(t);
   // The real assignment adapter is intentionally still serial. This is the
   // next integration gate, not native parallel acceptance: do not bypass it.
   assert.throws(()=>A.start(t,'analyst',peerAssignment,before,now()),/Another specialist assignment is not settled/i);
   assert.deepEqual(t,beforeSerial);
-  assert.equal(change(t,{kind:'dispatch',stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:peerAssignment},true).effect.kind,'native_dispatch_pending');
+  assert.throws(()=>A.start(t,'analyst',peerAssignment,before,now(),{parallelReadGrant:{}}),/grant|unverified|not settled/i);
+  assert.deepEqual(t,beforeSerial);
+  const peerRole='analyst',peerSession=crypto.randomUUID(),peerGoal='Inspect the independent requirements';
+  const peerPrompt='TASK '+t.id+' / PROJECT '+t.projectKey+' / ROLE '+peerRole+' / MODE '+t.mode+'\nCURRENT ASSIGNMENT ID: '+peerAssignment+'.\n'+peerGoal;
+  const peer={...worker,role:peerRole,name:'peer-reader',paneId:'peer-pane',allocationTerminalId:'peer-terminal',nativeSessionId:peerSession,codexSessionId:peerSession,initializationToken:'ROLE_READY_'+id().slice(0,12),agentId:other,permissionProfileIdentity:t.permissionProfilePlan[peerRole]};
+  // Simulate the trusted request-worker allocation without any native effect.
+  f.state.sessions[f.sid].workers={[role]:worker,[peerRole]:peer};t.specialists.push(peerRole);
+  const transaction=require('../src/tasks/workflow-parallel-intent.cjs'),selected={stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:peerAssignment};
+  const txCtx={state:f.state,sessionId:f.sid,taskId:t.id,config,owner},snapshot=structuredClone(f.state);
+  for(const mutate of [
+   c=>({...c,owner:'f'.repeat(64)}),
+   c=>({...c,config:{...c.config,maxActiveSpecialists:1}}),
+   c=>{const x=structuredClone(c);x.state.sessions[f.sid].workers[peerRole].permissionProfileIdentity='0'.repeat(64);return x;},
+   c=>{const x=structuredClone(c);x.state.sessions[f.sid].tasks.find(y=>y.id===t.id).workflow.nativeStartReceipts[0].turnId='foreign';return x;}
+  ]){const invalid=mutate(txCtx),savedInvalid=structuredClone(invalid.state);assert.throws(()=>transaction.begin(invalid,selected,peerGoal,before,peerPrompt,now()),/owner|capacity|worker|start|proof|authority/i);assert.deepEqual(invalid.state,savedInvalid);}
+  assert.throws(()=>transaction.begin(txCtx,selected,'Changed goal',before,peerPrompt,now()),/goal|review/i);
+  assert.deepEqual(f.state,snapshot);
+  const committed=transaction.begin(txCtx,selected,peerGoal,before,peerPrompt,now());
+  assert.equal(committed.effect.kind,'native_dispatch_pending');assert.equal(committed.effect.assignmentId,peerAssignment);
+  const active=f.state.sessions[f.sid].tasks.find(y=>y.id===t.id);assert.notEqual(active,t);assert.equal(active.assignmentIds[peerRole],peerAssignment);
+  assert.equal(active.assignmentWorkers[peerRole].allocationTerminalId,peer.allocationTerminalId);
+  assert.equal(active.assignmentWorkers[peerRole].promptHash,V.digest(peerPrompt));assert.equal(ledger.view(active.workflow.ledger,active.workflow.authority).activeCount,2);
+  assert.equal(active.delegations[role],'running');assert.equal(active.delegations[peerRole],'running');
+  const afterTx=structuredClone(f.state);assert.throws(()=>transaction.begin(txCtx,selected,peerGoal,before,peerPrompt,now()),/reservation|already|attempt/i);assert.deepEqual(f.state,afterTx);
+  // Continue only inside the mock fixture, using the committed copied task.
+  f.task=active;
+  const peerResponse={result:{type:'agent_prompted',agent:{name:peer.name,agent:'codex',pane_id:peer.paneId,workspace_id:peer.workspaceId,terminal_id:peer.allocationTerminalId,agent_session:{kind:'id',value:peerSession},cwd:f.project,agent_status:'working',interactive_ready:false}}};
+  require('../src/tasks/workflow-transport-receipt.cjs').record(active,active.workflow.authority,peerRole,peer,committed.effect,peerPrompt,peerResponse,now());
+  const peerTurn='second-native-turn',peerRows=[...F.initial(peer),{...F.event('task_started',{turn_id:peerTurn}),timestamp:now()},{type:'turn_context',payload:{turn_id:peerTurn,cwd:f.project,model}},F.message('user',peerPrompt)];
+  F.write(process.env.CODEX_HOME,peer,peerRows);assert.equal(start.record(active,active.workflow.authority,peerRole,peer,peerAssignment,now(),process.env.CODEX_HOME).receipt.status,'native_started');
+  assert.equal(active.workflow.nativeStartReceipts.length,2);
+  function finishRead(w,role,assignmentId,prefix,nativeTurn){
+   const text='Synthetic read complete\nHERDR_ASSIGNMENT_RESULT '+assignmentId+':'+JSON.stringify({outcome:'completed',requests:[]});
+   F.write(process.env.CODEX_HOME,w,[...prefix,F.message('assistant',text,'final_answer'),F.event('task_complete',{turn_id:nativeTurn})]);
+   const final=require('../src/evidence/qa-transcript.cjs').assignmentFinal(w,active,role,process.env.CODEX_HOME);assert.equal(final,text);
+   const check=dir.inspect(f.project),parsed=A.parseCapturedReport(active,role,final,check,final),file=R.workerCapture(active,role,final);
+   active.workerReports??={};active.workerReports[role]=file;active.reportsRead??={};active.reportsRead[role]=now();active.delegations[role]='done';A.record(active,role,parsed,check,now());T.record(active,role,parsed,final,file,null,now());
+   assert.equal(receipts.record(active,active.workflow.authority,role,w,final,check,now()).settlement.outcome,'succeeded');
+  }
+  // Final reports arrive in reverse order. Both reads still hold the epoch.
+  finishRead(peer,peerRole,peerAssignment,peerRows,peerTurn);finishRead(worker,role,assignmentId,rows,turn);
+  assert.equal(ledger.view(active.workflow.ledger,active.workflow.authority).activeCount,2);
+  const writerReserve=()=>change(active,{kind:'reserve',stepId:'edit',agentId:active.directoryAgentPlan.engineer.id,attemptId:id()},true);
+  assert.throws(writerReserve,/release|capacity|parallel/i);
+  function retire(w,role,assignmentId){
+   const resource=require('../src/lifecycle/resource-evidence.cjs'),releaseId=id(),report=resource.archiveReport(active,role,releaseId);
+   const receipt={id:releaseId,role,name:w.name,paneId:w.paneId,workspaceId:w.workspaceId,initializationToken:w.initializationToken,harness:'codex',projectIdentity:active.projectIdentity,checkoutIdentity:active.checkoutIdentity,nativeSessionId:w.nativeSessionId,assignmentId,requestedAt:now(),status:'prepared',report};
+   active.resourceReleases??=[];active.resourceReleases.push(receipt);active.lifecycleRequest={action:'release',role,receiptId:releaseId,at:now()};
+   const exited={...w,phase:'exited',exitRequestedAt:now(),exitedAt:now(),exitShellPid:role===peerRole?4322:4321,exitShellOutputHash:'d'.repeat(64),agentStartedAt:now()};
+   f.state.sessions[f.sid].workers[role]=exited;
+   resource.finalize(active,exited,receipt,now());
+   const release=require('../src/tasks/workflow-reader-release.cjs').record(active,active.workflow.authority,assignmentId,now());assert.equal(release.receipt.status,'released');
+  }
+  retire(worker,role,assignmentId);assert.equal(ledger.view(active.workflow.ledger,active.workflow.authority).activeCount,1);assert.throws(writerReserve,/parallel|release|overlap/i);
+  retire(peer,peerRole,peerAssignment);assert.equal(ledger.view(active.workflow.ledger,active.workflow.authority).activeCount,0);
+  assert.equal(require('../src/tasks/task-reservations.cjs').capacityView(f.state,2).reserved,0);
+  assert.doesNotThrow(()=>receipts.verify(active,active.workflow.authority,before));
+  const edit=settled(f,'engineer','edit',{edit:true});assert.equal(finish(f,edit).settlement.outcome,'succeeded');
+  const qa=settled(f,'qa','test',{qa:{passed:true,commands:['node --test'],exitCodes:[0]},checks:[{command:'node --test',argv:['node','--test'],exitCode:0}]});assert.equal(finish(f,qa).settlement.evidenceKind,'verified_test_pass');
+  assert.deepEqual(receipts.verify(active,active.workflow.authority,qa.after),{complete:true,status:'completed',verifiedReceipts:4});
+  assert.equal(require('../src/tasks/workflow-completion.cjs').valid(active),false);
    }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });
