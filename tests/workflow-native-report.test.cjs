@@ -232,3 +232,12 @@ test('actual mixed scoped MCP workflow uses one reviewed OpenCode edit and indep
  }
  assert.deepEqual(submissions,['engineer','qa']);const finalSession=c.readState().sessions[sid],final=finalSession.tasks[0];assert.equal(final.workflow.proofs[0].nativeHarness,'opencode');assert.equal(final.workflow.proofs[1].settlement.evidenceKind,'verified_test_pass');assert.equal(ledger.view(final.workflow.ledger,final.workflow.authority).status,'completed');const report=R.writeOwned(final,'REPORT.md','Synthetic mixed final report');await runner.settleTask(sid,accepted.task_id,finalSession,report,'done');const persisted=c.readState().sessions[sid].tasks[0];assert.equal(persisted.state,'completed');assert.equal(require('../src/tasks/workflow-completion.cjs').valid(persisted),true);
 });
+
+test('interrupted workflows expose a read-only recovery boundary and preserve the exact uncertain assignment',async()=>{
+ const history=require('../src/tasks/task-history.cjs'),f=await fixture();let attemptId,assignmentId;
+ await c.withState(state=>{const q=state.sessions[f.sid].tasks[0];q.state='running';const agentId=q.directoryAgentPlan.notetaker.id;attemptId=id();assignmentId=id();change(q,{kind:'reserve',stepId:'read',agentId,attemptId},true);change(q,{kind:'dispatch',stepId:'read',agentId,attemptId,assignmentId},true);change(q,{kind:'uncertain',stepId:'read',agentId,attemptId,assignmentId});q.state='incomplete';});
+ const saved=c.readState().sessions[f.sid].tasks[0].workflow.ledger;
+ const view=history.status(f.sid,f.task.id).workflow;assert.equal(view.status,'needs_attention');assert.equal(view.requires_owner_review,true);assert.equal(view.cleanup_pending,true);assert.equal(view.recovery_status,'inspect_existing_assignment');assert.match(view.notice,/do not resend|never replay/i);assert.equal(view.steps.find(s=>s.id==='read').attempt_id,attemptId);assert.equal(view.steps.find(s=>s.id==='read').assignment_id,assignmentId);
+ await assert.rejects(history.resume(f.sid,f.task.id),/exact saved plan/);assert.deepEqual(c.readState().sessions[f.sid].tasks[0].workflow.ledger,saved);
+ const empty=await fixture();await c.withState(state=>{state.sessions[empty.sid].tasks[0].state='failed';});const idle=history.status(empty.sid,empty.task.id).workflow;assert.equal(idle.cleanup_pending,false);assert.equal(idle.recovery_status,'inspect_saved_plan');assert.match(idle.notice,/review/i);
+});
