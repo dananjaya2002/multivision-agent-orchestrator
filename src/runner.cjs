@@ -525,7 +525,7 @@ async function runTask(sid,taskId) {
  const project=projects.assertTask(task);
  const dir=await approvedCheckoutForStartup(task,project);
  if(task.workflow){
-  const pinned=require('./tasks/workflow-authority.cjs').derive(c.readState(),sid,taskId,c.rawConfig(),c.localOwnerId()),captured=await taskWorkspace.capture(task,dir);
+  const pinned=require('./tasks/workflow-authority.cjs').derive(c.readState(),sid,taskId,c.rawConfig(),c.localOwnerId(),{mixed:task.workflow.nativePolicy==='mixed-v1'}),captured=await taskWorkspace.capture(task,dir);
   require('./tasks/workflow-receipts.cjs').verify(task,pinned,captured);
  }
  if(task.resumePending&&(task.oneTimeFolder||c.roleForName('ceo').ceoBrokerRoutineApprovals===true||require('./config/capability-approvals.cjs').routineFor(task,c.roleForName('ceo'))))Object.assign(process.env,await require('./setup/herdr-task-environment.cjs').taskEnvironment(c.config(),{requireBroker:true}));
@@ -702,7 +702,7 @@ async function verifyWorkflowCompletion(state,sid,taskId,ceoState){
  delete task.workflow.completion;delete task.workflow.completionFailure;
  if(task.cancelRequestedAt||!['idle','done'].includes(ceoState))return;
  try{
-  const pinned=require('./tasks/workflow-authority.cjs').derive(state,sid,taskId,c.rawConfig(),c.localOwnerId()),checkout=await taskWorkspace.capture(task);
+  const pinned=require('./tasks/workflow-authority.cjs').derive(state,sid,taskId,c.rawConfig(),c.localOwnerId(),{mixed:task.workflow.nativePolicy==='mixed-v1'}),checkout=await taskWorkspace.capture(task);
   require('./tasks/workflow-completion.cjs').certify(session,task,pinned,checkout,c.ISO(),require('./lifecycle/resource-evidence.cjs').readArchive);
  }catch(error){
   const message=String(error.message);

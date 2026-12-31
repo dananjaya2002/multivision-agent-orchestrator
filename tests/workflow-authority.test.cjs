@@ -70,3 +70,16 @@ test('initial native workflow candidates cannot disguise a writer or pinned veri
   assert.deepEqual(plans.create({schema:1,steps:[...base,{id:'read',goal:'Read requirements',capability:'read',dependsOn:[]}]},authority).steps.find(x=>x.id==='read').candidateAgentIds,[reader]);
  }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });
+
+test('mixed native planning permits a single reviewed OpenCode editor only in the explicit plain-directory lane, with every edit pinned',()=>{
+ const cfg=structuredClone(c.config());Object.assign(cfg.agents.find(a=>a.role==='engineer'),{harness:'opencode',model:'localtrial/qwen3-instruct-4b',opencodeReviewed:true,appsEnabled:false});cfg.agents.find(a=>a.role==='notetaker').capabilities=['read','edit'];
+ const scope=require('../src/tasks/directory-team-policy.cjs').directoryPlan(cfg,['engineer','qa'],null,{git:false}),id='abcdef1234',fingerprint='a'.repeat(64);
+ assert.throws(()=>a.preview(id,fingerprint,cfg,scope,null),/not verified/i); // Default owner admission stays closed until mixed native proof is integrated.
+ const p=a.preview(id,fingerprint,cfg,scope,null,{mixed:true,git:false}),writer=p.roster.engineer.id,docs=p.roster.notetaker.id,checker=p.roster.qa.id;
+ assert.deepEqual(p.authority.members.find(m=>m.id===writer).capabilities,['edit']);
+ assert.throws(()=>a.preview(id,fingerprint,cfg,scope,null,{mixed:true,git:true}),/not verified/i);
+ const steps=[{id:'write',goal:'Implement sample code',capability:'edit',dependsOn:[],agentId:writer},{id:'docs',goal:'Write sample documentation',capability:'edit',dependsOn:['write'],agentId:docs},{id:'check',goal:'Run independent checks',capability:'test',dependsOn:['docs'],agentId:checker}],graph=plans.create({schema:1,steps},p.authority);
+ assert.doesNotThrow(()=>a.assertNativePlan(graph,p.roster));
+ const unpinned=structuredClone(steps);delete unpinned[1].agentId;assert.throws(()=>a.assertNativePlan(plans.create({schema:1,steps:unpinned},p.authority),p.roster),/pin.*edit/i);
+ const duplicate=structuredClone(steps);duplicate[1].agentId=writer;assert.throws(()=>a.assertNativePlan(plans.create({schema:1,steps:duplicate},p.authority),p.roster),/one.*OpenCode|OpenCode.*one/i);
+});

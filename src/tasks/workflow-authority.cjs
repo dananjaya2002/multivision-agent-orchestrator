@@ -12,7 +12,7 @@ const hex=(value,n)=>typeof value==='string'&&value.length===n&&/^[a-f0-9]+$/.te
 const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
 const fail=message=>{throw Error(message);};
 function boundFields({name,description,...authority}){return authority;}
-function derive(state,sessionId,id,rawConfig,owner){
+function derive(state,sessionId,id,rawConfig,owner,{mixed=false}={}){
  if(!hex(owner,64)||owner!==localOwnerId()||!hex(id,10)||require('../session-identity.cjs').reservedClientId(sessionId)||!Object.hasOwn(state.sessions||{},sessionId))fail('Workflow requires the current local task owner');
  const session=state.sessions[sessionId],index=state.taskIndex?.[id];
  const hits=(session.tasks||[]).filter(t=>t.id===id),task=hits[0];
@@ -34,7 +34,9 @@ function derive(state,sessionId,id,rawConfig,owner){
   if(!agent||!hex(pinned?.id,16)||ids.has(pinned.id)||!isDeepStrictEqual(boundFields(pinned),boundFields(current))||!isDeepStrictEqual(task.directoryCapabilityPlan[role],profiles.capabilitiesFor(agent))||task.permissionProfilePlan[role]!==profiles.identity(agent))fail('Workflow pinned agent, model or capability changed');
   // Initial integration admits only the already established Codex directory
   // lane. Never silently replace a selected mixed-runtime team member.
-  if(pinned.runtime!=='codex'||(task.harnessPlan?.[role]||'codex')!=='codex'||!profiles.supportsDirectoryRuntime(agent))fail('Workflow is not verified for this selected native runtime');
+  const codex=pinned.runtime==='codex'&&(task.harnessPlan?.[role]||'codex')==='codex'&&profiles.supportsDirectoryRuntime(agent);
+  const native=mixed&&role!=='ceo'&&pinned.runtime==='opencode'&&task.harnessPlan?.[role]==='opencode'&&require('../runtimes/opencode-v2-eligibility.cjs').eligibleDirectoryEditor(cfg,role)&&!!scope.nativeDirectoryEdit(task,role);
+  if(!codex&&!native)fail('Workflow is not verified for this selected native runtime');
   ids.add(pinned.id);roster.push([role,boundFields(pinned)]);
  }
  const currentApproval=approvals.plan(cfg),pinnedApproval=approvals.pinned(task);
@@ -66,15 +68,28 @@ function graphAuthority(id,scopeFingerprint,directoryAgentPlan,plannedScope){
  const requiredCapabilities=['edit',...(plannedScope.testing&&(!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
  return {taskId:id,scopeFingerprint,coordinatorId,allowedCapabilities,requiredCapabilities,requiredAgentIds,members};
 }
-function preview(id,scopeFingerprint,rawConfig,plannedScope,team){
+function preview(id,scopeFingerprint,rawConfig,plannedScope,team,{mixed=false,git=false}={}){
  if(team?.soloId)fail('Workflow requires a delegating Codex team, not solo work');
  const cfg=coordinator.project(rawConfig,team?.coordinatorRole),normalized=syntax.normalize(plannedScope,true,cfg.agents.map(a=>a.role)),roster=identities.directoryRoster(rawConfig,normalized,team),ids=new Set();
  if(!roster.ceo)fail('Workflow requires a reviewed coordinator');
  for(const [role,pinned] of Object.entries(roster)){
   const agent=cfg.agents.find(a=>a.role===role);
-  if(!agent||!hex(pinned.id,16)||ids.has(pinned.id)||pinned.runtime!=='codex'||!profiles.supportsDirectoryRuntime(agent))fail('Workflow is not verified for this selected native runtime');
+  const codex=pinned.runtime==='codex'&&agent&&profiles.supportsDirectoryRuntime(agent),openCode=mixed&&!git&&role!=='ceo'&&pinned.runtime==='opencode'&&require('../runtimes/opencode-v2-eligibility.cjs').eligibleDirectoryEditor(cfg,role);
+  if(!agent||!hex(pinned.id,16)||ids.has(pinned.id)||!codex&&!openCode)fail('Workflow is not verified for this selected native runtime');
   ids.add(pinned.id);
  }
+ if(Object.values(roster).filter(a=>a.runtime==='opencode').length>1)fail('Initial workflow supports at most one reviewed OpenCode editor');
  return {authority:graphAuthority(id,scopeFingerprint,roster,normalized),roster};
 }
-module.exports={derive,preview};
+function assertNativePlan(plan,roster){
+ if(plan.steps.some(s=>s.goal.length<8))fail('Initial native workflow requires a goal of at least eight characters per step');
+ if(plan.steps.filter(s=>s.capability==='test').length>1)fail('Initial workflow supports one independent verification step');
+ const native=Object.values(roster).filter(a=>a.runtime==='opencode').map(a=>a.id),edits=plan.steps.filter(s=>s.capability==='edit');
+ if(native.length>1)fail('Initial workflow supports at most one reviewed OpenCode editor');
+ if(native.length){
+  if(edits.some(s=>!s.agentId))fail('Mixed workflow must pin every edit to its exact eligible specialist');
+  if(edits.filter(s=>native.includes(s.agentId)).length>1)fail('Initial workflow supports one native OpenCode assignment only');
+ }
+ return plan;
+}
+module.exports={derive,preview,assertNativePlan};

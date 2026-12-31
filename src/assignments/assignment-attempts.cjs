@@ -75,6 +75,8 @@ function record(t,role,report,transcript,file,receipt,now){
  if(a.reportSha256&&a.reportSha256!==hash)throw new Error('Current attempt report bytes changed; preserve prior evidence');
  a.status=t.assignmentResults?.[role]?.outcome??report.outcome;a.recordedAt=a.recordedAt||now;
  a.reportFile=a.reportFile||path.basename(file);a.reportSha256=hash;
+ const edit=t.workflow&&scope.nativeDirectoryEdit(t,role)?t.assignmentResults?.[role]?.nativeEditEvidence:null;
+ if(edit){if(a.workflowNativeEditEvidence&&!require('node:util').isDeepStrictEqual(a.workflowNativeEditEvidence,edit))throw Error('Current workflow OpenCode native edit receipt changed');a.workflowNativeEditEvidence=structuredClone(edit);}
  const read=t.assignmentResults?.[role]?.nativeReadEvidence;
  if(read){
   if(a.nativeReadEvidence&&a.nativeReadEvidence.receiptHash!==read.receiptHash)throw new Error('Current OpenCode read receipt changed; preserve prior evidence');

@@ -11,8 +11,9 @@ function createWorkflowRoute({authenticate,readConfig,owner}){
  function session(state,env){
   const {session,task}=authenticate(state,env),workflow=task?.workflow;
   if(!workflow||workflow.schema!==1||!env.ceoMcpBinding||env.ceoMcpBinding.runtime||env.ceoMcpBinding.workflowFingerprint!==workflow.ledger?.plan?.fingerprint)fail('Reviewed workflow requires the current authentic workflow broker');
-  const ctx={state,sessionId:session.id,taskId:task.id,config:readConfig(),owner:owner()},pinned=authority.derive(state,session.id,task.id,ctx.config,ctx.owner);
+  const ctx={state,sessionId:session.id,taskId:task.id,config:readConfig(),owner:owner()},pinned=authority.derive(state,session.id,task.id,ctx.config,ctx.owner,{mixed:workflow.nativePolicy==='mixed-v1'});
   if(!isDeepStrictEqual(pinned,workflow.authority))fail('Workflow current authority changed; review again');
+  authority.assertNativePlan(workflow.ledger.plan,task.directoryAgentPlan);
   return {session,task,workflow,view:ledger.view(workflow.ledger,pinned),pinned,ctx};
  }
  function selection(current,attemptId){

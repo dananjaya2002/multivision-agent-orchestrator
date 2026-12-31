@@ -21,7 +21,9 @@ function history(task,authority){
   if(!continuous(expected,o))fail('Workflow checkout continuity changed; owner inspection required');
   const rows=(task.assignmentAttempts||[]).filter(row=>row.id===s.assignmentId),record=rows[0],step=workflow.ledger.plan.steps.find(row=>row.id===s.stepId),purpose={read:'read',edit:'edit',test:'verify'}[step?.capability];
   if(rows.length!==1||record.role!==p.role||task.directoryAgentPlan?.[p.role]?.id!==s.agentId||record.agentId!==s.agentId||record.purpose!==purpose||record.invalidatedAt||record.reportSha256!==s.reportSha256||typeof record.reportFile!=='string'||path.basename(record.reportFile)!==record.reportFile||p.executionSha256!==null&&(!record.executionReceipt||V.digest(record.executionReceipt)!==p.executionSha256))fail('Workflow historical assignment receipt changed or was invalidated');
-  const text=reports.readWorker(task,p.role,path.join(reports.directory(task),record.reportFile)),nativeReport=A.parseReport(text,s.assignmentId,p.role,purpose==='verify',true);
+  const text=reports.readWorker(task,p.role,path.join(reports.directory(task),record.reportFile)),openCode=task.directoryAgentPlan[p.role].runtime==='opencode';
+  if(openCode&&(p.nativeHarness!=='opencode'||!record.workflowNativeEditEvidence||V.digest(record.workflowNativeEditEvidence)!==p.nativeReceiptSha256||task.assignmentIds?.[p.role]!==s.assignmentId)||!openCode&&p.nativeHarness!==undefined)fail('Workflow historical native runtime receipt changed');
+  const nativeReport=openCode?A.parseCapturedReport(task,p.role,text,null,{text,evidence:record.workflowNativeEditEvidence}):A.parseReport(text,s.assignmentId,p.role,purpose==='verify',true);
   if(V.digest(text)!==s.reportSha256||!nativeReport||nativeReport.outcome!==record.status)fail('Workflow historical report bytes or recorded status changed');
   expected=prior(o);
  }

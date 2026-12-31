@@ -159,7 +159,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     if(nativeInspection&&!assignmentId)throw new Error('No current native specialist assignment to read');
     const scoped=scope.dynamic(task);
     if(scoped&&task.assignmentWorkers?.[role]&&!resources.assignmentWorkerMatches(task,role,rec))throw new Error('No current assignment for this worker process; delegate a fresh bounded task before reading current evidence');
-    let transcript,latest,completed,scopedCheckpoint=null,assignmentReport=null,executionReceipt=null,nativeReadEvidence=null,workflowProof=null;
+    let transcript,latest,completed,scopedCheckpoint=null,assignmentReport=null,executionReceipt=null,nativeReadEvidence=null,workflowProof=null,workflowFinal=null;
     if(nativeInspection){
       const result=await require('../evidence/assignment-final-wait.cjs').waitForAssignmentFinal({observe:observeInspection,reverify:assertInspection,pause:c.sleep});
       if(!result)throw new Error('Current Codex specialist native assignment final is not ready; do not resend the assignment');
@@ -263,7 +263,9 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
          throw Error('The isolated native read report changed before collection.');
        }
        if(workflow){
-        if(!nativeInspection||!assignmentReport||await nativeFinal(current,t,st.sessions[session.id],env.ceoMcpBinding?.reportHome)!==transcript)throw Error('Exact workflow native final changed before collection');
+        if(!assignmentReport||!nativeInspection&&!scope.nativeDirectoryEdit(t,role))throw Error('Exact workflow native report lane is not verified');
+        workflowFinal=await nativeFinal(current,t,st.sessions[session.id],env.ceoMcpBinding?.reportHome);
+        if(nativeInspection?workflowFinal!==transcript:workflowFinal?.text!==transcript||!require('node:util').isDeepStrictEqual(workflowFinal?.evidence,nativeReadEvidence))throw Error('Exact workflow native final changed before collection');
         const captured=await require('../tasks/task-workspace.cjs').capture(t);
         require('../tasks/workflow-checkpoint.cjs').observe(t,'read',scopedCheckpoint,captured);
         scopedCheckpoint=captured;
@@ -285,7 +287,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
            if((scope.nativeV2Edit(t,role)||scope.nativeDirectoryEdit(t,role))&&assignmentReport.outcome==='completed'&&t.assignmentResults?.[role]?.outcome!=='completed')
             t.scopeViolation=true;
            attempts.record(t,role,assignmentReport,transcript,reportFile,executionReceipt,c.ISO());
-           if(workflow)workflowProof=workflowHooks.record(st,env,role,st.sessions[session.id].workers[role],transcript,scopedCheckpoint);
+           if(workflow)workflowProof=workflowHooks.record(st,env,role,st.sessions[session.id].workers[role],workflowFinal,scopedCheckpoint);
           }
         }else{
           if(engineerHandoff)t.engineerHandoff=engineerHandoff;
