@@ -165,3 +165,17 @@ test('versioned adapter metadata does not alter existing approved native binding
  assert.equal(fingerprint(undefined,stamp,codex),null);assert.equal(fingerprint('constructor',stamp,codex),null);
  assert.equal(fingerprint('opencode',stamp,{...open,baseURL:'https://example.com/v1'}),null);
 });
+test('current model binding uses only the exact reviewed runtime discovery strategy, never a fallback',t=>{
+ const binding=require('../src/runtimes/runtime-binding.cjs'),codex=require('../src/runtimes/codex-cli.cjs'),open=require('../src/runtimes/opencode-executable.cjs'),discovery=require('../src/runtimes/opencode-discovery.cjs'),calls=[];
+ const model={id:'localtrial/qwen3-instruct-4b',provider:'localtrial',nativeId:'qwen3-instruct-4b',context:8192,baseURL:'http://127.0.0.1:18084/v1'};
+ t.mock.method(codex,'codexExecutable',()=>{calls.push('codex-executable');return process.execPath;});
+ t.mock.method(open,'findOpenCode',()=>{calls.push('opencode-executable');return {path:process.execPath};});
+ t.mock.method(discovery,'configuredManagedOpenCodeModel',id=>{calls.push('opencode-model:'+id);return id===model.id?model:null;});
+ assert.equal(binding.fingerprintCurrent('codex',{id:'choose-with-codex'}),binding.fingerprint('codex',binding.nativeStamp(process.execPath),{id:'choose-with-codex'}));
+ assert.deepEqual(calls,['codex-executable']);calls.length=0;
+ assert.equal(binding.fingerprintCurrent('opencode',{id:model.id}),binding.fingerprint('opencode',binding.nativeStamp(process.execPath),model));
+ assert.deepEqual(calls,['opencode-executable','opencode-model:'+model.id]);calls.length=0;
+ for(const bad of [undefined,'copilot','constructor','unknown','../codex',null,{},['codex']])assert.equal(binding.fingerprintCurrent(bad,{id:model.id}),null);
+ assert.deepEqual(calls,[]);
+ assert.equal(binding.fingerprintCurrent('opencode',{id:'not-reviewed'}),null);
+});

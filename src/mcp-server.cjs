@@ -137,7 +137,7 @@ async function dispatch(name,args,callerId){
    if(channelClosed||approvingSessions.has(args.session_id))throw new Error('Wait for the current local session approval or reconnect.');
    approvingSessions.add(args.session_id);
    try{return accepted(await require('./tasks/current-folder-task.cjs').workHere(args.session_id,args.goal,
-    message=>askOwner(message,callerId),require('../dashboard/connections/model-catalog.cjs').listCodexModels,args.required_roles,args.team_id,args.solo_agent_id,structured?args.workflow_plan:undefined));}
+    message=>askOwner(message,callerId),require('./runtimes/codex-discovery.cjs').listCodexModels,args.required_roles,args.team_id,args.solo_agent_id,structured?args.workflow_plan:undefined));}
    finally{approvingSessions.delete(args.session_id);}
   }
   case 'multivision_create_here':
@@ -151,7 +151,7 @@ async function dispatch(name,args,callerId){
    try{const current=require('./tasks/current-folder-task.cjs');
     const approve=message=>askOwner(message,callerId);
     if(existing)return accepted(await current.editHere(args.session_id,args.goal,args[field],approve,
-      require('./team-recovery.cjs').recover,require('../dashboard/connections/model-catalog.cjs').listCodexModels));
+      require('./team-recovery.cjs').recover,require('./runtimes/codex-discovery.cjs').listCodexModels));
     return accepted(await current.submit(args.session_id,args.goal,args[field],approve));}
    finally{approvingSessions.delete(args.session_id);}
   }
