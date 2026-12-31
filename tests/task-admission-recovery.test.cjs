@@ -205,3 +205,21 @@ test('an authorized background task still launches if its parent conversation en
  try{process.env.HSO_TEST_MODE='0';const result=await m.requestTask(input(id));assert.equal(result.state,'queued');assert.equal(result.owner_action_required,undefined);assert.equal(spawn.mock.callCount(),1);const saved=c.readState().sessions[id];assert.ok(saved.parentEndedAt);assert.equal(saved.tasks[0].admission.phase,'ready');}
  finally{process.env.HSO_TEST_MODE=old;}
 });
+
+test('a detached owner can review a durable blocked read-only admission via the new owner terminal recovery',async t=>{
+ const id='admission_owner_terminal_review_123';await m.registerSession({session_id:id,cwd:project});
+ const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata write failure');});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ const receipt=await failAdmission(id,'report_preparation_failed');metadata.mock.restore();
+ const exact=persisted(id);
+ // Model only a demonstrably exited admitting process in this fixture.
+ const deps={...c,runnerActive:pid=>pid===exact.admission.ownerPid?false:c.runnerActive(pid)};
+ const recover=require('../src/recovery/reconcile-unstarted-task.cjs');
+ const review=await recover.preview(receipt.task_id,deps);
+ assert.equal(review.summary.task_id,exact.id);
+ await recover.reconcile(receipt.task_id,true,review,deps);
+ const saved=c.readState().sessions[id].tasks[0];
+ assert.equal(saved.state,'cancelled');assert.equal(saved.id,exact.id);
+ assert.equal(saved.artifactPath,exact.artifactPath);
+ assert.equal(spawn.mock.callCount(),0);
+});

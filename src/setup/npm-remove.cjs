@@ -6,6 +6,7 @@ const {runCommand}=require('../process-command.cjs');
 const {runWindows,packageProcesses}=require('./package-process-inventory.cjs');
 const {singleLine}=require('./preflight-output.cjs');
 const {reviewData,deleteData}=require('./npm-remove-data.cjs');
+const {recordedSessions}=require('./integration-blockers.cjs');
 const receipt='.multivision-herdr-files';
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const regular=p=>fs.lstatSync(p,{throwIfNoEntry:false})?.isFile()===true;
@@ -88,19 +89,23 @@ async function stopIdleHerdrServer(review,stop,env=process.env,{count=herdrProce
 // Removing the package is stricter than just changing its integration settings.
 // A retained dashboard or worker must not lose the files it is still using.
 async function ensurePackageIdle(root,{ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
- readState=()=>require('../common.cjs').readState(),processCount=packageProcesses}={}){
+ readState=()=>require('../common.cjs').readState(),runnerActive=pid=>require('../common.cjs').runnerActive(pid),processCount=packageProcesses}={}){
  await ensureIdle();
- const sessions=readState()?.sessions;
- if(!sessions||typeof sessions!=='object'||Array.isArray(sessions))
-  throw new Error('Cannot verify saved MultiVision sessions.');
- for(const session of Object.values(sessions)){
-  if(!session||typeof session!=='object'||(session.workers!=null&&(typeof session.workers!=='object'||Array.isArray(session.workers))))
-   throw new Error('Cannot verify saved MultiVision workers.');
-  if([session.ceo,...Object.values(session.workers||{})].filter(Boolean).some(role=>role.phase!=='exited'))
+ function reviewCurrent(){
+  const entries=recordedSessions(readState(),runnerActive);
+  if(!entries)throw new Error('Cannot verify saved MultiVision sessions or workers. Run multivision setup blockers for details.');
+  if(entries.some(entry=>entry.reasons.some(reason=>reason!=='retained_agent')))
+   throw new Error('Finish active MultiVision work before removing the package. Run multivision setup blockers for details.');
+  if(entries.some(entry=>entry.reasons.includes('retained_agent')))
    throw new Error('Close or verify exit of the retained MultiVision agents before removing the package. Run multivision setup blockers for details.');
  }
- if(await processCount(root)!==0)
+ reviewCurrent();
+ const count=await processCount(root);
+ if(!Number.isSafeInteger(count)||count<0)throw new Error('Cannot verify MultiVision package processes.');
+ if(count!==0)
   throw new Error('Close other MultiVision dashboards, sessions and MCP processes before removing the package. Run multivision setup blockers for details.');
+ // Native process inspection is asynchronous. Recheck durable work afterwards.
+ reviewCurrent();
 }
 const removePathScript=[
  "$ErrorActionPreference='Stop'",

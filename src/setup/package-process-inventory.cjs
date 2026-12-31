@@ -6,15 +6,28 @@ async function runWindows(script,variables={}){
  return runCommand(exe,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
   {cwd:os.homedir(),env:{...process.env,...variables},timeoutMs:10000});
 }
-async function packageProcesses(root){
+const blockerReasons=new Set(['package_path_match','command_line_unavailable']);
+function normalizeInventory(rows){
+ if(!Array.isArray(rows))throw new Error('Cannot verify MultiVision package processes.');
+ const seen=new Set();
+ return rows.map(row=>{
+  if(!row||!Number.isSafeInteger(row.pid)||row.pid<=0||row.pid===process.pid||seen.has(row.pid)||!blockerReasons.has(row.reason))
+   throw new Error('Cannot verify MultiVision package processes.');
+  seen.add(row.pid);
+  return {pid:row.pid,reason:row.reason};
+ });
+}
+async function packageProcessInventory(root,{run=runWindows}={}){
  const script=[
   "$ErrorActionPreference='Stop'",
   "$root=$env:MV_REMOVE_ROOT.Replace('/','\\')",
   "$matches=@(Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.ProcessId -ne [int]$env:MV_REMOVE_PID -and ($null -eq $_.CommandLine -or $_.CommandLine.Replace('/','\\').IndexOf($root,[StringComparison]::OrdinalIgnoreCase) -ge 0) })",
-  '$matches.Count'
+  "$rows=@($matches | ForEach-Object { @{ pid=[int]$_.ProcessId; reason=$(if ($null -eq $_.CommandLine) {'command_line_unavailable'} else {'package_path_match'}) } })",
+  "ConvertTo-Json -InputObject $rows -Compress"
  ].join('\n');
- const count=await runWindows(script,{MV_REMOVE_ROOT:root,MV_REMOVE_PID:String(process.pid)});
- if(!/^\d+$/.test(count))throw new Error('Cannot verify MultiVision package processes.');
- return Number(count);
+ const raw=await run(script,{MV_REMOVE_ROOT:root,MV_REMOVE_PID:String(process.pid)});
+ let rows;try{rows=JSON.parse(raw);}catch{throw new Error('Cannot verify MultiVision package processes.');}
+ return normalizeInventory(rows);
 }
-module.exports={runWindows,packageProcesses};
+async function packageProcesses(root){return (await packageProcessInventory(root)).length;}
+module.exports={runWindows,packageProcesses,packageProcessInventory,normalizeInventory};

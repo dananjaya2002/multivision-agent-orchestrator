@@ -19,7 +19,7 @@ const node = process.execPath;
 const powershell = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
 const bridge = path.join(root,'src','mcp-server.cjs');
 const events = ['SessionStart','SessionEnd'];
-const {ACTIVE_TASKS} = require('../tasks/task-reservations.cjs');
+const {recordedSessions} = require('./integration-blockers.cjs');
 const json = value => JSON.stringify(value,null,2)+'\n';
 const samePath = (a,b) => a.toLowerCase() === b.toLowerCase();
 const digest = value => value === null ? null : createHash('sha256').update(value).digest('hex');
@@ -374,13 +374,11 @@ async function confirm(expected) {
 }
 
 async function ensureIdle(allowInactiveEnding=false, deps=c) {
-  const sessions = Object.values(deps.readState().sessions);
-  const ending = sessions.filter(session=>session.status==='ending');
+  const recorded = recordedSessions(deps.readState(), pid=>deps.runnerActive(pid));
+  if (!recorded) throw new Error('Cannot verify saved MultiVision sessions. Run multivision setup blockers for details.');
+  const ending = recorded.filter(entry=>entry.reasons.includes('ending_session')).map(entry=>entry.session);
   const blocked = () => new Error('Finish active MultiVision work before changing the integration. Run multivision setup blockers for details.');
-  if (sessions.some(session=>session.runnerPid===-1 || deps.runnerActive(session.runnerPid) ||
-    session.tasks?.some(task=>ACTIVE_TASKS.has(task.state) || task.state==='awaiting_owner_approval' || task.lifecycleRequest!=null))) {
-    throw blocked();
-  }
+  if (recorded.some(entry=>entry.reasons.some(reason=>reason!=='ending_session'&&reason!=='retained_agent'))) throw blocked();
   if (!ending.length) return;
   if (!allowInactiveEnding || ending.some(session=>!session.endRequestedAt ||
     !Array.isArray(session.tasks) || !session.workers || !session.ceo)) throw blocked();
@@ -599,7 +597,7 @@ async function run(op,args,context) {
     let state;
     try{state=c.readState();}catch{}
     return require('./integration-blockers.cjs').summarize(state,{ownerId:c.localOwnerId(),runnerActive:c.runnerActive,
-      processCount:()=>process.platform==='win32'?require('./package-process-inventory.cjs').packageProcesses(root):null});
+      processInventory:()=>process.platform==='win32'?require('./package-process-inventory.cjs').packageProcessInventory(root):null});
   }
   if(op==='setup'&&args[0]==='register-folder')return registerFolder(args.slice(1),context);
   if (op==='init') {

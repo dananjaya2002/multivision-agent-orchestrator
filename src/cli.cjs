@@ -33,6 +33,7 @@ Maintenance
   update <local-package.tgz> --sha256 <checksum>
 ${require('./setup/setup-lifecycle.cjs').schedulerAvailable()?'  install | repair | uninstall [--apply]  Full integration with scheduler (source checkout)':'  Scheduled cleanup installation is not included in this build.'}
   sweep | cleanup-status | managed-spaces [PROJECT] | cleanup-spaces | reconcile-ceo SESSION_TAG
+  reconcile-task TASK_ID              Review cancellation of a verified unstarted admission
 
 Local AI and advanced operations
   local-ai status | models | run [MODEL] [--opencode FILE] [--profile DIR]
@@ -44,7 +45,7 @@ Local AI and advanced operations
 
 Compatibility: setup wizard [--check] and init KEY [PROJECT_DIR] still work.`;
 async function confirm(prompt){const rl=readline.createInterface({input:process.stdin,output:process.stdout});return new Promise(resolve=>rl.question(prompt,answer=>{rl.close();resolve(answer.trim());}));}
-function confirmReconciliation(stdin,stdout,expected) {
+function confirmReconciliation(stdin,stdout,expected,action='record the verified CEO exit') {
  if(stdin.readableEnded||stdin.destroyed)return Promise.resolve(null);
  const rl=readline.createInterface({input:stdin,output:stdout});
  return new Promise(resolve=>{
@@ -55,7 +56,7 @@ function confirmReconciliation(stdin,stdout,expected) {
    resolve(null);
   });
   rl.once('SIGINT',cancel);
-  rl.question(`Type ${expected} to record the verified CEO exit: `,answer=>{
+  rl.question(`Type ${expected} to ${action}: `,answer=>{
    resolve(answer);
    rl.close();
   });
@@ -85,6 +86,21 @@ async function reconcileCeo(args,{stdin,stdout,env}=process) {
  return recovery.reconcile(tag,true,review);
 }
 
+async function reconcileTask(args,{stdin,stdout,env}=process,deps){
+ if(env.HERDR_ENV||env.HERDR_PANE_ID||env.HERDR_WORKSPACE_ID||env.HERDR_TAB_ID||
+  stdin.isTTY!==true||stdout.isTTY!==true)
+  throw new Error('Task reconciliation requires an interactive owner terminal outside Herdr');
+ if(args.length!==1||!/^[a-fA-F0-9]{10}$/.test(args[0])||args[0].length!==10)
+  throw new Error('Usage: multivision reconcile-task TASK_ID (ten hexadecimal characters)');
+ const supplied=args[0],taskId=supplied.toLowerCase();
+ const recovery=require('./recovery/reconcile-unstarted-task.cjs');
+ const review=await recovery.preview(taskId,deps);
+ stdout.write(JSON.stringify(review.summary,null,2)+'\n');
+ const expected='CANCEL '+supplied;
+ const answer=await confirmReconciliation(stdin,stdout,expected,'cancel the verified unstarted task');
+ if(answer!==expected)throw new Error('Task reconciliation cancelled: confirmation did not exactly match');
+ return recovery.reconcile(taskId,true,review,deps);
+}
 async function main(){
  const [op,id,...rest]=process.argv.slice(2);let result;
  if(op==='--version'||op==='-v'){
@@ -268,6 +284,7 @@ async function main(){
  else if(op==='sweep'){result=await runner.sweep();process.exitCode=result.exit_code;}
  else if(op==='cleanup-status')result=require('./diagnostics/cleanup-log.cjs').latest();
  else if(op==='reconcile-ceo')result=await reconcileCeo(process.argv.slice(3));
+ else if(op==='reconcile-task')result=await reconcileTask(process.argv.slice(3));
  else if(op==='cleanup-spaces'){
   if(process.env.HERDR_ENV==='1'||!process.stdin.isTTY)throw new Error('Legacy space cleanup must be reviewed interactively in the owner PowerShell terminal outside Herdr');
   if(id||rest.length)throw new Error('cleanup-spaces takes no arguments; arbitrary workspace IDs are not accepted');
@@ -293,4 +310,4 @@ async function main(){
  console.log(JSON.stringify(result,null,2));
 }
 if(require.main===module)main().catch(e=>{console.error('ERROR: '+e.message);process.exitCode=1;});
-module.exports={reconcileCeo};
+module.exports={reconcileCeo,reconcileTask};

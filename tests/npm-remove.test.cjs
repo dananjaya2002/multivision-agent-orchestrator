@@ -254,3 +254,32 @@ test('app data cleanup is separate, default keep, and runs only after successful
  await assert.rejects(guidedRemove([],opts),/npm failed/);
  assert.ok(!calls.includes('data cleaned'));
 });
+
+
+test('package removal rechecks newly recorded active work after the integration check',async()=>{
+ const settled={ceo:{phase:'exited'},workers:{qa:{phase:'exited'}},status:'idle'};
+ for(const change of [
+  {tasks:[{state:'queued'}]},
+  {tasks:[{state:'awaiting_owner_approval'}]},
+  {tasks:[{state:'failed',lifecycleRequest:{action:'release'}}]},
+  {runnerPid:-1},
+  {status:'ending'},
+  {tasks:[null]},
+  {runnerPid:0}
+ ]){
+  const now={sessions:{a:{...settled,...change}}};
+  let processChecks=0;
+  await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>now,
+   processCount:async()=>{processChecks++;return 0;}}),/active|verify|pending/i);
+  assert.equal(processChecks,0);
+ }
+});
+
+test('package removal rechecks recorded work after asynchronous process inventory',async()=>{
+ const settled={ceo:{phase:'exited'},workers:{},status:'idle'};
+ let current={sessions:{a:settled}};
+ await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>current,
+  processCount:async()=>{current={sessions:{a:{...settled,tasks:[{state:'running'}]}}};return 0;}}),/active/i);
+ await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>({sessions:{a:settled}}),
+  processCount:async()=>null}),/verify/i);
+});

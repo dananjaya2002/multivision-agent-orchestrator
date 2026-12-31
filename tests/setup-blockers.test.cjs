@@ -39,3 +39,63 @@ test('CLI blocker diagnostics work without Codex or Herdr or creating a data dir
   assert.equal(fs.existsSync(env.CODEX_HOME),false);
  }finally{fs.rmSync(temp,{recursive:true,force:true});}
 });
+test('setup diagnostic and integration guard fail closed on malformed records and uncertain runner proof',async()=>{
+ const {ensureIdle}=require('../src/setup/setup-lifecycle.cjs');
+ const {summarize}=require('../src/setup/integration-blockers.cjs');
+ for(const [state,runnerActive] of [
+  [{sessions:{a:{tasks:[null]}}},()=>false],
+  [{sessions:{a:{runnerPid:0}}},()=>false],
+  [{sessions:{a:{ceo:{paneId:'p1'}}}},()=>false],
+  [{sessions:{a:{runnerPid:42}}},()=>{throw Error('probe unavailable');}]
+ ]){
+  const result=await summarize(state,{ownerId:'owner',runnerActive,processCount:async()=>0});
+  assert.equal(result.integration,'unverified');
+  await assert.rejects(ensureIdle(false,{readState:()=>state,runnerActive}),/verify/i);
+ }
+});
+
+test('blocker diagnostic distinguishes exact package path matches and unreadable Node command lines without exposing them',async()=>{
+ const processInventory=async()=>[{pid:101,reason:'package_path_match',commandLine:'PRIVATE TOKEN'},{pid:202,reason:'command_line_unavailable'}];
+ const result=await summarize({sessions:{}},{ownerId:owner,runnerActive:()=>false,processInventory});
+ assert.equal(result.package_removal,'blocked');
+ assert.equal(result.other_or_unverified_package_processes,2);
+ assert.deepEqual(result.process_blockers,[{pid:101,reason:'package_path_match'},{pid:202,reason:'command_line_unavailable'}]);
+ assert.doesNotMatch(JSON.stringify(result),/PRIVATE TOKEN/);
+ const unknown=await summarize({sessions:{}},{ownerId:owner,runnerActive:()=>false,
+  processInventory:async()=>[{pid:101,reason:'package_path_match'},{pid:101,reason:'command_line_unavailable'}]});
+ assert.equal(unknown.package_removal,'unverified');
+ assert.equal(unknown.process_blockers,null);
+});
+
+
+test('native package inventory identifies a disposable matching Node process without exposing its command line', {skip:process.platform!=='win32'}, async()=>{
+ const {spawn}=require('node:child_process'),{once}=require('node:events'),path=require('node:path'),os=require('node:os'),fs=require('node:fs');
+ const {packageProcessInventory}=require('../src/setup/package-process-inventory.cjs');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'mv-process-probe-'));
+ const child=spawn(process.execPath,['-e','setTimeout(()=>{},30000)',root,'PRIVATE FIXTURE MARKER'],{stdio:'ignore',windowsHide:true});
+ try{
+  await once(child,'spawn');
+  const rows=await packageProcessInventory(root);
+  assert.ok(rows.some(row=>row.pid===child.pid&&row.reason==='package_path_match'));
+  assert.ok(!rows.some(row=>row.pid===process.pid));
+  assert.doesNotMatch(JSON.stringify(rows),/PRIVATE FIXTURE MARKER|mv-process-probe-/);
+ }finally{if(child.exitCode===null){child.kill();await once(child,'exit');}fs.rmdirSync(root);}
+});
+test('package inventory parser rejects malformed, duplicated and self process records',async()=>{
+ const {packageProcessInventory}=require('../src/setup/package-process-inventory.cjs');
+ for(const bad of ['not json','{}','[{"pid":0,"reason":"package_path_match"}]',JSON.stringify([{pid:process.pid,reason:'package_path_match'}]),JSON.stringify([{pid:102,reason:'unexpected'}])]){
+  await assert.rejects(packageProcessInventory('fixture',{run:async()=>bad}),/verify/i);
+ }
+ assert.deepEqual(await packageProcessInventory('fixture',{run:async()=>'[]'}),[]);
+});
+
+test('diagnostic lists only uniquely indexed active owner task IDs and never raw lifecycle data',async()=>{
+ const tid='deadbeef00',other='deadbeef01',state={sessions:{[id]:session({tasks:[
+  {id:tid,ownerId:owner,state:'queued',goal:'PRIVATE GOAL'},
+  {id:other,ownerId:owner,state:'PRIVATE STATE',lifecycleRequest:{secret:'PRIVATE DETAIL'}}]}),
+  another:{id:'another',ownerId:'foreign',tag:sessionTag('another'),status:'active',workers:{},tasks:[{id:tid,ownerId:'foreign',state:'queued'}]}},
+  taskIndex:{[tid]:{sessionId:id,ownerId:owner},[other]:{sessionId:id,ownerId:owner}}};
+ const result=await summarize(state,{ownerId:owner,runnerActive:()=>false,processCount:async()=>0});
+ assert.deepEqual(result.sessions[0].tasks,[{task_id:other,state:'recorded_lifecycle'}]);
+ assert.ok(!result.sessions[1].tasks);assert.doesNotMatch(JSON.stringify(result),/PRIVATE/);
+});
