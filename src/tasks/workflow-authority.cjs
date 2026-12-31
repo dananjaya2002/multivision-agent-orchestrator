@@ -94,4 +94,17 @@ function assertNativePlan(plan,roster){
  }
  return plan;
 }
-module.exports={derive,preview,assertNativePlan};
+// Initial reviewed parallel experiment: exact, pinned independent Codex reads
+// only. No mixed native runtime, arbitrary concurrency or permissions granted.
+function assertOfflineParallelPlan(plan,roster){
+ if(plan?.schema!==2||plan.executionPolicy?.mode!=='parallel-read-only'||plan.executionPolicy.maxReaders!==2||Object.values(roster||{}).some(a=>a.runtime!=='codex'))fail('Offline parallel workflow requires the explicit reviewed Codex-only policy');
+ const reads=plan.steps.filter(s=>s.capability==='read');
+ if(reads.length!==2||reads.some(s=>s.dependsOn.length||!s.agentId||s.candidateAgentIds.length!==1)||reads[0].agentId===reads[1].agentId)fail('Initial offline parallel workflow requires two distinct pinned independent readers');
+ for(const step of reads){const members=Object.entries(roster).filter(([,a])=>a.id===step.agentId),[role,agent]=members[0]||[];if(members.length!==1||role==='ceo'||!isDeepStrictEqual(agent.capabilities,['read'])||agent.modelOverride!==true||typeof agent.model!=='string'||!agent.model||agent.model==='choose-with-codex')fail('Offline parallel reader requires an exact reviewed read-only specialist and model');}
+ if(plan.steps.some(s=>s.goal.length<8)||plan.steps.filter(s=>s.capability==='test').length>1)fail('Offline parallel workflow requires bounded goals and at most one independent verification step');
+ const steps=new Map(plan.steps.map(s=>[s.id,s]));
+ function depends(step,target){const seen=new Set(),queue=[...step.dependsOn];while(queue.length){const id=queue.pop();if(id===target)return true;if(seen.has(id))continue;seen.add(id);queue.push(...steps.get(id).dependsOn);}return false;}
+ if(plan.steps.filter(s=>s.capability==='edit').some(s=>reads.some(read=>!depends(s,read.id))))fail('Offline parallel workflow writers must follow both reviewed reads');
+ return plan;
+}
+module.exports={derive,preview,assertNativePlan,assertOfflineParallelPlan};

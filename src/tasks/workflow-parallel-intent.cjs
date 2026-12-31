@@ -20,7 +20,7 @@ function current({state,sessionId,taskId,config,owner},now,allocation=null){
  const session=state?.sessions?.[sessionId],matches=(session?.tasks||[]).filter(t=>t.id===taskId),task=matches[0],workflow=task?.workflow,plan=workflow?.ledger?.plan;
  if(task&&(allocation?!isDeepStrictEqual(task.lifecycleRequest,allocation):task.lifecycleRequest))fail('Parallel workflow allocation or lifecycle request already active or changed');
  if(matches.length!==1||!session||session.status!=='active'||session.endRequestedAt||session.parentEndedAt&&!task.background||!['running','awaiting_report'].includes(task.state)||task.checkoutMode!=='plain_folder'||task.cancelRequestedAt||task.scopeViolation||task.ceoStatus==='blocked'||!Number.isFinite(Date.parse(now))||!Number.isFinite(Date.parse(task.deadlineAt))||Date.parse(now)>=Date.parse(task.deadlineAt))fail('Parallel workflow owner task or checkout cannot start another read');
- if(workflow?.schema!==1||plan?.schema!==2||plan.executionPolicy?.mode!=='parallel-read-only'||plan.taskId!==taskId||workflow.nativePolicy)fail('Reviewed parallel read policy is unavailable');
+ if(process.env.HSO_TEST_MODE!=='1'||workflow?.schema!==1||workflow.offlineParallel!==true||plan?.schema!==2||plan.executionPolicy?.mode!=='parallel-read-only'||plan.taskId!==taskId||workflow.nativePolicy)fail('Reviewed parallel read policy is unavailable');
  const pinned=authority.derive(state,sessionId,taskId,config,owner);
  if(!isDeepStrictEqual(pinned,workflow.authority))fail('Parallel workflow current owner authority changed');
  const view=ledger.view(workflow.ledger,pinned);return {session,task,workflow,plan,pinned,view};
