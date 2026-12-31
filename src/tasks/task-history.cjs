@@ -107,9 +107,9 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  const visible=dashboard?tasks.filter(t=>Boolean(t.dashboardArchivedAt)===dashboard.archived&&
    (!projects||!dashboard.folder||folderFor.get(t)===dashboard.folder)):tasks;
  const entries=visible.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id)).slice(0,limit)
-  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t),...admission.view(t),
+  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
-   parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),
+   parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:require('./workflow-status.cjs').view(t,{summary:true})}:{}),
    ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null),attention:dashboardAttention(t),
      goal_preview:typeof t.goal==='string'?t.goal.trim().replace(/\s+/g,' ').slice(0,140):null}:{}),
    ...(projects?{project_label:dashboardLabel(t,labels),one_off:t.oneTimeFolder===true,folder_id:folderFor.get(t)||null}:{})}));
@@ -132,6 +132,7 @@ function deliveryStatus(task){
  return task.state==='awaiting_report'&&task.ceoStatus==='waiting_for_response'&&!task.cancelRequestedAt?
   {waiting_for_response:true}:{};
 }
+function workflowRequiresReview(task){return task.workflow?require('./workflow-status.cjs').view(task,{summary:true}).requires_owner_review===true:false;}
 function dashboardAttention(task) {
  if(task.state==='awaiting_owner_approval')return {kind:'owner_review',roles:[]};
  if(!ACTIVE.has(task.state)||task.cancelRequestedAt)return null;
@@ -139,7 +140,7 @@ function dashboardAttention(task) {
   ...(task.ceoStatus==='blocked'?['ceo']:[]),
   ...Object.entries(task.delegations||{}).filter(([role,state])=>/^[a-z][a-z0-9_-]{0,23}$/.test(role)&&state==='blocked').map(([role])=>role)
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
- return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:null;
+ return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task)?{kind:'owner_review',roles:[]}:null;
 }
 function canArchive(task,session=null){
  if(task.lifecycleRequest!=null||milestones.requiresOwnerReview(task))return false;
@@ -220,9 +221,9 @@ function dashboardDetails(callerId,taskId,state){
 }
 function statusView(session,task){
  const view=milestones.view(task);
- return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task),...admission.view(task),
+ return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task)||workflowRequiresReview(task),...admission.view(task),
   background:!!task.background,created_at:task.createdAt,deadline_at:task.deadlineAt||null,
-  cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
+  cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,...(task.workflow?{workflow:require('./workflow-status.cjs').view(task)}:{}),monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
 }
 function status(callerId,taskId){
  const {session,task}=locateForCaller(callerId,taskId);return statusView(session,task);
@@ -258,7 +259,7 @@ async function cancel(callerId,taskId,clientBinding=null){
  const state=c.readState();
  if(clients.reserved(callerId))clients.assertBinding(state.sessions[callerId],clientBinding,state);
  const {task}=locateForCaller(callerId,taskId,state,true);
- if(!ACTIVE.has(task.state))return {task_id:taskId,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task),...admission.view(task),already_settled:true};
+ if(!ACTIVE.has(task.state))return {task_id:taskId,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task)||workflowRequiresReview(task),...admission.view(task),already_settled:true};
  await c.withState(st=>{
   if(clients.reserved(callerId))clients.assertBinding(st.sessions[callerId],clientBinding,st);
   const {task:current}=locateForCaller(callerId,taskId,st,true);

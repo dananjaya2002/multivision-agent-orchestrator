@@ -194,6 +194,7 @@ function materialize(task,now=null){
 function syncTrackedTasks(state,now=new Date().toISOString()){
  for(const s of Object.values(state.sessions||{}))for(const t of s.tasks||[]){
   if(t.milestoneSchema!==SCHEMA)continue; // leave old historical records untouched
+  if(t.workflow)require('./workflow-status.cjs').reconcileCancellation(t,now);
   const v=materialize(t,now);
   t.milestoneLedger={schema:SCHEMA,rows:v.rows};
  }
