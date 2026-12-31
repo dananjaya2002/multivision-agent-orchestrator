@@ -378,6 +378,7 @@ async function approvedCheckoutForStartup(task,project) {
 }
 
 function taskMessage(s,task,project,workerNames,workingDir,ceo) {
+ if(task.workflow){if(!ceo?.brokerMcp)throw Error('Reviewed workflow requires its scoped coordinator broker');return require('./tasks/workflow-coordinator-prompt.cjs').message(task,workingDir);}
  if(scope.fixedQa(task))return [
   'Coordinate one owner-approved fixed synthetic QA check using only your scoped MultiVision broker.',
   'Call list_workers, request_worker for qa, delegate_worker for qa, then read_worker_report for qa.',
@@ -523,6 +524,10 @@ async function runTask(sid,taskId) {
  if(task.background&&Date.now()>=Date.parse(task.deadlineAt))throw new Error('Task deadline passed before startup');
  const project=projects.assertTask(task);
  const dir=await approvedCheckoutForStartup(task,project);
+ if(task.workflow){
+  const pinned=require('./tasks/workflow-authority.cjs').derive(c.readState(),sid,taskId,c.rawConfig(),c.localOwnerId()),captured=await taskWorkspace.capture(task,dir);
+  require('./tasks/workflow-receipts.cjs').verify(task,pinned,captured);
+ }
  if(task.resumePending&&(task.oneTimeFolder||c.roleForName('ceo').ceoBrokerRoutineApprovals===true||require('./config/capability-approvals.cjs').routineFor(task,c.roleForName('ceo'))))Object.assign(process.env,await require('./setup/herdr-task-environment.cjs').taskEnvironment(c.config(),{requireBroker:true}));
  await ensureHerdrServer();
  const active=s.endRequestedAt;
@@ -554,7 +559,7 @@ async function runTask(sid,taskId) {
  const resuming=!!task.resumePending;
  await saveTask(sid,taskId,{state:'running',startedAt:c.ISO()});
  const workerNames=task.specialists.map(r=>agentName(s,r));
- let prompt=resuming?`Continue the existing task ${task.id} in its approved checkout ${dir}. The authorized output location is ${task.artifactPath}. Your earlier turn ended with unfinished delegation or evidence. The original owner handoff is already complete; do not call or ask for multivision_work_here. Use only the current task broker. Inspect existing milestones and attempt history; preserve passed stages. For evidence-tracked tasks, retry ROLE only when a CURRENT assignment exists and its settled report failed or is unverified, within the retry limit. An invalidated check with no current assignment REQUIRES a new delegate_worker, not retry_worker or reading its old report. A native pane marked done is not a current assignment. ${require('./assignments/assignment-attempts.cjs').continuation(task).map(x=>x.role+': '+x.reason).join(' ')} On Windows, use npm.cmd test when the authorized check is npm test; do not change execution policy. Use the scoped worker broker to inspect each assigned worker's status and read its actual report once settled. Do not resend an assignment to a working or blocked worker, do not answer dialogs, and report blockers. Complete the original owner goal and required evidence, retaining the same checkout and approval. ${scope.dynamic(task)?scope.scopeText(task):'Legacy implementation requires independent QA.'} ${ceo.brokerMcp?'Use only the multivision_ceo MCP tools for coordination. Start with list_workers.':''} Do not merge, push, deploy, or change permissions. Original goal: ${task.goal}`:taskMessage(s,task,project,workerNames,dir,ceo);
+ let prompt=resuming&&task.workflow?require('./tasks/workflow-coordinator-prompt.cjs').message(task,dir,{continuation:true}):resuming?`Continue the existing task ${task.id} in its approved checkout ${dir}. The authorized output location is ${task.artifactPath}. Your earlier turn ended with unfinished delegation or evidence. The original owner handoff is already complete; do not call or ask for multivision_work_here. Use only the current task broker. Inspect existing milestones and attempt history; preserve passed stages. For evidence-tracked tasks, retry ROLE only when a CURRENT assignment exists and its settled report failed or is unverified, within the retry limit. An invalidated check with no current assignment REQUIRES a new delegate_worker, not retry_worker or reading its old report. A native pane marked done is not a current assignment. ${require('./assignments/assignment-attempts.cjs').continuation(task).map(x=>x.role+': '+x.reason).join(' ')} On Windows, use npm.cmd test when the authorized check is npm test; do not change execution policy. Use the scoped worker broker to inspect each assigned worker's status and read its actual report once settled. Do not resend an assignment to a working or blocked worker, do not answer dialogs, and report blockers. Complete the original owner goal and required evidence, retaining the same checkout and approval. ${scope.dynamic(task)?scope.scopeText(task):'Legacy implementation requires independent QA.'} ${ceo.brokerMcp?'Use only the multivision_ceo MCP tools for coordination. Start with list_workers.':''} Do not merge, push, deploy, or change permissions. Original goal: ${task.goal}`:taskMessage(s,task,project,workerNames,dir,ceo);
  // This runs in the detached task runner, NOT the parent Codex conversation.
  // HERDR's unawaited prompt acknowledgement can report an idle/done snapshot
  // before the CEO actually executes its queued turn. Without --wait the task
@@ -672,7 +677,7 @@ async function runTask(sid,taskId) {
  }
  // Resume the coordinator only after observing the same specialist assignment.
  // This is not a new specialist dispatch; it collects the existing native report.
- prompt='Continue the existing task '+taskId+' after a native specialist approval pause. The owner already submitted and approved this task; do not call multivision_work_here. The existing assignment(s) for '+pending.join(', ')+' have been observed. Use list_workers, worker_status and read_worker_report to collect those exact assignments; do not resend or replace them. Verify their actual evidence, release completed owned workers through the scoped broker, and then complete the remaining owner-required roles. Tell the owner if evidence is blocked. Do not approve prompts, edit files yourself, or exceed the original directory and capability scope. Original goal: '+task.goal;
+ prompt=task.workflow?require('./tasks/workflow-coordinator-prompt.cjs').message(task,dir,{continuation:true}):'Continue the existing task '+taskId+' after a native specialist approval pause. The owner already submitted and approved this task; do not call multivision_work_here. The existing assignment(s) for '+pending.join(', ')+' have been observed. Use list_workers, worker_status and read_worker_report to collect those exact assignments; do not resend or replace them. Verify their actual evidence, release completed owned workers through the scoped broker, and then complete the remaining owner-required roles. Tell the owner if evidence is blocked. Do not approve prompts, edit files yourself, or exceed the original directory and capability scope. Original goal: '+task.goal;
  await saveTask(sid,taskId,{state:'running',ceoStatus:'working'});
  }
  if(ceoAdapter.id==='opencode'&&!task.cancelRequestedAt&&['idle','done'].includes(result?.agent?.agent_status)){
@@ -680,9 +685,30 @@ async function runTask(sid,taskId) {
   if(final){const file=require('./tasks/report-store.cjs').workerCapture(task,'ceo',final);await saveTask(sid,taskId,{ceoNativeEvidence:{promptHash:task.ceoPromptHash,reportSha256:ceoAdapter.digest(final),file,observedAt:c.ISO()}});}
   s=await getCurrent(sid);task=s.tasks.find(x=>x.id===taskId);
  }
+ const ceoState=result?.agent?.agent_status||'unknown';
+ if(task.workflow){
+  // A detached capture snapshot can describe the final evidence. The actual
+  // registry is revalidated again under the settlement lock after report I/O.
+  const snapshot=c.readState();s=snapshot.sessions[sid];task=s.tasks.find(t=>t.id===taskId);
+  await verifyWorkflowCompletion(snapshot,sid,taskId,ceoState);
+ }
  const reportPath=await gatherReport(s,task,{ceoRecoveryEvidence,partial:completionGaps(task).length>0});
  taskWorkspace.resolve(task);
- return settleTask(sid,taskId,s,reportPath,result?.agent?.agent_status||'unknown');
+ return settleTask(sid,taskId,s,reportPath,ceoState);
+}
+async function verifyWorkflowCompletion(state,sid,taskId,ceoState){
+ const session=state.sessions[sid],task=session?.tasks.find(t=>t.id===taskId);
+ if(!task?.workflow)return;
+ delete task.workflow.completion;delete task.workflow.completionFailure;
+ if(task.cancelRequestedAt||!['idle','done'].includes(ceoState))return;
+ try{
+  const pinned=require('./tasks/workflow-authority.cjs').derive(state,sid,taskId,c.rawConfig(),c.localOwnerId()),checkout=await taskWorkspace.capture(task);
+  require('./tasks/workflow-completion.cjs').certify(session,task,pinned,checkout,c.ISO(),require('./lifecycle/resource-evidence.cjs').readArchive);
+ }catch(error){
+  const message=String(error.message);
+  if(/checkout continuity|checkout identity|index changed/i.test(message))task.scopeViolation=true;
+  task.workflow.completionFailure=/release|exit/i.test(message)?'reviewed workflow verified worker releases remain incomplete':/graph.*not verified complete/i.test(message)?'reviewed workflow has unresolved steps':'reviewed workflow final native evidence requires owner inspection';
+ }
 }
 async function settleTask(sid,taskId,s,reportPath,ceoState,soloWorker){
  const resources=require('./lifecycle/resource-evidence.cjs');
@@ -704,8 +730,9 @@ async function settleTask(sid,taskId,s,reportPath,ceoState,soloWorker){
    catch{current.scopeViolation=true;}
    if(!scope.sameCheckout(expected,checkout))current.scopeViolation=true;
   }
+  if(current.workflow)await verifyWorkflowCompletion(st,sid,taskId,ceoState);
   const unfinished=completionGaps(current);
-  const timedOut=current.background&&Date.now()>=Date.parse(current.deadlineAt);
+  const timedOut=(current.background||current.workflow)&&Date.now()>=Date.parse(current.deadlineAt);
   const state=current.cancelRequestedAt?'cancelled':timedOut?'needs_attention':ceoState==='blocked'?'needs_attention':!['idle','done'].includes(ceoState)||unfinished.length?'incomplete':scope.testing(current)&&require('./evidence/execution-receipts.cjs').passed(current)?'completed':'reported';
   const nativeFailure=Object.entries(current.nativeAssignmentFailures||{}).find(([role,row])=>row.assignmentId===current.assignmentIds?.[role])?.[1];
   const error=state==='cancelled'?'Cancelled by owner':unfinished.length&&nativeFailure?require('./runtimes/opencode-v2-failures.cjs').message({...nativeFailure,retryEligible:false}):unfinished.length&&soloWorker?'Solo assignment incomplete: '+unfinished.join(', '):unfinished.length?`CEO stopped before delegated work was completed and its report read: ${unfinished.join(', ')}. Inspect the owned workers before continuing.`:null;
@@ -1016,4 +1043,4 @@ async function followCleanup(sid,options={}) {
  return result;
 }
 if(require.main===module)main();
-module.exports={roleAcknowledgment,ensureHerdrServer,agentName,runSession,runTask,ensureAgent,sweep,sweepIdle,tryRetire,unfinishedDelegations,completionGaps,followCleanup};
+module.exports={roleAcknowledgment,ensureHerdrServer,agentName,runSession,runTask,settleTask,ensureAgent,sweep,sweepIdle,tryRetire,unfinishedDelegations,completionGaps,followCleanup};

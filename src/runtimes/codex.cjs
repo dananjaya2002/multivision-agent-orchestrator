@@ -46,6 +46,12 @@ function brokerArgs(record,grant,batchEnv,task){
   enabled:'true',required:'true',tool_timeout_sec:'300'
  };
  const args=Object.entries(settings).flatMap(([key,value])=>['-c',base+'.'+key+'='+value]);
+ if(task?.workflow){
+  if(task.workflow.schema!==1||task.workflow.ledger?.plan?.taskId!==task.id||!/^[a-f0-9]{64}$/.test(task.workflow.ledger.plan.fingerprint||'')||record.teamDispatchTaskId)throw Error('Reviewed workflow launch binding is invalid');
+  args.push('-c',base+'.enabled_tools='+JSON.stringify(require('../tasks/workflow-broker-contract.cjs').names));
+  // New actions have not inherited the old literal Routine tool approvals.
+  return args;
+ }
  if(record.teamDispatchTaskId)args.push('-c',base+'.enabled_tools='+JSON.stringify(['list_workers','request_worker','delegate_worker','worker_status','read_worker_report']));
  if(record.brokerMcp.routineApprovals===true){
   const allowed=record.teamDispatchTaskId?['list_workers','request_worker','worker_status','delegate_worker','read_worker_report']:require('../tasks/task-scope.cjs').coordinatorReports(task)?[...routineBrokerTools,'wait_for_worker']:routineBrokerTools;

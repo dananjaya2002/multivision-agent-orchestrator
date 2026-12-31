@@ -141,3 +141,11 @@ test('new capability Routine settings pin exact coordinator tool approvals witho
   await assert.rejects(codex.start(scoped,30000,{task:standard,brokerGrant:grant,inventory:async()=>[]}),/approval profile changed/);
  }finally{c.herdr=original;write();}
 });
+
+test('new reviewed workflow tools remain exact scoped names and never inherit the legacy Routine auto-approval list',async t=>{
+ write({...ceo,ceoBrokerRoutineApprovals:true});t.after(()=>write());const calls=[];t.mock.method(c,'herdr',async args=>{calls.push(args);return {result:{}};});
+ const workflowTask={...task,directoryWork:true,workflow:{schema:1,ledger:{plan:{taskId:task.id,fingerprint:'a'.repeat(64)}}}},scoped={...record,brokerMcp:{...record.brokerMcp,routineApprovals:true}};
+ await codex.start(scoped,30000,{brokerGrant:grant,task:workflowTask,inventory:async()=>[]});
+ const prefix='mcp_servers.multivision_ceo.enabled_tools=',arg=calls[0].find(x=>x.startsWith(prefix));assert.ok(arg);assert.deepEqual(JSON.parse(arg.slice(prefix.length)),['workflow_summary','workflow_reserve_step','workflow_request_worker','workflow_dispatch_step','workflow_native_status','workflow_collect_step','workflow_release_worker']);
+ assert.deepEqual(approval(calls[0]),[]);assert.ok(calls[0].includes('read-only'));assert.ok(!calls[0].includes('--dangerously-bypass-approvals-and-sandbox'));
+});

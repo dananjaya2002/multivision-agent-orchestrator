@@ -50,7 +50,7 @@ function completionGaps(task){
   if(!qaValid(task))gaps.push('passing QA execution evidence for current handoff');
  }
  if(task.scopeViolation)gaps.push('unexpected checkout changes require owner inspection');
- if(Object.hasOwn(task,'workflow'))gaps.push('reviewed workflow native evidence gate pending');
+ if(Object.hasOwn(task,'workflow')&&!require('./workflow-completion.cjs').valid(task))gaps.push(task.workflow?.completionFailure||'reviewed workflow native evidence and worker release gate pending');
  return [...new Set(gaps)];
 }
 function row(id,label,role,dependencies,status,reason,evidence=[],observedAt=null,gate=false){
@@ -155,6 +155,7 @@ function deriveScoped(task){
  }
  if(task.lifecycleRequest)rows.push(row('lifecycle_request','Pending specialist lifecycle request','orchestrator',[],'running','A broker allocation, replacement or release is still pending',[],task.lifecycleRequest.at,true));
  if(task.scopeViolation)rows.push(row('scope_integrity','Checkout integrity','orchestrator',[],'blocked','Unexpected checkout changes require owner inspection',[],null,true));
+ if(task.workflow){const sealed=require('./workflow-completion.cjs').valid(task);rows.push(row('workflow_verified','Reviewed workflow evidence and releases','orchestrator',[],sealed?'passed':TERMINAL.has(task.state)?'blocked':'pending',sealed?'Exact native step receipts, final checkout and verified worker exits recorded at settlement; not proof of correctness':task.workflow.completionFailure||'Await final workflow evidence and verified exits',sealed?[{kind:'workflow_completion',ref:'workflow.completion',fingerprint:task.workflow.completion.fingerprint,assurance:'native_receipts_and_final_checkout'}]:[],task.workflow.completion?.verifiedAt,true));}
  const gaps=completionGaps(task);
  rows.push(row('report_recorded','Persistent report recorded','orchestrator',[],task.reportPath?'passed':TERMINAL.has(task.state)?'blocked':'pending',task.reportPath?'Report path recorded; claims still require review':'No persistent report path recorded',task.reportPath?[{kind:'report_reference',ref:'reportPath',assurance:'path_recorded'}]:[],task.settledAt));
  const ready=task.state==='needs_review'&&SETTLED.has(task.ceoStatus)&&!gaps.length&&!!task.reportPath;
