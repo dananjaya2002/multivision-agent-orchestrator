@@ -376,7 +376,7 @@ async function confirm(expected) {
 async function ensureIdle(allowInactiveEnding=false, deps=c) {
   const sessions = Object.values(deps.readState().sessions);
   const ending = sessions.filter(session=>session.status==='ending');
-  const blocked = () => new Error('Finish active MultiVision work before changing the integration.');
+  const blocked = () => new Error('Finish active MultiVision work before changing the integration. Run multivision setup blockers for details.');
   if (sessions.some(session=>session.runnerPid===-1 || deps.runnerActive(session.runnerPid) ||
     session.tasks?.some(task=>ACTIVE_TASKS.has(task.state) || task.state==='awaiting_owner_approval' || task.lifecycleRequest!=null))) {
     throw blocked();
@@ -595,6 +595,12 @@ function formatFolderRegistration({key,path:folder,needed,cancelled,registered},
 }
 
 async function run(op,args,context) {
+  if(op==='setup'&&args.length===1&&args[0]==='blockers'){
+    let state;
+    try{state=c.readState();}catch{}
+    return require('./integration-blockers.cjs').summarize(state,{ownerId:c.localOwnerId(),runnerActive:c.runnerActive,
+      processCount:()=>process.platform==='win32'?require('./package-process-inventory.cjs').packageProcesses(root):null});
+  }
   if(op==='setup'&&args[0]==='register-folder')return registerFolder(args.slice(1),context);
   if (op==='init') {
     if (process.platform!=='win32') throw new Error('MultiVision setup requires Windows.');
@@ -610,7 +616,7 @@ async function run(op,args,context) {
     (args.length===1 || args.length===2 && args[1]==='--apply');
   const applying = connect||disconnect?args.length===2:args.length===1&&args[0]==='--apply';
   if (op==='setup' ? !status&&!connect&&!disconnect : args.length&&!applying)
-    throw new Error('Usage: multivision setup status | setup connect [--apply] | setup disconnect [--apply] | install|repair|uninstall [--apply]');
+    throw new Error('Usage: multivision setup status | setup blockers | setup connect [--apply] | setup disconnect [--apply] | install|repair|uninstall [--apply]');
   if (!context && !schedulerAvailable()) {
     if (['install','repair','uninstall'].includes(op)) throw new Error(schedulerUnavailable);
     if (status) {

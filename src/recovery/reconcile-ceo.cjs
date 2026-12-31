@@ -73,10 +73,29 @@ function reviewIdentity(session) {
  return {id,tag,ownerId,registeredAt,status,endRequestedAt,projectKey,projectIdentity,ceo};
 }
 
+const ownerExitProofs=new Set(['owner_reconciled_foreground_shell','owner_verified_vanished_codex_process',
+ 'owner_verified_retired_server','owner_verified_failed_prelaunch','owner_reconciled_windows_process_exit']);
+function canFinalize(session) {
+ if(session.status!=='ending'||Object.hasOwn(session.workers,'ceo'))return false;
+ const records=[['ceo',session.ceo],...Object.entries(session.workers)];
+ const panes=new Set();
+ return records.every(([role,r])=>{
+  if(!verifiedExit(r)||!Number.isFinite(Date.parse(r.exitedAt))||r.role!==role||r.name!==agentName(session,role)||
+   !hasId(r.paneId)||!hasId(r.workspaceId)||panes.has(r.paneId)||
+   !(Number.isInteger(r.exitShellPid)&&r.exitShellPid>0||ownerExitProofs.has(r.exitVerification)))return false;
+  panes.add(r.paneId);return true;
+ });
+}
+function finalizationIdentity(session) {
+ return {...reviewIdentity(session),workers:session.workers,tasks:session.tasks,runnerPid:session.runnerPid};
+}
 async function preview(tag) {
  const state=c.readState();
  const session=ownerSession(state,tag);
- if(verifiedExit(session.ceo))return {already_exited:true};
+ if(verifiedExit(session.ceo)){
+  if(canFinalize(session))return {action:'finalize_verified_closure',identity:structuredClone(finalizationIdentity(session)),workspace_id:session.ceo.workspaceId,pane_id:session.ceo.paneId};
+  return {already_exited:true};
+ }
  if(session.ceo.phase==='exited')throw new Error('Recorded CEO exit is unverified');
  const evidence=ownership(state,session);
  const identity=structuredClone(reviewIdentity(session));
@@ -85,7 +104,7 @@ async function preview(tag) {
 }
 
 function assertReview(session,review) {
- if(!isDeepStrictEqual(reviewIdentity(session),review.identity))
+ if(!isDeepStrictEqual(review.action==='finalize_verified_closure'?finalizationIdentity(session):reviewIdentity(session),review.identity))
   throw new Error('CEO session ownership or lifecycle changed after preview');
 }
 
@@ -97,7 +116,11 @@ async function reconcile(tag,ownerConfirmed,review) {
   if(review)assertReview(session,review);
   if(session.ceo.phase==='exited'){
    if(!verifiedExit(session.ceo))throw new Error('Recorded CEO exit is unverified');
-   closeIfSettled(session);
+   if(review?.action==='finalize_verified_closure'){
+    if(!canFinalize(session))throw new Error('Recorded team exit is unverified');
+    closeIfSettled(session);
+    return {session_tag:tag,role:'ceo',already_exited:true,session_closed:true,layout_retained:true};
+   }
    return {role:'ceo',already_exited:true};
   }
   const record=structuredClone(session.ceo);

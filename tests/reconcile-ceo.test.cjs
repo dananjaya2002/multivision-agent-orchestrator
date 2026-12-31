@@ -249,3 +249,36 @@ for(const conflict of ['closed allocation','retained workspace','reused terminal
   assert.deepEqual(f.state.sessions.previous_owner,historical);
  }));
 }
+
+function settledTeam(f){
+ Object.assign(f.ceo,{phase:'exited',exitedAt:'2026-01-02T00:00:00.000Z',exitShellPid:42});
+ f.session.workers.qa={role:'qa',name:require('../src/session-identity.cjs').agentName(f.session,'qa'),paneId:'w1:p2',workspaceId:'w1',phase:'exited',exitedAt:'2026-01-02T00:01:00.000Z',exitVerification:'owner_reconciled_foreground_shell'};
+}
+test('owner explicitly finalizes a completely verified ending team without contacting Herdr',async()=>ownerCli(settledTeam,async(f,d,registry)=>{
+ const setup=require('../src/setup/setup-lifecycle.cjs');
+ await assert.rejects(setup.ensureIdle(false,c),/Finish active/);
+ const tasks=structuredClone(f.session.tasks),workers=structuredClone(f.session.workers);
+ d.onCall=()=>assert.fail('Finalization must not contact Herdr');
+ const result=await reconcileCeo([f.tag],terminal({answer:`RECONCILE ${f.tag}`}));
+ assert.equal(result.session_closed,true);assert.equal(f.session.status,'closed');
+ assert.deepEqual(f.session.tasks,tasks);assert.deepEqual(f.session.workers,workers);
+ assert.equal(registry.writes,1);await setup.ensureIdle(false,c);
+}));
+for(const [label,change] of [
+ ['missing proof',f=>delete f.session.workers.qa.exitVerification],
+ ['wrong allocation identity',f=>{f.session.workers.qa.name='unrelated';}],
+ ['active worker',f=>{f.session.workers.qa.phase='ready';}],
+ ['duplicate pane',f=>{f.session.workers.qa.paneId=f.ceo.paneId;}]
+])test('ending team cannot finalize with '+label,async()=>ownerCli(f=>{settledTeam(f);change(f);},async(f,d,registry)=>{
+ const result=await reconcileCeo([f.tag],terminal());assert.equal(result.already_exited,true);
+ assert.equal(f.session.status,'ending');assert.equal(registry.writes,0);
+}));
+test('owner finalization refuses changed specialist proof after review',async()=>ownerCli(settledTeam,async(f,d,registry)=>{
+ const tty=terminal({answer:`RECONCILE ${f.tag}`,beforeAnswer:()=>{f.session.workers.qa.exitedAt='2026-01-03T00:00:00.000Z';}});
+ await assert.rejects(reconcileCeo([f.tag],tty),/changed after preview/);assert.equal(f.session.status,'ending');
+}));
+test('cancelling an already verified finalization leaves the entire registry unchanged',async()=>ownerCli(settledTeam,async(f,d,registry)=>{
+ const before=structuredClone(f.state);
+ await assert.rejects(reconcileCeo([f.tag],terminal({answer:'NO'})),/did not exactly match/);
+ assert.deepEqual(f.state,before);assert.equal(registry.writes,0);
+}));

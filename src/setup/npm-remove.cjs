@@ -3,6 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomUUID}=require('node:crypto');
 const {createInterface}=require('node:readline');
 const {runCommand}=require('../process-command.cjs');
+const {runWindows,packageProcesses}=require('./package-process-inventory.cjs');
 const {singleLine}=require('./preflight-output.cjs');
 const receipt='.multivision-herdr-files';
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
@@ -48,11 +49,6 @@ function readHerdrReceipt(root){
  return {root,revision:hash(raw)};
 }
 
-async function runWindows(script,variables={}){
- const exe=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
- return runCommand(exe,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],
-  {cwd:os.homedir(),env:{...process.env,...variables},timeoutMs:10000});
-}
 async function herdrIdle(){
  // Count every Herdr executable, including clients and separate profiles.
  const value=await runWindows("$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process -Filter \"Name = 'herdr.exe'\").Count");
@@ -90,17 +86,6 @@ async function stopIdleHerdrServer(review,stop,env=process.env,{count=herdrProce
 }
 // Removing the package is stricter than just changing its integration settings.
 // A retained dashboard or worker must not lose the files it is still using.
-async function packageProcesses(root){
- const script=[
-  "$ErrorActionPreference='Stop'",
-  "$root=$env:MV_REMOVE_ROOT.Replace('/','\\')",
-  "$matches=@(Get-CimInstance Win32_Process -Filter \"Name = 'node.exe'\" | Where-Object { $_.ProcessId -ne [int]$env:MV_REMOVE_PID -and ($null -eq $_.CommandLine -or $_.CommandLine.Replace('/','\\').IndexOf($root,[StringComparison]::OrdinalIgnoreCase) -ge 0) })",
-  '$matches.Count'
- ].join('\n');
- const count=await runWindows(script,{MV_REMOVE_ROOT:root,MV_REMOVE_PID:String(process.pid)});
- if(!/^\d+$/.test(count))throw new Error('Cannot verify MultiVision package processes.');
- return Number(count);
-}
 async function ensurePackageIdle(root,{ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
  readState=()=>require('../common.cjs').readState(),processCount=packageProcesses}={}){
  await ensureIdle();
@@ -111,10 +96,10 @@ async function ensurePackageIdle(root,{ensureIdle=()=>require('./setup-lifecycle
   if(!session||typeof session!=='object'||(session.workers!=null&&(typeof session.workers!=='object'||Array.isArray(session.workers))))
    throw new Error('Cannot verify saved MultiVision workers.');
   if([session.ceo,...Object.values(session.workers||{})].filter(Boolean).some(role=>role.phase!=='exited'))
-   throw new Error('Close or verify exit of the retained MultiVision agents before removing the package.');
+   throw new Error('Close or verify exit of the retained MultiVision agents before removing the package. Run multivision setup blockers for details.');
  }
  if(await processCount(root)!==0)
-  throw new Error('Close other MultiVision dashboards, sessions and MCP processes before removing the package.');
+  throw new Error('Close other MultiVision dashboards, sessions and MCP processes before removing the package. Run multivision setup blockers for details.');
 }
 const removePathScript=[
  "$ErrorActionPreference='Stop'",
