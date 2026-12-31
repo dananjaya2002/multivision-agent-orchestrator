@@ -244,3 +244,22 @@ test('a runner that dies after claiming its reservation but before task startup 
  assert.equal(spawn.mock.callCount(),0);
  await history.cancel(id,receipt.task_id);
 });
+
+test('ordinary blocked or malformed admission is visible as owner review without leaking raw marker data',async t=>{
+ const id='admission_monitor_review_123';await m.registerSession({session_id:id,cwd:project});
+ const receipt=await m.requestTask(input(id)),taskId=receipt.task_id;
+ const read=()=>history.status(id,taskId);
+ assert.equal(read().monitoring.blockers.some(b=>b.code==='task_launch_blocked'),false);
+ assert.equal(history.dashboardDetails(id,taskId,c.readState()).attention,null);
+ const marker=c.readState().sessions[id].tasks[0].admission;
+ for(const bad of [{...marker,phase:'blocked',reason:'runner_launch_failed'},{...marker,reason:'PRIVATE_SYNTHETIC_MARKER',phase:'blocked'}]){
+  await c.withState(st=>{st.sessions[id].tasks[0].admission=bad;});
+  const view=read();
+  assert.equal(view.state,'queued');assert.equal(view.owner_action_required,true);assert.equal(view.launch_status,'blocked');
+  assert.deepEqual(history.dashboardDetails(id,taskId,c.readState()).attention,{kind:'owner_review',roles:[]});
+  assert.ok(view.monitoring.blockers.some(b=>b.code==='task_launch_blocked'&&b.role===null));
+  assert.equal(JSON.stringify(view).includes('PRIVATE_SYNTHETIC_MARKER'),false);
+ }
+ await history.cancel(id,taskId);
+ assert.equal(read().monitoring.blockers.some(b=>b.code==='task_launch_blocked'),false);
+});

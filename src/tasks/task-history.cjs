@@ -151,7 +151,7 @@ function dashboardAttention(task,summaryFor=workflowSummary) {
   ...(task.ceoStatus==='blocked'?['ceo']:[]),
   ...Object.entries(task.delegations||{}).filter(([role,state])=>/^[a-z][a-z0-9_-]{0,23}$/.test(role)&&state==='blocked').map(([role])=>role)
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
- return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
+ return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:admission.blocked(task)||workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
 }
 // Pure recorded session checks can be reused within a synchronous owner review.
 // Live runner observations remain fresh at each archive decision.

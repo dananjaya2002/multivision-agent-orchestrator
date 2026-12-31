@@ -46,3 +46,22 @@ test('a reviewed workflow cannot fall through legacy coordinator delegation or t
  const history=require('../src/tasks/task-history.cjs');assert.equal(history.status(f.sid,f.id).task_id,f.id);await assert.rejects(history.resume(f.sid,f.id),/workflow/i);
  await assert.rejects(manager.requestTask({session_id:f.sid,workflowPlan:f.proposal}),/private dashboard approval/);
 });
+
+test('blocked admission is consistently visible without claiming that a ready graph has started',async()=>{
+ const f=await fixture();await apply(review(f).grant);
+ const history=require('../src/tasks/task-history.cjs'),admission=require('../src/tasks/task-admission.cjs');
+ const before=history.status(f.sid,f.id);
+ assert.equal(before.workflow.status,'ready');assert.equal(before.workflow.requires_owner_review,false);
+ assert.equal(before.monitoring.blockers.some(b=>b.code==='task_launch_blocked'),false);
+ await c.withState(state=>{const task=state.sessions[f.sid].tasks[0];assert.equal(admission.block(task,task.admission.id,'runner_launch_failed'),true);});
+ const saved=getTask(f),view=history.status(f.sid,f.id),listed=history.list(f.sid).tasks.find(t=>t.task_id===f.id);
+ assert.equal(view.state,'queued');assert.equal(view.launch_status,'blocked');assert.equal(view.owner_action_required,true);
+ assert.equal(view.workflow.graph_status,'ready');assert.equal(view.workflow.status,'needs_attention');
+ assert.equal(view.workflow.requires_owner_review,true);assert.equal(view.workflow.active_attempts,0);
+ assert.match(view.workflow.notice,/startup.*blocked/i);
+ assert.equal(listed.workflow_summary.status,'needs_attention');assert.equal(listed.workflow_summary.requires_owner_review,true);
+ assert.deepEqual(history.dashboardDetails(f.sid,f.id,c.readState()).attention,{kind:'owner_review',roles:[]});
+ assert.ok(view.monitoring.blockers.some(b=>b.code==='task_launch_blocked'&&b.role===null));
+ assert.deepEqual(getTask(f),saved);assert.equal(saved.workflow.ledger.events.length,0);
+ await assert.rejects(manager.resumeTask(f.sid,f.id),/workflow/i);
+});
