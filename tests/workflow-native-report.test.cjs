@@ -142,6 +142,8 @@ test('actual scoped workflow MCP routes one reviewed read, edit and check throug
  const altered=structuredClone(final);altered.workflow.proofs[0].observation.changedCount=99;assert.equal(completion.valid(altered),false);const changedRelease=structuredClone(final);changedRelease.resourceReleases[0].report.sha256='f'.repeat(64);assert.equal(completion.valid(changedRelease),false);
  const changedAssignment=structuredClone(final);changedAssignment.assignmentAttempts[0].reportSha256='f'.repeat(64);assert.equal(completion.valid(changedAssignment),false);
  const reportPath=R.writeOwned(final,'REPORT.md','Synthetic scope-approved final report');await runner.settleTask(f.sid,final.id,sessionFinal,reportPath,'done');const persisted=c.readState().sessions[f.sid].tasks[0];assert.equal(persisted.state,'completed');assert.equal(completion.valid(persisted),true);assert.deepEqual(milestones.completionGaps(persisted),[]);
+ const projection=require('../src/tasks/workflow-status.cjs');assert.equal(projection.view(persisted,{summary:true}).completion_verified,true);const invalidSeal=structuredClone(persisted);invalidSeal.workflow.completion.fingerprint='f'.repeat(64);assert.equal(projection.view(invalidSeal,{summary:true}).completion_verified,false);assert.equal(projection.view(invalidSeal).status,'awaiting_final_verification');const invalidState=structuredClone(c.readState());invalidState.sessions[f.sid].tasks[0]=invalidSeal;assert.equal(require('../src/tasks/task-history.cjs').ownerArchivePlan(invalidState,owner,{ids:[persisted.id]}).blocked,1);assert.equal(require('../src/tasks/task-history.cjs').ownerArchivePlan(c.readState(),owner,{ids:[persisted.id]}).records.length,1);
+ if(process.env.MV_BENCH_SEALED_WORKFLOW==='1')require('../tools/benchmark-sealed-workflow-status.cjs').measure(persisted);
 });
 
 test('workflow coordinator initial and approval-continuation guidance use only reviewed plan tools and forbid arbitrary native retries or legacy dispatch',async()=>{
@@ -254,4 +256,24 @@ test('owner history projects reviewed workflow status consistently and refreshes
  // Same object can change across requests: never share a stale projection.
  task.workflow.ledger.events[0].fingerprint='invalid';const corrupt=row();
  assert.equal(corrupt.workflow_summary.graph_status,'unverified');assert.equal(corrupt.workflow_summary.requires_owner_review,true);assert.equal(corrupt.owner_action_required,true);assert.deepEqual(corrupt.attention,{kind:'owner_review',roles:[]});assert.ok(read().summary.needs_attention>=1);
+});
+test('owner archive review cannot hide cancelled workflow with an unresolved native assignment or corrupt saved graph',async()=>{
+ const history=require('../src/tasks/task-history.cjs'),f=await fixture();
+ // A cancelled graph with no dispatch or live reservation may be archived.
+ await history.cancel(f.sid,f.task.id);
+ const clean=c.readState(),task=clean.sessions[f.sid].tasks[0];
+ assert.equal(task.state,'cancelled');const initial=history.ownerArchivePlan(clean,owner,{ids:[task.id]});assert.equal(initial.records.length,1);
+ const pending=structuredClone(clean),q=pending.sessions[f.sid].tasks[0];
+ // Replay the same original reviewed plan with a committed uncertain dispatch
+ // before cancellation. The old owner archive review must no longer apply.
+ q.workflow.ledger=ledger.create(q.workflow.ledger.plan,q.workflow.authority);
+ const agentId=q.directoryAgentPlan.notetaker.id,attemptId=id(),assignmentId=id();
+ change(q,{kind:'reserve',stepId:'read',agentId,attemptId},true);change(q,{kind:'dispatch',stepId:'read',agentId,attemptId,assignmentId},true);change(q,{kind:'uncertain',stepId:'read',agentId,attemptId,assignmentId});change(q,{kind:'cancel'});
+ const row=history.dashboardLocalList(pending,c.config().projects,{archived:false}).tasks.find(t=>t.task_id===q.id);
+ assert.equal(row.workflow_summary.cleanup_pending,true);assert.equal(row.can_archive,false);assert.deepEqual(row.attention,{kind:'owner_review',roles:[]});assert.ok(history.dashboardLocalList(pending,c.config().projects,{archived:false}).summary.needs_attention>=1);
+ const detail=history.dashboardLocalRead(q.id,pending,c.config().projects).view;assert.equal(detail.dashboard.can_archive,false);
+ const review=history.ownerArchivePlan(pending,owner,{ids:[q.id]});assert.equal(review.records.length,0);assert.equal(review.blocked,1);assert.throws(()=>history.ownerArchiveApply(pending,owner,initial),/changed|review/i);assert.equal(q.dashboardArchivedAt,undefined);
+ const damaged=structuredClone(clean);damaged.sessions[f.sid].tasks[0].workflow.ledger.events='damaged';
+ assert.equal(history.ownerArchivePlan(damaged,owner,{ids:[q.id]}).blocked,1);
+ assert.equal(history.ownerArchiveApply(clean,owner,initial).archived,1);
 });

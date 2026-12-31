@@ -119,7 +119,7 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
   .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t,summaryFor),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
    parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:summaryFor(t)}:{}),
-   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null),attention:dashboardAttention(t,summaryFor),
+   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null,summaryFor),attention:dashboardAttention(t,summaryFor),
      goal_preview:typeof t.goal==='string'?t.goal.trim().replace(/\s+/g,' ').slice(0,140):null}:{}),
    ...(projects?{project_label:dashboardLabel(t,labels),one_off:t.oneTimeFolder===true,folder_id:folderFor.get(t)||null}:{})}));
  return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt),summaryFor)}:{}),
@@ -145,6 +145,7 @@ function workflowSummary(task){return task.workflow?require('./workflow-status.c
 function workflowRequiresReview(task,summaryFor=workflowSummary){return summaryFor(task)?.requires_owner_review===true;}
 function dashboardAttention(task,summaryFor=workflowSummary) {
  if(task.state==='awaiting_owner_approval')return {kind:'owner_review',roles:[]};
+ if(task.state==='cancelled'&&task.workflow&&summaryFor(task)?.cleanup_pending)return {kind:'owner_review',roles:[]};
  if(!ACTIVE.has(task.state)||task.cancelRequestedAt)return null;
  const roles = [...new Set([
   ...(task.ceoStatus==='blocked'?['ceo']:[]),
@@ -152,7 +153,10 @@ function dashboardAttention(task,summaryFor=workflowSummary) {
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
  return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
 }
-function canArchive(task,session=null){
+function canArchive(task,session=null,summaryFor=workflowSummary){
+ // A terminal task can retain a native attempt or invalid workflow proof.
+ // Hiding its record must not make unresolved work disappear from history.
+ if(task.workflow){const workflow=summaryFor(task);if(!workflow||workflow.cleanup_pending||workflow.graph_status==='unverified'||workflow.status==='awaiting_final_verification')return false;}
  if(task.lifecycleRequest!=null||milestones.requiresOwnerReview(task))return false;
  if(['completed','failed','cancelled','reported'].includes(task.state))return true;
  // A closed historical task can be hidden without accepting its report or

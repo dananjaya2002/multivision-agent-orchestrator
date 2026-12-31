@@ -20,10 +20,10 @@ function releaseFacts(task){
  }
  return rows;
 }
-function facts(task,verifiedAt){
+function facts(task,verifiedAt,graph){
  const w=task?.workflow,plan=w?.ledger?.plan;
  if(w?.schema!==1||plan?.taskId!==task.id||!timestamp(verifiedAt)||task.cancelRequestedAt||task.scopeViolation||!Array.isArray(w.proofs)||!w.proofs.length)fail('Workflow final evidence is missing');
- const view=ledger.view(w.ledger,w.authority);
+ const view=graph||ledger.view(w.ledger,w.authority);
  if(view.status!=='completed'||w.proofs.length!==w.ledger.events.filter(e=>e.command.kind==='settle').length)fail('Workflow graph is not verified complete');
  const rows=releaseFacts(task),last=w.proofs.at(-1).observation;
  const assignments=w.proofs.map(p=>{
@@ -49,4 +49,11 @@ function valid(task){
  const seal=task?.workflow?.completion;if(!seal)return false;
  try{return isDeepStrictEqual(seal,facts(task,seal.verifiedAt).seal);}catch{return false;}
 }
-module.exports={certify,valid};
+function inspect(task){
+ const w=task?.workflow,graph=ledger.view(w?.ledger,w?.authority),seal=w.completion;
+ let completionVerified=false;
+ // Only this function supplies a validated graph from this same task.
+ if(seal)try{completionVerified=isDeepStrictEqual(seal,facts(task,seal.verifiedAt,graph).seal);}catch{}
+ return {graph,completionVerified};
+}
+module.exports={certify,valid,inspect};

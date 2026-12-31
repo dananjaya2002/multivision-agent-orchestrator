@@ -19,7 +19,7 @@ function reconcileCancellation(task,now){
 function view(task,{summary=false}={}){
  const w=task?.workflow;if(!w)return null;
  try{
-  const graph=ledger.view(w.ledger,w.authority),plan=w.ledger.plan,proofs=w.proofs||[],completed=graph.steps.filter(s=>s.status==='succeeded').length,verified=completion.valid(task),cancelled=!!task.cancelRequestedAt||task.state==='cancelled',cleanup=(graph.activeCount>0||(task.specialists||[]).length>0||!!task.lifecycleRequest)&&(cancelled||graph.status==='completed'||terminalAttention.has(task.state));
+  const {graph,completionVerified:verified}=completion.inspect(task),plan=w.ledger.plan,proofs=w.proofs||[],completed=graph.steps.filter(s=>s.status==='succeeded').length,cancelled=!!task.cancelRequestedAt||task.state==='cancelled',cleanup=(graph.activeCount>0||(task.specialists||[]).length>0||!!task.lifecycleRequest)&&(cancelled||graph.status==='completed'||terminalAttention.has(task.state));
   const status=cancelled?cleanup?'cancelling':'cancelled':terminalAttention.has(task.state)||w.cancellationUnverified?'needs_attention':graph.status==='completed'&&!verified?'awaiting_final_verification':graph.status;
   const exhausted=graph.steps.some(s=>s.status==='failed'&&graph.attempts.filter(a=>a.stepId===s.id).length>=ledger.MAX_STEP_ATTEMPTS);
   const requiresReview=cancelled?cleanup:!!(terminalAttention.has(task.state)||task.scopeViolation||w.completionFailure||w.cancellationUnverified||exhausted||graph.steps.some(s=>s.status==='blocked'));
