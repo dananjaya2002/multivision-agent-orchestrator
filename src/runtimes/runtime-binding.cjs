@@ -1,5 +1,6 @@
 'use strict';
 const fs=require('node:fs'),crypto=require('node:crypto');
+const {isBuiltIn}=require('./runtime-contract.cjs');
 const validFingerprint=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function nativeStamp(executable){
  try{
@@ -10,15 +11,16 @@ function nativeStamp(executable){
 }
 function fingerprint(runtime,stamp,model){
  try{
-  if(!['codex','opencode'].includes(runtime)||typeof model?.id!=='string'||!stamp)return null;
-  let route=['official-openai'];
-  if(runtime==='opencode'){
+  if(!isBuiltIn(runtime)||typeof model?.id!=='string'||!stamp)return null;
+  let route;
+  if(runtime==='codex')route=['official-openai'];
+  else if(runtime==='opencode'){
    if(!model.provider||!model.nativeId||!Number.isInteger(model.context)||!model.baseURL)return null;
    const url=new URL(model.baseURL);
    if(url.protocol!=='http:'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||!url.port||
       url.pathname!=='/v1'||url.username||url.password||url.search||url.hash)return null;
    route=[model.provider,model.nativeId,url.origin,model.context];
-  }
+  }else return null; // New descriptors require an explicit reviewed binding strategy.
   return crypto.createHash('sha256').update(JSON.stringify([runtime,model.id,route,stamp])).digest('hex');
  }catch{return null;}
 }

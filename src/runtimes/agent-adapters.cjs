@@ -2,11 +2,11 @@
 // Trusted, static harness allowlist. Never load a plugin path, executable or
 // arguments from a task or worker report. Owner authentication is separate.
 const {harnessId,recordHarnessId,sameRecordedHarness:sameHarness,plan,assertAdapterContract}=require('./runtime-policy.cjs');
+const loaders=Object.freeze({codex:()=>require('./codex.cjs'),opencode:()=>require('./opencode.cjs')});
 function resolve(id){
  id=harnessId(id);
- const adapter=id==='codex'?require('./codex.cjs'):id==='opencode'?require('./opencode.cjs'):null;
- if(!adapter)throw new Error('Unsupported agent harness; use a reviewed built-in adapter');
- return assertAdapterContract(adapter,id);
+ if(!Object.hasOwn(loaders,id))throw new Error('Unsupported agent harness; use a reviewed built-in adapter');
+ return assertAdapterContract(loaders[id](),id);
 }
 function forRole(role){const a=require('../common.cjs').config().agents.find(x=>x.role===role);if(!a)throw new Error('Missing role config: '+role);return resolve(a.harness);}
 function forRecord(record){return resolve(recordHarnessId(record));}
@@ -15,7 +15,7 @@ function assertLive(record,live){
  // Legacy records and older response shapes may lack an explicit kind.
  // New records pin the harness and require a matching advertised live kind.
  if(!live||((record.harness!==undefined||live.agent!==undefined)&&live.agent!==adapter.herdrKind))throw new Error('Live Herdr agent harness differs from stored owner record');
- if(adapter.assertSession)adapter.assertSession(record,live);
+ adapter.assertSession(record,live);
  return adapter;
 }
 function list(){return [...new Set(require('../common.cjs').config().agents.map(a=>a.harness||'codex'))].sort().map(id=>resolve(id).getCapabilities());}

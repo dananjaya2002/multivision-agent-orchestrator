@@ -2,11 +2,7 @@
 // Static runtime metadata only; native adapters and scoped launch remain authoritative.
 const profiles=require('../config/capability-policy.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
-function harnessId(id){
- if(id===undefined)return 'codex'; // Compatibility with historical role/session records.
- if(id!=='codex'&&id!=='opencode')throw new Error('Unsupported agent harness; use a reviewed built-in adapter');
- return id;
-}
+const {harnessId,assertAdapterContract}=require('./runtime-contract.cjs');
 function recordHarnessId(record){if(!record||typeof record!=='object')throw new Error('Missing owned agent record');return harnessId(record.harness);}
 function sameRecordedHarness(a,b){if(!a||!b||recordHarnessId(a)!==recordHarnessId(b))return false;return recordHarnessId(a)!=='opencode'||typeof a.opencodeSessionId==='string'&&a.opencodeSessionId===b.opencodeSessionId;}
 function plan(cfg,taskScope){
@@ -25,9 +21,4 @@ function configuredOpenCodeCoordinator(agent){
   !Object.values(agent.mcpServers||{}).some(Boolean)&&validManagedModel(agent.model);
 }
 
-const REQUIRED=['start','resume','delegate','getStatus','getReport','getCapabilities','getUsage','stop','sandboxForRole','contextKey','candidateContext','rememberContext','archiveContext','discoverContext','waitForAcknowledgment','readOwnedPane','assignmentFinal','legacyQaFinal','observeExecution','interactiveBlocker','inspectFailedStartup','modelArgs','executableNames'];
-function assertAdapterContract(adapter,id){
- if(!adapter||adapter.id!==id||REQUIRED.some(k=>typeof adapter[k]!=='function'))throw new Error('Invalid built-in harness adapter contract');
- return adapter;
-}
 module.exports={harnessId,recordHarnessId,sameRecordedHarness,plan,configuredOpenCodeCoordinator,assertAdapterContract};

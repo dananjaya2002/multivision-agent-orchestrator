@@ -20,7 +20,6 @@ function config() {
     require('./capability-policy.cjs').capabilitiesFor(a);
     const id=harnessId(a.harness);
     const adapter=assertAdapterContract(resolveAdapter(a.harness),id);
-    if(id==='opencode'&&(typeof adapter.validateRole!=='function'||typeof adapter.validateFixedQaOverlay!=='function'))throw new Error('Invalid built-in harness adapter contract');
     if(a.ceoBrokerMcp!==undefined&&(typeof a.ceoBrokerMcp!=='boolean'||
        a.ceoBrokerMcp&&(a.role!=='ceo'||adapter.id!=='codex'&&!require('../runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a))))
       throw new Error('ceoBrokerMcp requires Codex CEO or the narrowly reviewed OpenCode CEO lane');
