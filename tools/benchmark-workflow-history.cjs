@@ -47,5 +47,17 @@ function measure(n){
   return {tasks:n,workflows,setupMs,projectionMs:metric(times),workflowViewsPerRequest:projections[0],outputDigest:signature,cpuMs:Math.round((cpu.user+cpu.system)/1000),rssMiB:Math.round(process.memoryUsage().rss/1048576)};
  }finally{status.view=orig;}
 }
-try{for(const n of [50,500,2000])console.log(JSON.stringify(measure(n)));}
+function measureDetail(){
+ const {state}=snapshot(48),ids=Object.keys(state.taskIndex),orig=status.view,clock=c.ISO;let calls=0;
+ c.ISO=()=>now;
+ status.view=(...args)=>{calls++;return orig(...args);};
+ const times=[],projections=[],cpu0=process.cpuUsage();let signature;
+ try{
+  for(let i=0;i<9;i++){calls=0;const begin=performance.now(),results=ids.map(id=>history.dashboardLocalRead(id,state,projects));times.push(performance.now()-begin);projections.push(calls);
+   const digest=hash(results);if(signature&&digest!==signature)throw Error('Detail projection changed across reads');signature=digest;}
+  const cpu=process.cpuUsage(cpu0);
+  return {details:ids.length,projectionMs:metric(times),workflowViewsPerBatch:projections[0],outputDigest:signature,cpuMs:Math.round((cpu.user+cpu.system)/1000)};
+ }finally{status.view=orig;c.ISO=clock;}
+}
+try{if(process.argv.includes('--detail'))console.log(JSON.stringify(measureDetail()));else for(const n of [50,500,2000])console.log(JSON.stringify(measure(n)));}
 finally{if(path.dirname(root)===temp&&path.basename(root).startsWith('mv-workflow-bench-'))fs.rmSync(root,{recursive:true,force:true});}

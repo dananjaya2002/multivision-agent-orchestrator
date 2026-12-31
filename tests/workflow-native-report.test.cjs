@@ -307,3 +307,15 @@ test('owner-reviewed exact cancelled worker exit closes cleanup but cannot settl
   const q=structuredClone(t);mutate(q);assert.equal(status.view(q).cleanup_pending,true);assert.notEqual(status.view(q).cleanup_verified,true);
  }
 });
+test('each authorized task detail projects workflow once and a fresh read fails closed on damaged proof metadata',async t=>{
+ const f=await fixture(),history=require('../src/tasks/task-history.cjs'),status=require('../src/tasks/workflow-status.cjs'),original=status.view;let calls=0;
+ t.mock.method(status,'view',(...args)=>{calls++;return original(...args);});
+ const first=history.dashboardLocalRead(f.task.id,f.state,c.config().projects).view;
+ assert.equal(calls,1);assert.equal(first.workflow.status,'ready');assert.equal(first.workflow.cleanup_pending,false);
+ f.task.state='cancelled';f.task.cancelRequestedAt=now();change(f.task,{kind:'cancel'});assert.equal(history.dashboardLocalRead(f.task.id,f.state,c.config().projects).view.dashboard.can_archive,true);
+ f.task.workflow.proofs=[{unexpected:true}];calls=0;
+ const next=history.dashboardLocalRead(f.task.id,f.state,c.config().projects).view;
+ assert.equal(calls,1);assert.equal(next.workflow.graph_status,'unverified');assert.equal(next.owner_action_required,true);assert.equal(next.dashboard.can_archive,false);
+ assert.equal(status.view(f.task,{summary:true}).graph_status,'unverified');assert.equal(history.ownerArchivePlan(f.state,owner,{ids:[f.task.id]}).blocked,1);
+ for(const malformed of [false,null,{}]){f.task.workflow.proofs=malformed;assert.equal(status.view(f.task,{summary:true}).graph_status,'unverified');}
+});

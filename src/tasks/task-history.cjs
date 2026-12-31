@@ -218,26 +218,26 @@ function dashboardLocalRead(taskId,state,projects,reportOnly=false){
 }
 function ownerTaskView({session,task},projects,inProject,reportOnly){
  const labels=new Map(projects.map(p=>[p.key,p.label||p.key]));
- const view=statusView(session,task),dashboard={project_label:dashboardLabel(task,labels),one_off:task.oneTimeFolder===true,
+ const view=statusView(session,task),summaryFor=()=>view.workflow,dashboard={project_label:dashboardLabel(task,labels),one_off:task.oneTimeFolder===true,
   working_directory:task.checkoutIdentity?.path||task.worktreePath||task.projectIdentity?.path||null,
   ceo_dispatched:!!task.ceoDispatched,ceo_runtime:task.harnessPlan?.ceo||null,
   folder_edit:task.oneTimeFolder===true&&(task.plainFolderEdit===true||task.directoryWork===true),
-  in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session),
-  attention:dashboardAttention(task),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
+  in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session,summaryFor),
+  attention:dashboardAttention(task,summaryFor),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
  if(!reportOnly)return {view:{...view,dashboard},inProject};
  const content=require('./report-files.cjs').readFinal(task,session);
  return {...view,report_excerpt:content.slice(-16000),report_available:!!content};
 }
 function dashboardDetails(callerId,taskId,state){
- const {task}=locateForCaller(callerId,taskId,state);
- return {archived:!!task.dashboardArchivedAt,can_archive:canArchive(task),attention:dashboardAttention(task),
+ const {task}=locateForCaller(callerId,taskId,state),workflow=workflowSummary(task),summaryFor=()=>workflow;
+ return {archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,null,summaryFor),attention:dashboardAttention(task,summaryFor),
   goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
 }
 function statusView(session,task){
- const view=milestones.view(task);
- return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task)||workflowRequiresReview(task),...admission.view(task),
+ const view=milestones.view(task),workflow=task.workflow?require('./workflow-status.cjs').view(task):null;
+ return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task)||workflow?.requires_owner_review===true,...admission.view(task),
   background:!!task.background,created_at:task.createdAt,deadline_at:task.deadlineAt||null,
-  cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,...(task.workflow?{workflow:require('./workflow-status.cjs').view(task)}:{}),monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
+  cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,...(task.workflow?{workflow}:{}),monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
 }
 function status(callerId,taskId){
  const {session,task}=locateForCaller(callerId,taskId);return statusView(session,task);
