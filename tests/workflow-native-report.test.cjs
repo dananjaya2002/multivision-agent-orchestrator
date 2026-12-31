@@ -7,7 +7,7 @@ const c=require('../src/common.cjs'),manager=require('../src/manager.cjs'),here=
 const A=require('../src/assignments/assignment-evidence.cjs'),T=require('../src/assignments/assignment-attempts.cjs'),V=require('../src/evidence/execution-verification.cjs'),F=require('./execution-fixture.cjs'),R=require('../src/tasks/report-files.cjs'),dir=require('../src/tasks/directory-checkpoint.cjs');
 const owner=c.localOwnerId(),now=()=>new Date().toISOString(),id=()=>crypto.randomBytes(12).toString('hex');let count=0;
 after(()=>{assert.equal(path.dirname(root),temp);assert.ok(path.basename(root).startsWith('mv-workflow-native-'));fs.rmSync(root,{recursive:true,force:true});});
-async function fixture(){const n=++count,project=path.join(root,'project-'+n),sid='workflow_native_fixture_'+n;fs.mkdirSync(project);fs.writeFileSync(path.join(project,'sample.txt'),'before');await manager.registerSession({session_id:sid,cwd:project});const accepted=await here.workHere(sid,'Implement a bounded synthetic sample and check it.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),['engineer','qa']),get=()=>c.readState().sessions[sid].tasks.find(t=>t.id===accepted.task_id),task=get(),proposal={schema:1,steps:[{id:'read',goal:'Read requirements',capability:'read',agentId:task.directoryAgentPlan.notetaker.id,dependsOn:[]},{id:'edit',goal:'Edit sample',capability:'edit',agentId:task.directoryAgentPlan.engineer.id,dependsOn:['read']},{id:'test',goal:'Run checks',capability:'test',agentId:task.directoryAgentPlan.qa.id,dependsOn:['edit']}]};await attachment.apply(attachment.review(sid,task.id,proposal,owner).grant,owner);const state=c.readState();return {task:state.sessions[sid].tasks.find(t=>t.id===accepted.task_id),state,sid,project};}
+async function fixture(models=['choose-with-codex']){const n=++count,project=path.join(root,'project-'+n),sid='workflow_native_fixture_'+n;fs.mkdirSync(project);fs.writeFileSync(path.join(project,'sample.txt'),'before');await manager.registerSession({session_id:sid,cwd:project});const accepted=await here.workHere(sid,'Implement a bounded synthetic sample and check it.',async()=>true,async()=>({account:'connected',models:models.map(id=>({id}))}),['engineer','qa']),get=()=>c.readState().sessions[sid].tasks.find(t=>t.id===accepted.task_id),task=get(),proposal={schema:1,steps:[{id:'read',goal:'Read requirements',capability:'read',agentId:task.directoryAgentPlan.notetaker.id,dependsOn:[]},{id:'edit',goal:'Edit sample',capability:'edit',agentId:task.directoryAgentPlan.engineer.id,dependsOn:['read']},{id:'test',goal:'Run checks',capability:'test',agentId:task.directoryAgentPlan.qa.id,dependsOn:['edit']}]};await attachment.apply(attachment.review(sid,task.id,proposal,owner).grant,owner);const state=c.readState();return {task:state.sessions[sid].tasks.find(t=>t.id===accepted.task_id),state,sid,project};}
 function change(t,command,execution=false){const x=ledger.apply(t.workflow.ledger,t.workflow.authority,{...command,requestId:id(),expectedRevision:t.workflow.ledger.events.length},{now:now(),...(execution?{executionAllowed:true,capacity:{limit:2,externalActive:0,busyAgentIds:[],writerBusy:false}}:{})});t.workflow.ledger=x.ledger;return x;}
 function settled(f,role,stepId,{outcome='completed',edit=false,qa,checks=[],uncertain=false}={}){
  const t=f.task,agentId=t.directoryAgentPlan[role].id,assignmentId=id(),attemptId=id(),ident={stepId,agentId,attemptId},before=dir.inspect(f.project),worker={name:'synthetic-'+role,paneId:'pane-'+role,workspaceId:'workspace',initializationToken:'ROLE_READY_'+id().slice(0,12),codexSessionId:crypto.randomUUID(),cwd:f.project,agentId,harness:'codex',phase:'ready',projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,permissionProfileIdentity:t.permissionProfilePlan[role],sandboxMode:role==='engineer'?'workspace-write':'read-only'};
@@ -454,7 +454,7 @@ test('offline transport proof binds the exact committed read intent, prompt, and
  assert.equal(t.assignmentResults?.[role],undefined);assert.doesNotThrow(()=>transport.verifyHistory(t,t.workflow.authority));
  const unverifiedStart=structuredClone(t);
  change(unverifiedStart,{kind:'native_start',proof:{...ident,assignmentId,taskId:t.id,planFingerprint:t.workflow.ledger.plan.fingerprint,turnId:'fabricated-turn',startedAt:now(),startReceiptSha256:'0'.repeat(64)}});
- assert.throws(()=>receipts.verify(unverifiedStart,unverifiedStart.workflow.authority,before),/native start receipt.*unverified/i);
+ assert.throws(()=>receipts.verify(unverifiedStart,unverifiedStart.workflow.authority,before),/native start.*unverified/i);
  assert.deepEqual(require('../src/tasks/task-reservations.cjs').capacityView({sessions:{one:{workers:{},tasks:[unverifiedStart]}}},2),{reserved:null,limit:2,status:'unverified'});
  const serialized=JSON.stringify(t.workflow.transportReceipts);assert.equal(serialized.includes(prompt),false);assert.equal(serialized.includes(worker.initializationToken),false);
  const after=structuredClone(t);assert.throws(()=>submit(),/pending|duplicate/i);assert.deepEqual(t,after);
@@ -536,4 +536,49 @@ test('offline transport proof binds the exact committed read intent, prompt, and
  assert.equal(finish(f,qa).settlement.evidenceKind,'verified_test_pass');
  assert.deepEqual(receipts.verify(t,t.workflow.authority,qa.after),{complete:true,status:'completed',verifiedReceipts:3});
  assert.equal(require('../src/tasks/workflow-completion.cjs').valid(t),false);
+});
+
+test('native reader start receipt observes the exact bounded Codex transcript and no queued-only peer dispatch',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),config=JSON.parse(original),model='gpt-6-luna';
+ config.useModelOverrides=true;for(const a of config.agents)a.model=model;
+ config.agents.push({role:'analyst',model,effort:'low',instructions:'analyst.md'});
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(config));
+ try{
+  const f=await fixture([model]),t=f.task,plans=require('../src/tasks/workflow-plan.cjs'),role='notetaker',agentId=t.directoryAgentPlan[role].id,other=t.directoryAgentPlan.analyst.id,attemptId=id(),assignmentId=id(),peerAttempt=id();
+  const proposal={schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2},steps:[
+   ...t.workflow.ledger.plan.steps.map(s=>({id:s.id,goal:s.goal,capability:s.capability,dependsOn:s.id==='edit'?['read','other']:s.dependsOn,...(s.agentId?{agentId:s.agentId}:{})})),
+   {id:'other',goal:'Inspect the independent requirements',capability:'read',dependsOn:[],agentId:other}
+  ]};t.workflow.ledger=ledger.create(plans.create(proposal,t.workflow.authority),t.workflow.authority);t.state='running';
+  const before=dir.inspect(f.project),ident={stepId:'read',agentId,attemptId},nativeSessionId=crypto.randomUUID(),prompt='TASK '+t.id+' / PROJECT '+t.projectKey+' / ROLE '+role+' / MODE '+t.mode+'\nCURRENT ASSIGNMENT ID: '+assignmentId+'.\nRead the exact approved file.';
+  const worker={role,name:'reader',paneId:'reader-pane',workspaceId:'workspace',allocationTerminalId:'reader-terminal',nativeSessionId,codexSessionId:nativeSessionId,initializationToken:'ROLE_READY_'+id().slice(0,12),cwd:f.project,agentId,harness:'codex',phase:'ready',projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,permissionProfileIdentity:t.permissionProfilePlan[role],sandboxMode:'read-only',model};
+  change(t,{kind:'reserve',...ident},true);change(t,{kind:'reserve',stepId:'other',agentId:other,attemptId:peerAttempt},true);T.begin(t,role,assignmentId,'delegate',now());A.start(t,role,assignmentId,before,now());t.specialists=[role];t.assignmentWorkers={[role]:{...worker,assignmentId,promptHash:V.digest(prompt),dispatchedNotBefore:Date.now()}};
+  const effect=change(t,{kind:'dispatch',...ident,assignmentId},true).effect,response={result:{type:'agent_prompted',agent:{name:worker.name,agent:'codex',pane_id:worker.paneId,workspace_id:worker.workspaceId,terminal_id:worker.allocationTerminalId,agent_session:{kind:'id',value:nativeSessionId},cwd:f.project,agent_status:'idle',interactive_ready:true}}};
+  require('../src/tasks/workflow-transport-receipt.cjs').record(t,t.workflow.authority,role,worker,effect,prompt,response,now());
+  assert.throws(()=>change(t,{kind:'dispatch',stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:id()},true),/native.*start/i);
+  const start=require('../src/tasks/workflow-native-start.cjs'),submit=(w=worker)=>start.record(t,t.workflow.authority,role,w,assignmentId,now(),process.env.CODEX_HOME),saved=structuredClone(t);
+  assert.throws(()=>submit(),/start.*unverified|transcript/i);assert.deepEqual(t,saved);
+  const turn='exact-native-turn',when=now(),rows=[...F.initial(worker),{...F.event('task_started',{turn_id:turn}),timestamp:when},{type:'turn_context',payload:{turn_id:turn,cwd:f.project,model}},F.message('user',prompt)];
+  for(const mutate of [
+   a=>{a[3].payload.model='wrong-model';},a=>{a[4].payload.content[0].text+=' wrong';},
+   a=>{a[2].timestamp='2000-01-01T00:00:00.000Z';},a=>a.push(F.message('user',prompt)),
+   a=>a.push(F.event('turn_aborted',{turn_id:turn}))
+  ]){const bad=structuredClone(rows);mutate(bad);F.write(process.env.CODEX_HOME,worker,bad);assert.throws(()=>submit(),/start.*unverified|transcript/i);assert.deepEqual(t,saved);}
+  F.write(process.env.CODEX_HOME,worker,rows);
+  assert.throws(()=>submit({...worker,allocationTerminalId:'foreign'}),/worker|identity|receipt/i);assert.deepEqual(t,saved);
+  const started=submit();assert.equal(started.receipt.status,'native_started');assert.equal(started.effect,null);
+  assert.equal(t.workflow.nativeStartReceipts.length,1);assert.equal(t.workflow.nativeStartReceipts[0].turnId,turn);
+  assert.equal(JSON.stringify(t.workflow.nativeStartReceipts).includes(prompt),false);
+  assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,2);
+  assert.equal(receipts.verify(t,t.workflow.authority,before).complete,false);
+  const after=structuredClone(t);assert.equal(submit().replayed,true);assert.deepEqual(t,after);
+  const damaged=structuredClone(t);damaged.workflow.nativeStartReceipts[0].turnId='different-turn';
+  assert.throws(()=>receipts.verify(damaged,damaged.workflow.authority,before),/start.*proof|start.*receipt/i);
+  assert.deepEqual(require('../src/tasks/task-reservations.cjs').capacityView({sessions:{one:{workers:{},tasks:[damaged]}}},2),{reserved:null,limit:2,status:'unverified'});
+  const peerAssignment=id(),beforeSerial=structuredClone(t);
+  // The real assignment adapter is intentionally still serial. This is the
+  // next integration gate, not native parallel acceptance: do not bypass it.
+  assert.throws(()=>A.start(t,'analyst',peerAssignment,before,now()),/Another specialist assignment is not settled/i);
+  assert.deepEqual(t,beforeSerial);
+  assert.equal(change(t,{kind:'dispatch',stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:peerAssignment},true).effect.kind,'native_dispatch_pending');
+   }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });

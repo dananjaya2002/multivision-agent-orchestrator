@@ -1,7 +1,7 @@
 'use strict';
 // Validate saved transport receipts without loading native runtime or process adapters.
 const {isDeepStrictEqual}=require('node:util'),ledger=require('./workflow-ledger.cjs');
-const {digest}=require('../evidence/execution-receipts.cjs');
+const {createHash}=require('node:crypto');const digest=value=>createHash('sha256').update(typeof value==='string'?value:JSON.stringify(value)).digest('hex');
 const fail=msg=>{throw Error(msg);};
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
 const exact=(v,keys)=>!!v&&typeof v==='object'&&!Array.isArray(v)&&Reflect.ownKeys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
