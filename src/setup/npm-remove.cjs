@@ -268,6 +268,11 @@ async function guidedRemove(args,{
   try{
    const data=await reviewApplicationData();
    if(data){
+    const keep=await ask('Keep MultiVision application data? [Y/n] ');
+    if(!/^n(o)?$/i.test(keep||'')){
+     write('  MultiVision application data retained.');
+     return outcome;
+    }
     write('Optional local data cleanup (permanent)');
     write('  Location: '+data.root);
     write('  Delete: '+data.selected.join(', '));
