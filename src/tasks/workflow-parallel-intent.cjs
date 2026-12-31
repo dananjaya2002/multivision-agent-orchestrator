@@ -5,18 +5,43 @@
 const {isDeepStrictEqual}=require('node:util'),{createHash}=require('node:crypto');
 const authority=require('./workflow-authority.cjs'),ledger=require('./workflow-ledger.cjs'),receipts=require('./workflow-receipts.cjs'),scope=require('./task-scope.cjs'),workerProof=require('./workflow-native-worker.cjs');
 const {context:capacityContext}=require('./workflow-parallel-capacity.cjs'),{observe}=require('./workflow-checkpoint.cjs'),directory=require('./directory-checkpoint.cjs');
+const {workerBindingDigest}=require('../lifecycle/resource-reader-exit.cjs');
 const A=require('../assignments/assignment-evidence.cjs'),T=require('../assignments/assignment-attempts.cjs'),grant=require('../assignments/workflow-parallel-grant.cjs'),{samePath}=require('../path-comparison.cjs');
 const fail=msg=>{throw Error(msg);};
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
 const text=v=>typeof v==='string'&&v.length>0;
 function pendingRoles(task,role){return Object.keys(task.assignmentIds||{}).filter(r=>r!==role&&(!['idle','done'].includes(task.delegations?.[r])||!task.reportsRead?.[r]||task.assignmentResults?.[r]?.assignmentId!==task.assignmentIds?.[r]));}
-function begin({state,sessionId,taskId,config,owner},selected,goal,before,prompt,now){
+// The exact in-process return value cannot be reconstructed after a crash.
+// This offline gate neither sends input nor replays a recovered dispatch.
+const pendingEffects=new WeakMap();
+function current({state,sessionId,taskId,config,owner},now){
  const session=state?.sessions?.[sessionId],matches=(session?.tasks||[]).filter(t=>t.id===taskId),task=matches[0],workflow=task?.workflow,plan=workflow?.ledger?.plan;
  if(matches.length!==1||!session||session.status!=='active'||session.endRequestedAt||session.parentEndedAt&&!task.background||!['running','awaiting_report'].includes(task.state)||task.checkoutMode!=='plain_folder'||task.cancelRequestedAt||task.scopeViolation||task.lifecycleRequest||task.ceoStatus==='blocked'||!Number.isFinite(Date.parse(now))||!Number.isFinite(Date.parse(task.deadlineAt))||Date.parse(now)>=Date.parse(task.deadlineAt))fail('Parallel workflow owner task or checkout cannot start another read');
  if(workflow?.schema!==1||plan?.schema!==2||plan.executionPolicy?.mode!=='parallel-read-only'||plan.taskId!==taskId||workflow.nativePolicy)fail('Reviewed parallel read policy is unavailable');
  const pinned=authority.derive(state,sessionId,taskId,config,owner);
  if(!isDeepStrictEqual(pinned,workflow.authority))fail('Parallel workflow current owner authority changed');
- const view=ledger.view(workflow.ledger,pinned),step=plan.steps.find(s=>s.id===selected?.stepId),attempt=view.attempts.find(a=>a.attemptId===selected?.attemptId);
+ const view=ledger.view(workflow.ledger,pinned);return {session,task,workflow,plan,pinned,view};
+}
+function checkPeers({session,task,workflow,plan,pinned,view},role,actual){
+ const checked=new Set(pendingRoles(task,role));
+ // A settled read that still holds its native resource must remain bound.
+ for(const a of ledger.activeReservations(workflow.ledger,pinned))if(a.status==='release_pending'){
+  const roles=Object.entries(task.directoryAgentPlan||{}).filter(([,agent])=>agent.id===a.agentId);
+  if(roles.length!==1)fail('Parallel workflow held reader identity is ambiguous');
+  if(roles[0][0]!==role)checked.add(roles[0][0]);
+ }
+ for(const otherRole of checked){
+  const otherAgent=task.directoryAgentPlan[otherRole],otherAssignment=task.assignmentIds[otherRole];
+  const peers=view.attempts.filter(a=>a.assignmentId===otherAssignment),peer=peers[0],peerStep=plan.steps.find(s=>s.id===peer?.stepId);
+  if(peers.length!==1||!peer.startReceiptSha256||!['transport_accepted','running','succeeded','failed'].includes(peer.status)||peerStep?.capability!=='read'||peer.agentId!==otherAgent?.id||!isDeepStrictEqual(otherAgent.capabilities,['read'])||otherAgent.runtime!=='codex')fail('Parallel workflow peer has no exact verified started read; preserve its current assignment');
+  const live=session.workers?.[otherRole],record=workerProof.assertBound(task,otherRole,live,peer.agentId,otherAssignment,'read');
+  const starts=(workflow.nativeStartReceipts||[]).filter(r=>r.assignmentId===otherAssignment),start=starts[0];
+  if(starts.length!==1||start.fingerprint!==peer.startReceiptSha256||start.role!==otherRole||start.agentId!==peer.agentId||live.role!==otherRole||live.model!==otherAgent.model||record.model!==start.model||live.model!==start.model||live.sandboxMode!=='read-only'||record.sandboxMode!=='read-only'||live.nativeSessionId!==start.sessionId||live.codexSessionId!==start.sessionId||record.nativeSessionId!==start.sessionId||record.codexSessionId!==start.sessionId||live.allocationTerminalId!==start.terminalId||record.allocationTerminalId!==start.terminalId||record.promptHash!==start.promptSha256||!samePath(live.cwd,task.worktreePath)||!samePath(record.cwd,task.worktreePath)||workerBindingDigest(live,start.terminalId,start.sessionId,live.permissionProfileIdentity)!==start.workerSha256||workerBindingDigest(record,start.terminalId,start.sessionId,record.permissionProfileIdentity)!==start.workerSha256)fail('Parallel workflow peer current worker differs from exact native start proof');
+  observe(task,'read',task.assignmentCheckpoints?.[otherRole],actual);
+ }
+}
+function begin(ctx,selected,goal,before,prompt,now){
+ const {state,sessionId,taskId,config}=ctx,{session,task,workflow,plan,pinned,view}=current(ctx,now),step=plan.steps.find(s=>s.id===selected?.stepId),attempt=view.attempts.find(a=>a.attemptId===selected?.attemptId);
  if(!attempt||attempt.status!=='reserved'||attempt.stepId!==selected.stepId||attempt.agentId!==selected.agentId||!hex(selected.assignmentId,24)||step?.capability!=='read'||!step.candidateAgentIds.includes(selected.agentId))fail('Parallel workflow requires an exact new read reservation; no duplicate attempt');
  if(goal!==step.goal)fail('Parallel workflow goal differs from owner review');
  const roles=Object.entries(task.directoryAgentPlan||{}).filter(([,a])=>a.id===selected.agentId);
@@ -27,13 +52,7 @@ function begin({state,sessionId,taskId,config,owner},selected,goal,before,prompt
  if(typeof prompt!=='string'||prompt.length>120000||!prompt.startsWith(prefix)||prompt.split(marker).length!==2||!prompt.includes(goal))fail('Parallel workflow prompt differs from the exact reviewed goal or assignment');
  const actual=directory.inspect(task.worktreePath);observe(task,'read',before,actual);receipts.verify(task,pinned,actual);
  const pending=pendingRoles(task,role);
- for(const otherRole of pending){
-  const otherAgent=task.directoryAgentPlan[otherRole],otherAssignment=task.assignmentIds[otherRole];
-  const peers=view.attempts.filter(a=>a.assignmentId===otherAssignment),peer=peers[0],peerStep=plan.steps.find(s=>s.id===peer?.stepId);
-  if(peers.length!==1||!peer.startReceiptSha256||!['transport_accepted','running'].includes(peer.status)||peerStep?.capability!=='read'||peer.agentId!==otherAgent?.id||!isDeepStrictEqual(otherAgent.capabilities,['read'])||otherAgent.runtime!=='codex')fail('Parallel workflow peer has no exact verified started read; preserve its current assignment');
-  workerProof.assertBound(task,otherRole,session.workers?.[otherRole],peer.agentId,otherAssignment,'read');
-  observe(task,'read',task.assignmentCheckpoints?.[otherRole],actual);
- }
+ checkPeers({session,task,workflow,plan,pinned,view},role,actual);
  const command={kind:'dispatch',requestId:'dispatch-'+selected.assignmentId,stepId:selected.stepId,agentId:selected.agentId,attemptId:selected.attemptId,assignmentId:selected.assignmentId,expectedRevision:view.revision};
  const result=ledger.apply(workflow.ledger,pinned,command,capacityContext({state,sessionId,taskId,config,authority:pinned},now));
  if(result.replayed||!result.effect)fail('Parallel workflow dispatch attempt already exists');
@@ -45,6 +64,21 @@ function begin({state,sessionId,taskId,config,owner},selected,goal,before,prompt
  next.assignmentWorkers??={};next.assignmentWorkers[role]={assignmentId:selected.assignmentId,agentId:worker.agentId,name:worker.name,paneId:worker.paneId,workspaceId:worker.workspaceId,initializationToken:worker.initializationToken,harness:'codex',...(Object.hasOwn(worker,'runtimeContractVersion')?{runtimeContractVersion:worker.runtimeContractVersion}:{}),projectIdentity:worker.projectIdentity,checkoutIdentity:worker.checkoutIdentity,cwd:worker.cwd,nativeSessionId:worker.nativeSessionId,codexSessionId:worker.codexSessionId,allocationTerminalId:worker.allocationTerminalId,model:worker.model,sandboxMode:worker.sandboxMode,permissionProfileIdentity:worker.permissionProfileIdentity,promptHash:createHash('sha256').update(prompt).digest('hex'),dispatchedNotBefore:Date.parse(now)};
  workerProof.assertBound(next,role,worker,selected.agentId,selected.assignmentId,'read');
  next.workflow={...next.workflow,ledger:result.ledger};
- session.tasks[session.tasks.indexOf(task)]=next;return {receipt:result.receipt,effect:result.effect};
+ session.tasks[session.tasks.indexOf(task)]=next;
+ const effect=Object.freeze(result.effect);pendingEffects.set(effect,{sessionId,owner:ctx.owner,role,revision:result.receipt.revision,eventFingerprint:result.receipt.eventFingerprint,record:structuredClone(next.assignmentWorkers[role])});
+ return {receipt:result.receipt,effect};
 }
-module.exports={begin};
+function verifyBeforeEffect(ctx,effect,prompt,now){
+ const bound=pendingEffects.get(effect);if(!bound)fail('Parallel workflow pending effect is not the original single-use intent');
+ pendingEffects.delete(effect); // also consume on refusal; never reauthorize an uncertain send
+ const {session,task,workflow,plan,pinned,view}=current(ctx,now),{stepId,agentId,attemptId,assignmentId}=effect,role=bound.role;
+ const attempt=view.attempts.find(a=>a.attemptId===attemptId),event=workflow.ledger.events.at(-1),step=plan.steps.find(s=>s.id===stepId),agent=task.directoryAgentPlan?.[role];
+ if(ctx.sessionId!==bound.sessionId||ctx.owner!==bound.owner||effect.taskId!==task.id||effect.planFingerprint!==plan.fingerprint||view.revision!==bound.revision||event?.fingerprint!==bound.eventFingerprint||event.command.kind!=='dispatch'||event.command.assignmentId!==assignmentId||!attempt||attempt.status!=='dispatch_pending'||attempt.stepId!==stepId||attempt.agentId!==agentId||attempt.assignmentId!==assignmentId||step?.capability!=='read'||agent?.id!==agentId||scope.assignmentIdentity(task,role)?.purpose!=='read'||!task.specialists?.includes(role))fail('Parallel workflow committed dispatch intent changed; no send');
+ const worker=session.workers?.[role],record=workerProof.assertBound(task,role,worker,agentId,assignmentId,'read');
+ if(!isDeepStrictEqual(record,bound.record)||Date.parse(now)<record.dispatchedNotBefore||worker.role!==role||worker.model!==record.model||worker.nativeSessionId!==record.nativeSessionId||worker.codexSessionId!==record.codexSessionId||worker.allocationTerminalId!==record.allocationTerminalId||!samePath(worker.cwd,task.worktreePath)||typeof prompt!=='string'||createHash('sha256').update(prompt).digest('hex')!==record.promptHash)fail('Parallel workflow current selected worker or exact prompt changed; no send');
+ const actual=directory.inspect(task.worktreePath);observe(task,'read',task.assignmentCheckpoints?.[role],actual);receipts.verify(task,pinned,actual);checkPeers({session,task,workflow,plan,pinned,view},role,actual);
+ const {capacity}=capacityContext({...ctx,authority:pinned},now),active=ledger.activeReservations(workflow.ledger,pinned);
+ if(capacity.writerBusy||active.length+capacity.externalActive>capacity.limit||active.length>plan.executionPolicy.maxReaders||capacity.busyAgentIds.includes(agentId))fail('Parallel workflow current capacity or writer state changed; no send');
+ return true;
+}
+module.exports={begin,verifyBeforeEffect};

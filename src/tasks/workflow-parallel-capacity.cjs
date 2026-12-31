@@ -16,12 +16,19 @@ function context({state,sessionId,taskId,config,authority},now){
   logicalKeys.add(key);
  }
  const externalActive=[...occupied].filter(key=>!logicalKeys.has(key)).length,busy=new Set();
+ let writerBusy=false;
  for(const [role,worker] of Object.entries(session.workers||{}))if(worker&&worker.phase!=='exited'&&!logicalKeys.has(sessionId+':'+role)){
   const candidate=task.directoryAgentPlan?.[role];
   if(candidate&&(!hex(worker.agentId,16)||worker.agentId!==candidate.id))fail();
   if(hex(worker.agentId,16))busy.add(worker.agentId);
+  // Retained QA has read-only sandbox but test capability; it is not a reader.
+  if(!isDeepStrictEqual(candidate?.capabilities,['read'])||worker.sandboxMode!=='read-only')writerBusy=true;
  }
- let writerBusy=false;
+ // Unbound same-session specialist reservations are not verified readers.
+ for(const other of session.tasks||[])if(reservations.ACTIVE_TASKS.has(other.state))for(const role of other.specialists||[])if(!logicalKeys.has(sessionId+':'+role)&&!reservations.isLiveRecord(session.workers?.[role]))writerBusy=true;
+ // An exact overlapping retained worker in a different session is also unsafe,
+ // even when its former task is terminal. A disjoint worker still only counts capacity.
+ for(const [sid,s] of Object.entries(state.sessions))if(sid!==sessionId)for(const worker of Object.values(s.workers||{}))if(reservations.isLiveRecord(worker)&&overlaps(worker.checkoutIdentity,task.checkoutIdentity))writerBusy=true;
  for(const s of Object.values(state.sessions))for(const other of s.tasks||[]){
   if(other===task||!reservations.reservesCheckout(other))continue;
   if(overlaps(other.checkoutIdentity,task.checkoutIdentity)||!other.checkoutIdentity&&(overlaps(other.projectIdentity,task.checkoutIdentity)||other.projectKey===task.projectKey))writerBusy=true;
