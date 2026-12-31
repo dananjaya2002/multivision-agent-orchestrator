@@ -87,6 +87,15 @@ test('offline npm archive installs into an isolated prefix and reports its packa
   assert.deepEqual(fs.readdirSync(home), [], 'version checks must not create profile data');
   assert.throws(()=>launch(), /First-time setup requires a regular interactive Windows terminal/);
   assert.deepEqual(fs.readdirSync(home), [], 'noninteractive first launch must not create profile data or start services');
+  const blockers=JSON.parse(launch('setup','blockers'));
+  assert.equal(blockers.integration,'no_recorded_blockers');
+  assert.deepEqual(blockers.sessions,[]);
+  // Windows PowerShell/CIM may materialize empty OS profile scaffolding in
+  // the disposable home. No MultiVision, Codex, or other files may be made.
+  const scaffold=fs.readdirSync(home,{recursive:true}).sort();
+  const permitted=process.platform==='win32'?['AppData',path.join('AppData','Roaming')]:[];
+  assert.ok(scaffold.every(name=>permitted.includes(name)&&fs.lstatSync(path.join(home,name)).isDirectory()),'blocker diagnostics must not create application data');
+  for(const name of scaffold.reverse())fs.rmdirSync(path.join(home,name));
   if (releaseArchive) {
     const packageRoot = path.join(globalRoot, manifest.name);
     const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot, 'package.json'), 'utf8'));
