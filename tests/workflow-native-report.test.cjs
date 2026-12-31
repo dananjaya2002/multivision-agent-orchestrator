@@ -146,6 +146,15 @@ test('actual scoped workflow MCP routes one reviewed read, edit and check throug
  const reportPath=R.writeOwned(final,'REPORT.md','Synthetic scope-approved final report');await runner.settleTask(f.sid,final.id,sessionFinal,reportPath,'done');const persisted=c.readState().sessions[f.sid].tasks[0];assert.equal(persisted.state,'completed');assert.equal(completion.valid(persisted),true);assert.deepEqual(milestones.completionGaps(persisted),[]);
  const projection=require('../src/tasks/workflow-status.cjs');assert.equal(projection.view(persisted,{summary:true}).completion_verified,true);const invalidSeal=structuredClone(persisted);invalidSeal.workflow.completion.fingerprint='f'.repeat(64);assert.equal(projection.view(invalidSeal,{summary:true}).completion_verified,false);assert.equal(projection.view(invalidSeal).status,'awaiting_final_verification');const invalidState=structuredClone(c.readState());invalidState.sessions[f.sid].tasks[0]=invalidSeal;assert.equal(require('../src/tasks/task-history.cjs').ownerArchivePlan(invalidState,owner,{ids:[persisted.id]}).blocked,1);assert.equal(require('../src/tasks/task-history.cjs').ownerArchivePlan(c.readState(),owner,{ids:[persisted.id]}).records.length,1);
  if(process.env.MV_BENCH_SEALED_WORKFLOW==='1')require('../tools/benchmark-sealed-workflow-status.cjs').measure(persisted);
+ if(process.env.MV_BENCH_MILESTONE_BASE)require('../tools/benchmark-sealed-workflow-status.cjs').measureMilestones(persisted,process.env.MV_BENCH_MILESTONE_BASE);
+ const sealCalls=t.mock.method(completion,'valid');
+ const beforeView=JSON.stringify(persisted),milestone=milestones.view(persisted);
+ assert.equal(milestone.rows.find(r=>r.id==='workflow_verified').status,'passed');
+ assert.equal(sealCalls.mock.callCount(),1,'one projection must validate the exact workflow seal once');
+ assert.equal(JSON.stringify(persisted),beforeView);
+ const damaged=structuredClone(persisted);damaged.workflow.completion.fingerprint='f'.repeat(64);
+ const changedView=milestones.view(damaged);assert.equal(changedView.rows.find(r=>r.id==='workflow_verified').status,'blocked');assert.ok(changedView.required_gaps.some(g=>/workflow/i.test(g)));
+ assert.equal(sealCalls.mock.callCount(),2,'fresh damaged proof must be validated again');sealCalls.mock.restore();
 });
 
 test('workflow coordinator initial and approval-continuation guidance use only reviewed plan tools and forbid arbitrary native retries or legacy dispatch',async()=>{
