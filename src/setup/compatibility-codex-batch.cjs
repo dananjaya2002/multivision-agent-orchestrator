@@ -260,9 +260,7 @@ async function childMain(input,cancelled,notify=()=>{}){
     {workSettled:()=>!nativeWork?.requiresCleanupReview(),processExited:()=>!!server&&(Number.isInteger(server.exitCode)||typeof server.signalCode==='string')});
    cleanupReason='native_runner_exit_unverified';
    if(sessionId&&common){
-    const active=()=>{const s=common.readState().sessions[sessionId];return s&&(s.runnerPid===-1||common.runnerActive(s.runnerPid));};
-    const until=Date.now()+8000;while(Date.now()<until&&active())await sleep(250);
-    if(active())throw Error('Owned task runner did not exit');
+    if(!await require('./isolated-runner-exit.cjs').wait(common,sessionId,{timeoutMs:8000,intervalMs:250,sleep}))throw Error('Owned task runner exit unverified');
    }
    verified=true;
   }catch(error){if(['native_server_exit_unverified','native_work_exit_unverified'].includes(error?.code))cleanupReason=error.code;verified=false;}

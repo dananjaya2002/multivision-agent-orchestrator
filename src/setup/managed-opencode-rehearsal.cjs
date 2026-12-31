@@ -213,10 +213,7 @@ async function childMain(data,operation,model,isCancelled){
    }
    if(taskId&&common){
     try{
-     const active=()=>{const s=common.readState().sessions[sessionId];return !s||s.runnerPid===-1||common.runnerActive(s.runnerPid);};
-     const deadline=Date.now()+10000;
-     while(active()&&Date.now()<deadline)await sleep(250);
-     if(active())throw Error('Test runner still live');
+     if(!await require('./isolated-runner-exit.cjs').wait(common,sessionId,{timeoutMs:10000,intervalMs:250,sleep}))throw Error('Test runner exit unverified');
     }catch{throw {stage:'cleanup-runner'};}
    }
    if(credential){
