@@ -155,4 +155,5 @@ function view(ledger,authority){
  const attemptBudget={used:p.attempts.size,maximum:MAX_ATTEMPTS,remaining:MAX_ATTEMPTS-p.attempts.size};
  return {revision:ledger.events.length,status:outcome(p),activeCount:active(p).length,attemptBudget,readyStepIds:attemptBudget.remaining?steps.filter(step=>step.status==='ready').map(step=>step.id):[],steps,attempts:[...p.attempts.values()].map(a=>({...a}))};
 }
-module.exports={create,apply,view,MAX_ATTEMPTS,MAX_STEP_ATTEMPTS,MAX_EVENTS};
+function activeReservations(ledger,authority){return active(replay(ledger,authority)).map(({agentId,attemptId,status})=>({agentId,attemptId,status}));}
+module.exports={create,apply,view,activeReservations,MAX_ATTEMPTS,MAX_STEP_ATTEMPTS,MAX_EVENTS};

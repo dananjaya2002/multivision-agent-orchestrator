@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const crypto=require('node:crypto');
 const c=require('./common.cjs');
 const reservation=require('./recovery/runner-reservation.cjs');
-const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
+const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,capacityView,createReservationPolicy}=require('./tasks/task-reservations.cjs');
 const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
@@ -419,7 +419,7 @@ async function endSession(id) {return markSessionEnd(id,'owner');}
 
 async function getStatus(id) {
  c.assertSessionId(id); const registry=c.readState(),s=registry.sessions[id];if(!s)throw new Error('Unknown Codex session');
- const specialist_capacity={reserved:occupiedKeys(registry).size,limit:specialistLimit()};
+ const specialist_capacity=capacityView(registry,specialistLimit());
  const monitor=require('./monitoring/monitoring.cjs'),active=(s.tasks||[]).filter(t=>ACTIVE_TASKS.has(t.state));
  const monitoring=active.length===1?monitor.snapshot(active[0]):null;
  let live=null;try {const result=(await c.herdr(['agent','list'],{timeoutMs:3000})).result?.agents;if(Array.isArray(result))live=result;}catch{}

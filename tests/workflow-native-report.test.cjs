@@ -19,6 +19,67 @@ function settled(f,role,stepId,{outcome='completed',edit=false,qa,checks=[],unce
 const derive=(f,s)=>native.derive(f.task,s.role,s.worker,s.final,s.after);
 function finish(f,s){return receipts.record(f.task,f.task.workflow.authority,s.role,s.worker,s.final,s.after,now());}
 
+test('two reviewed workflows in separate checkouts cannot reserve the same last global slot',async()=>{
+ const a=await fixture(),b=await fixture(),fixtures=[a,b],config={...c.config(),maxActiveSpecialists:1};
+ const context=(state,f)=>({state,sessionId:f.sid,taskId:f.task.id,owner,config});
+ const request=f=>({kind:'reserve',requestId:'capacity-'+f.sid,stepId:'read',agentId:f.task.directoryAgentPlan.notetaker.id});
+ const saved=f=>c.readState().sessions[f.sid].tasks[0];
+ try{
+  await c.withState(state=>{for(const f of fixtures)state.sessions[f.sid].tasks[0].state='running';});
+  const results=await Promise.allSettled(fixtures.map(f=>c.withState(state=>intent.reserve(context(state,f),request(f),dir.inspect(f.project),now()))));
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1,'one global slot admits only one durable intent');
+  const rejected=results.find(r=>r.status==='rejected');assert.match(rejected.reason.message,/capacity/i);
+  const winner=fixtures[results.findIndex(r=>r.status==='fulfilled')],loser=fixtures.find(f=>f!==winner);
+  assert.equal(saved(winner).workflow.ledger.events.length,1);
+  assert.equal(saved(loser).workflow.ledger.events.length,0);
+  assert.deepEqual(saved(winner).specialists,[]);
+  assert.deepEqual(c.readState().sessions[winner.sid].workers,{});
+  const replay=await c.withState(state=>intent.reserve(context(state,winner),request(winner),dir.inspect(winner.project),now()));
+  assert.equal(replay.replayed,true);assert.equal(replay.effect,null);
+ }finally{
+  await c.withState(state=>{for(const f of fixtures){const t=state.sessions[f.sid].tasks[0];if(t.workflow.ledger.events.length)change(t,{kind:'cancel'});t.state='cancelled';}});
+ }
+});
+
+test('logical capacity shares one slot with the native reservation and respects a lowered limit',async()=>{
+ const f=await fixture(),state=f.state,t=f.task,R=require('../src/tasks/task-reservations.cjs');t.state='running';
+ const config={...c.config(),maxActiveSpecialists:2},ctx={state,sessionId:f.sid,taskId:t.id,owner,config};
+ const request={kind:'reserve',requestId:'logical-native-capacity',stepId:'read',agentId:t.directoryAgentPlan.notetaker.id};
+ intent.reserve(ctx,request,dir.inspect(f.project),now());
+ const key=f.sid+':notetaker',policy=R.createReservationPolicy(()=>config);
+ assert.deepEqual([...R.occupiedKeys(state)],[key]);
+ assert.deepEqual(R.capacityView(state,2),{reserved:1,limit:2});
+ state.sessions.otherPhysical={workers:{engineer:{phase:'ready'}},tasks:[]};
+ assert.throws(()=>policy.assertCapacity(state,'unrelated',['qa']),/capacity full/i);
+ assert.doesNotThrow(()=>policy.assertCapacity(state,f.sid,['notetaker']));
+ config.maxActiveSpecialists=1;
+ assert.throws(()=>policy.assertCapacity(state,f.sid,['notetaker']),/capacity full/i);
+ t.specialists=['notetaker'];state.sessions[f.sid].workers.notetaker={phase:'ready'};
+ assert.equal(R.occupiedKeys(state).size,2,'one logical and physical role count once');
+ assert.doesNotThrow(()=>policy.assertCapacity(state,f.sid,['notetaker']));
+ change(t,{kind:'cancel'});t.state='cancelled';
+ assert.equal(R.occupiedKeys(state).size,2,'logical cancellation does not promise native exit');
+ state.sessions[f.sid].workers.notetaker.phase='exited';
+ assert.equal(R.occupiedKeys(state).size,1);
+});
+test('invalid active workflow reservation evidence is unknown capacity, not spare capacity',async()=>{
+ const f=await fixture(),state=f.state,t=f.task,R=require('../src/tasks/task-reservations.cjs');t.state='running';
+ const config={...c.config(),maxActiveSpecialists:1},ctx={state,sessionId:f.sid,taskId:t.id,owner,config};
+ const request={kind:'reserve',requestId:'bad-workflow-capacity',stepId:'read',agentId:t.directoryAgentPlan.notetaker.id};
+ intent.reserve(ctx,request,dir.inspect(f.project),now());
+ for(const damage of [
+  task=>{task.workflow.ledger.events[0].fingerprint='0'.repeat(64);},
+  task=>{task.workflow.authority.taskId='0'.repeat(10);},
+  task=>{task.directoryAgentPlan.extra={id:request.agentId};}
+ ]){
+  const bad=structuredClone(state);damage(bad.sessions[f.sid].tasks[0]);
+  assert.deepEqual(R.capacityView(bad,1),{reserved:null,limit:1,status:'unverified'});
+  assert.throws(()=>R.occupiedKeys(bad),/capacity.*unverified/i);
+  assert.throws(()=>R.createReservationPolicy(()=>config).assertCapacity(bad,'unrelated',['qa']),/capacity.*unverified/i);
+ }
+ change(t,{kind:'cancel'});assert.deepEqual(R.capacityView(state,1),{reserved:0,limit:1});
+});
+
 test('exact synthetic native final, owned report and actual checkpoint settle the same uncertain read attempt only once',async()=>{
  const f=await fixture(),s=settled(f,'notetaker','read',{uncertain:true}),p=derive(f,s);assert.equal(p.settlement.outcome,'succeeded');assert.equal(p.settlement.evidenceKind,'verified_read_report');assert.equal(p.acknowledgement.assignmentId,s.assignmentId);assert.equal(p.acknowledgement.attemptId,s.attemptId);assert.equal(p.observation.changedCount,0);
  assert.throws(()=>native.derive(f.task,s.role,{...s.worker,paneId:'other'},s.final,s.after),/worker/i);assert.throws(()=>native.derive(f.task,s.role,s.worker,s.final+'edited',s.after),/report/i);
