@@ -23,6 +23,7 @@ function review(sessionId,id,proposal,owner){
  // The first admitted directory lane has one independent verification
  // assignment; do not quietly reinterpret multiple checks as equivalent.
  if(plan.steps.filter(step=>step.capability==='test').length>1)fail('Initial workflow supports one independent verification step');
+ if(plan.steps.some(step=>step.goal.length<8))fail('Initial native workflow requires a goal of at least eight characters per step');
  const grant=Object.freeze({}),expires=Math.min(now+REVIEW_MS,Date.parse(task.deadlineAt));
  grants.set(grant,{owner,sessionId,id,plan,pinned,expires});
  return {grant,preview:{taskId:id,fingerprint:plan.fingerprint,steps:structuredClone(plan.steps),expiresAt:new Date(expires).toISOString()}};
