@@ -54,7 +54,7 @@ async function waitForWorker(role,id,revision,env,{signal,budgetMs=60000,pauseMs
  return JSON.stringify({...last,assignment_id:id,...(!last&&baseline?{revision:baseline}:{}),wait_outcome:'unchanged'});
 }
 
-function assertCeoCaller(state,env){
+function authenticateCeoCaller(state,env){
   if(env.HERDR_ENV!=='1' || !env.HERDR_PANE_ID)throw new Error('This broker may only run in a Herdr-managed CEO pane');
   const matches=Object.values(state.sessions).filter(s=>
     s.status==='active' && !s.endRequestedAt && s.ceo && s.ceo.phase!=='exited' &&
@@ -82,18 +82,43 @@ function assertCeoCaller(state,env){
       throw new Error('This task requires its current scoped CEO stdio broker');
   }
   projects.assertWorker(tasks[0],session.ceo);
-  // Until the workflow-native adapter is wired, every old command fails closed
-  // for attached plans, including rechecks inside the state/effect boundary.
-  if(Object.hasOwn(tasks[0],'workflow'))throw new Error('Reviewed workflow requires its exact workflow broker; legacy delegation is unavailable.');
   return {session,task:tasks[0]};
 }
+const workflowRoute=require('./tasks/workflow-native-route.cjs').createWorkflowRoute({authenticate:authenticateCeoCaller,readConfig:()=>c.rawConfig(),owner:()=>c.localOwnerId()});
+function assertCeoCaller(state,env){
+ const current=authenticateCeoCaller(state,env);
+ if(Object.hasOwn(current.task,'workflow'))workflowRoute.assert(state,env);
+ return current;
+}
+// The caller is the already claimed scoped stdio process. The internal
+// route envelope is never serialized, returned to MCP, or accepted via argv.
+async function workflowCommand(action,args,env){
+ if(action==='summary'){
+  const current=workflowRoute.session(c.readState(),env);
+  return JSON.stringify({task_id:current.task.id,plan:current.workflow.ledger.plan,workflow:current.view,specialist_capacity:{reserved:require('./tasks/task-reservations.cjs').occupiedKeys(current.ctx.state).size,limit:require('./config/specialist-capacity.cjs').configuredLimit(current.ctx.config)}});
+ }
+ if(action==='reserve')return JSON.stringify(await c.withState(async state=>{
+  const current=workflowRoute.session(state,env),before=await require('./tasks/task-workspace.cjs').capture(current.task);
+  return require('./tasks/workflow-native-intent.cjs').reserve(current.ctx,{kind:args.kind,requestId:args.request_id,stepId:args.step_id,agentId:args.agent_id},before,c.ISO());
+ }));
+ if(!['request','dispatch','status','read','release'].includes(action))throw Error('Unknown scoped workflow operation');
+ const grant=workflowRoute.bind(c.readState(),env,action,args.attempt_id);
+ return command(grant.argv,grant.env);
+}
+const workflowHooks={
+ dispatch(state,env,role,goal,assignmentId,before){const r=workflowRoute.assert(state,env);if(r.role!==role||r.operation!=='dispatch'||r.attempt.status!=='reserved')throw Error('Exact workflow dispatch route changed');return require('./tasks/workflow-native-intent.cjs').dispatch(r.ctx,{stepId:r.step.id,agentId:r.attempt.agentId,attemptId:r.attempt.attemptId,assignmentId},goal,before,c.ISO()).effect;},
+ checkEffect(state,env,role,effect){const r=workflowRoute.assert(state,env);if(r.role!==role||r.operation!=='dispatch'||r.attempt.status!=='dispatch_pending'||effect.taskId!==r.task.id||effect.stepId!==r.step.id||effect.assignmentId!==r.attempt.assignmentId||effect.attemptId!==r.attempt.attemptId||effect.agentId!==r.attempt.agentId||effect.planFingerprint!==r.workflow.ledger.plan.fingerprint)throw Error('Committed workflow dispatch intent changed; do not resend');workflowRoute.execution(r);require('./tasks/workflow-native-intent.cjs').verifyBeforeEffect(r.ctx,effect,c.ISO());return r;},
+ uncertain(state,env,role,assignmentId){const r=workflowRoute.assert(state,env);if(r.role!==role||r.operation!=='dispatch'||r.attempt.assignmentId!==assignmentId)throw Error('Exact workflow dispatch identity changed');return require('./tasks/workflow-native-intent.cjs').uncertain(r.ctx,{stepId:r.step.id,agentId:r.attempt.agentId,attemptId:r.attempt.attemptId,assignmentId},c.ISO());},
+ record(state,env,role,worker,final,after){const r=workflowRoute.assert(state,env);if(r.role!==role||r.operation!=='read')throw Error('Exact workflow report route changed');return require('./tasks/workflow-receipts.cjs').record(r.task,r.pinned,role,worker,final,after,c.ISO());}
+};
+
 function assertCurrentTask(st,env,taskId){
  const current=assertCeoCaller(st,env);
  if(current.task.id!==taskId)throw new Error('Active task changed');
  if(current.task.background&&(current.task.cancelRequestedAt||Date.now()>=Date.parse(current.task.deadlineAt)))throw new Error('Task cancelled or deadline expired');
  return current;
 }
-const runScopedWorkerTurn=createScopedWorkerTurn(assertCurrentTask);
+const runScopedWorkerTurn=createScopedWorkerTurn(assertCurrentTask,workflowHooks);
 async function command(argv,env=process.env){
   const [action,role,...message]=argv;
   if(!SUPPORTED.has(action))throw new Error('Usage: worker-bridge.cjs catalog | list | request ROLE "REASON" [REPLACE_ROLE] | status ROLE | read ROLE | delegate ROLE "TASK" | handover REQUEST_ID accept|reject|defer | release ROLE "REASON" | retry ROLE "TASK"');
@@ -103,7 +128,8 @@ async function command(argv,env=process.env){
   if((action==='read'||action==='status') && argv.length!==2)throw new Error('Unexpected arguments');
   if(['delegate','retry'].includes(action) && message.length!==1)throw new Error('delegate or retry requires exactly one quoted task argument');
   if(action==='release' && message.length!==1)throw new Error('release requires one bounded reason');
-  const {session,task}=assertCeoCaller(c.readState(),env);
+  const state=c.readState(),{session,task}=assertCeoCaller(state,env);
+  if(Object.hasOwn(task,'workflow'))workflowRoute.assertAction(state,env,argv);
   if(task.directoryCoordinatorRole&&!c.isTaskCoordinatorBound(task))return c.withTaskCoordinator(task,()=>command(argv,env));
   assertTeamAction(task,session,action,role,message);
   if(scope.fixedQa(task)&&(!['catalog','list','request','delegate','status','read','release'].includes(action)||action==='request'&&(message.length!==1||task.retiredRoles?.includes('qa'))))
@@ -178,4 +204,4 @@ async function main(){
     process.exitCode=1;}
 }
 if(require.main===module)main();
-module.exports={runSoloAssignment,command,assertCeoCaller,assertRole,validateLive,waitForWorker};
+module.exports={runSoloAssignment,command,workflowCommand,assertCeoCaller,assertRole,validateLive,waitForWorker};

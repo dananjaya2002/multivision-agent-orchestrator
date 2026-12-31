@@ -58,10 +58,16 @@ function dispatch(ctx,selected,goal,before,now){
  // before invoking the existing native delegate, and only once per effect.
  task.workflow={...workflow,ledger:result.ledger};return {receipt:result.receipt,effect:result.effect};
 }
+function verifyBeforeEffect(ctx,selected,now){
+ const {task,workflow,view}=current(ctx,now),{stepId,agentId,attemptId,assignmentId}=selected,{role}=member(task,workflow,stepId,agentId),attempt=view.attempts.find(a=>a.attemptId===attemptId);
+ if(!attempt||attempt.status!=='dispatch_pending'||attempt.stepId!==stepId||attempt.agentId!==agentId||attempt.assignmentId!==assignmentId||view.activeCount!==1||task.assignmentIds?.[role]!==assignmentId)fail('Committed workflow assignment intent changed; do not send');
+ if(capacity(ctx,role,now).capacity.externalActive>=configuredLimit(ctx.config))fail('Native workflow capacity changed before effect; no assignment sent');
+ return true;
+}
 function uncertain(ctx,selected,now){
  const {task,workflow,pinned,view}=current(ctx,now,{execution:false}),{stepId,agentId,attemptId,assignmentId}=selected;
  const attempt=view.attempts.find(a=>a.attemptId===attemptId);
  if(attempt?.status==='uncertain'&&attempt.assignmentId===assignmentId&&attempt.stepId===stepId&&attempt.agentId===agentId)return {status:'uncertain',replayed:true};
  const result=ledger.apply(workflow.ledger,pinned,{kind:'uncertain',requestId:'uncertain-'+assignmentId,stepId,agentId,attemptId,assignmentId,expectedRevision:view.revision},{now});task.workflow={...workflow,ledger:result.ledger};return {status:result.receipt.status,replayed:result.replayed};
 }
-module.exports={reserve,dispatch,uncertain};
+module.exports={reserve,dispatch,verifyBeforeEffect,uncertain};

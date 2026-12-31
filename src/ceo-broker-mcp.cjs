@@ -22,9 +22,20 @@ const definitions=[
   request_id:{type:'string',pattern:'^[a-f0-9]{24}$'},decision:{type:'string',enum:['accept','reject','defer']},target_agent_id:{type:'string',pattern:'^[a-f0-9]{16}$',description:'When accepting a capability recommendation or linking completed work, select the eligible pinned member ID.'},completed_assignment_id:{type:'string',pattern:'^[a-f0-9]{24}$',description:'Only when accepting work already done: exact completed assignment ID from its report.'}
  }]
 ];
-const tools=definitions.map(([name,,description,properties])=>({
+const attempt_id={type:'string',pattern:'^[a-f0-9]{24}$'};
+const workflowDefinitions=[
+ ['workflow_summary','summary','Read the exact owner-reviewed workflow graph, eligible specialist IDs, current attempts and real specialist capacity. Call this first.',{}],
+ ['workflow_reserve_step','reserve','Reserve one ready reviewed step, with a stable request ID for exact replay. This does not start a worker. Use retry only for a verified failed same-specialist attempt.',{kind:{type:'string',enum:['reserve','retry']},request_id:{type:'string',pattern:'^[A-Za-z0-9_-]{8,64}$'},step_id:{type:'string',pattern:'^[a-z][a-z0-9_-]{0,31}$'},agent_id:{type:'string',pattern:'^[a-f0-9]{16}$'}}],
+ ['workflow_request_worker','request','Request the exact specialist of a reserved workflow attempt. No unreviewed replacement or goal.',{attempt_id}],
+ ['workflow_dispatch_step','dispatch','Dispatch the exact reviewed goal once for a reserved attempt with its owned worker. Check the same attempt after uncertain delivery; never resend.',{attempt_id}],
+ ['workflow_native_status','status','Inspect the current exact native assignment of this workflow attempt.',{attempt_id}],
+ ['workflow_collect_step','read','Collect the current exact native final and verify the report, checkout, and native test evidence. No success from idle state alone.',{attempt_id}],
+ ['workflow_release_worker','release','Release the verified completed exact workflow worker using the existing owned exit process.',{attempt_id}]
+];
+const toTools=definitions=>definitions.map(([name,,description,properties])=>({
  name,description,inputSchema:{type:'object',properties,required:Object.keys(properties).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)),additionalProperties:false}
 }));
+const tools=toTools(definitions),workflowTools=toTools(workflowDefinitions);
 
 function createSession(env,grant){
  const caller={HERDR_ENV:env.HERDR_ENV,HERDR_PANE_ID:env.HERDR_PANE_ID,HERDR_WORKSPACE_ID:env.HERDR_WORKSPACE_ID};
@@ -57,8 +68,10 @@ function createSession(env,grant){
      native&&task.background&&(!Number.isFinite(Date.parse(task.deadlineAt))||Date.now()>=Date.parse(task.deadlineAt)))
     throw new Error('CEO stdio broker grant is invalid, consumed, or stale');
    require('./project-identity.cjs').assertWorker(task,rec);
+   const workflowFingerprint=task.workflow?.ledger?.plan?.fingerprint;
+   if(Object.hasOwn(task,'workflow')&&(native||!HASH.test(workflowFingerprint||'')))throw Error('Reviewed workflow requires its exact Codex broker');
    if(consume)task.ceoBrokerClaim=hashed;
-   return {taskId:task.id,digest:hashed,terminalId:rec.allocationTerminalId,ordinaryWait:!native&&require("./tasks/task-scope.cjs").coordinatorReports(task),
+   return {taskId:task.id,digest:hashed,terminalId:rec.allocationTerminalId,ordinaryWait:!native&&!workflowFingerprint&&require("./tasks/task-scope.cjs").coordinatorReports(task),...(workflowFingerprint?{workflowFingerprint}:{}),
     ...(native?{runtime:OPEN_CODE_V2,nativeSessionId:rec.opencodeSessionId,model:rec.model,
       profileIdentity:rec.permissionProfileIdentity,approvalProfile:expectedProfile,reportHome}:{})};
   });
@@ -97,12 +110,12 @@ function createSession(env,grant){
     }finally{busy=false;}
     return {...response,result:{protocolVersion:'2025-06-18',
      capabilities:{tools:{listChanged:false}},serverInfo:{name:'multivision-ceo-broker',version:'1'},
-     instructions:'This host-owned stdio broker applies to your assigned task and selected team only. Call list_workers first; request only listed members marked can_request. The tools cannot run shell commands. Worker execution remains in the native runtime under owner-approved scope.'}};
+     instructions:binding?.workflowFingerprint?'This owner-reviewed workflow broker permits only exact graph steps and existing native worker permissions. Call workflow_summary first. Reserve and dispatch one ready attempt at a time, collect exact evidence, never resend an uncertain attempt, and release only verified finished workers. No free-form delegation or shell commands.':'This host-owned stdio broker applies to your assigned task and selected team only. Call list_workers first; request only listed members marked can_request. The tools cannot run shell commands. Worker execution remains in the native runtime under owner-approved scope.'}};
    }catch(e){return {...response,error:{code:-32000,message:e.message}};}
   }
   if(!initialized)return {...response,error:{code:-32000,message:'CEO stdio broker is not authenticated'}};
   if(q.method==='ping')return {...response,result:{}};
-  if(q.method==='tools/list')return {...response,result:{tools:tools.filter(t=>available.some(([name])=>t.name===name)&&(t.name!=='wait_for_worker'||binding?.ordinaryWait===true))}};
+  if(q.method==='tools/list')return {...response,result:{tools:binding?.workflowFingerprint?workflowTools:tools.filter(t=>available.some(([name])=>t.name===name)&&(t.name!=='wait_for_worker'||binding?.ordinaryWait===true))}};
   if(q.method!=='tools/call')return {...response,error:{code:-32601,message:'Unknown method'}};
   const result=(text,isError=false)=>({...response,result:{...(isError?{isError:true}:{}),content:[{type:'text',text}]}});
   const isWait=q.params?.name==='wait_for_worker';
@@ -110,7 +123,7 @@ function createSession(env,grant){
   const wait=isWait?{id:q.id,controller:new AbortController()}:null;
   if(wait)waiting=wait;else busy=true;
   try{
-   const definition=available.find(([name])=>name===q.params?.name),args=q.params?.arguments??{};
+   const definition=(binding?.workflowFingerprint?workflowDefinitions:available).find(([name])=>name===q.params?.name),args=q.params?.arguments??{};
    if(!definition||!args||typeof args!=='object'||Array.isArray(args))throw new Error('Unknown tool or invalid arguments');
    const [,action,,schema]=definition,keys=Object.keys(schema).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)||Object.hasOwn(args,k));
    if(Object.hasOwn(args,'completed_assignment_id')&&!Object.hasOwn(args,'target_agent_id'))throw Error('Provide target_agent_id with completed_assignment_id');
@@ -119,7 +132,8 @@ function createSession(env,grant){
      schema[k].enum&&!schema[k].enum.includes(args[k])||
      args[k].length<(schema[k].minLength??0)||args[k].length>(schema[k].maxLength??Infinity))))
     throw new Error('Invalid scoped tool arguments');
-   if(!listed&&action!=='list')throw new Error('Verify list_workers before dispatching specialists');
+   if(!listed&&action!=='list'&&action!=='summary')throw new Error(binding?.workflowFingerprint?'Verify workflow_summary before dispatching specialists':'Verify list_workers before dispatching specialists');
+   if(binding?.workflowFingerprint){const output=await broker.workflowCommand(action,args,{...caller,ceoMcpBinding:binding});if(action==='summary')listed=true;return result(output);}
    if(native){
     const id=q.params?._meta?.['ai.opencode/sessionID'];
     if(!OPENCODE_ID.test(id||'')||binding&&id!==binding.nativeSessionId)

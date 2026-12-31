@@ -11,7 +11,10 @@ function attachable(state,sessionId,id,owner,now){
  c.assertSessionId(sessionId);
  const pinned=authority.derive(state,sessionId,id,c.config(),owner),session=state.sessions[sessionId],task=session.tasks.find(t=>t.id===id);
  if(Object.hasOwn(task,'workflow'))fail('This task already has an existing reviewed workflow');
- if(session.status!=='active'||session.endRequestedAt||session.parentEndedAt||!['queued','starting','running'].includes(task.state)||task.cancelRequestedAt)fail('Workflow review requires an active, non-cancelled owner task');
+ if(session.status!=='active'||session.endRequestedAt||session.parentEndedAt||task.cancelRequestedAt)fail('Workflow review requires an active, non-cancelled owner task');
+ // The scoped broker claims its exact workflow fingerprint at launch. Never
+ // attach to an already-starting/active task whose ordinary grant may exist.
+ if(task.state!=='queued'||task.ceoBrokerClaim||session.ceo?.brokerMcp?.taskId===task.id)fail('Workflow must be reviewed while the task is queued, before coordinator startup');
  if(!Number.isFinite(Date.parse(task.deadlineAt))||now>=Date.parse(task.deadlineAt))fail('Workflow task deadline expired');
  if(task.state==='queued'&&!admission.runnable(task)||task.ceoDispatchAttempt?.state==='pending'||task.ceoStatus==='blocked'||task.scopeViolation||task.lifecycleRequest)fail('Workflow review requires verified startup and no unresolved owner or lifecycle blocker');
  const fields=['assignmentIds','assignmentAttempts','assignmentResults','delegations','workerReports','reportsRead','handoverRequests','retiredRoles'];

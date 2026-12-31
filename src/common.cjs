@@ -14,7 +14,8 @@ const {createOrganizationReader}=require('./config/organization-reader.cjs');
 const createOrganizationConfig=configPath=>createOrganizationReader(configPath,id=>require('./agent-adapters.cjs').resolve(id));
 let organization=createOrganizationConfig(CONFIG_PATH);
 const coordinatorContext=new (require('node:async_hooks').AsyncLocalStorage)();
-const config=()=>{const raw=organization.config(),task=coordinatorContext.getStore();return task?require('./config/task-coordinator.cjs').forTask(raw,task):raw;};
+const rawConfig=()=>organization.config();
+const config=()=>{const raw=rawConfig(),task=coordinatorContext.getStore();return task?require('./config/task-coordinator.cjs').forTask(raw,task):raw;};
 const withTaskCoordinator=(task,fn)=>task?.directoryCoordinatorRole?coordinatorContext.run(task,fn):fn();
 const isTaskCoordinatorBound=task=>coordinatorContext.getStore()?.id===task?.id;
 const projectForKey=key=>organization.projectForKey(key);
@@ -97,4 +98,4 @@ function verifyCapability(sessionId, token) {
 }
 
 function shortSafe(text,max=600){return String(text||'').replace(/\u0000/g,'').slice(0,max);}
-module.exports={ROOT,DATA_DIR,LOCAL_CONFIG_PATH,get CONFIG_PATH(){return CONFIG_PATH;},selectPrivateConfig,withTaskCoordinator,isTaskCoordinatorBound,STATE_PATH,ISO,sleep,sessionTag,assertSessionId,assertRole,config,projectForKey,roleForName,readState,withState,withStateLock,runCommand,herdr,decodeHerdrResponse,readHerdrAgent,readHerdrPane,modelArgs,roleText,roleInstructionParts,ownerGuidanceText,interactiveBlocker,appendLog,runnerActive,spawnRunner,capabilityToken,verifyCapability,localOwnerId,shortSafe,pendingEndPath};
+module.exports={ROOT,DATA_DIR,LOCAL_CONFIG_PATH,get CONFIG_PATH(){return CONFIG_PATH;},selectPrivateConfig,withTaskCoordinator,isTaskCoordinatorBound,STATE_PATH,ISO,sleep,sessionTag,assertSessionId,assertRole,config,rawConfig,projectForKey,roleForName,readState,withState,withStateLock,runCommand,herdr,decodeHerdrResponse,readHerdrAgent,readHerdrPane,modelArgs,roleText,roleInstructionParts,ownerGuidanceText,interactiveBlocker,appendLog,runnerActive,spawnRunner,capabilityToken,verifyCapability,localOwnerId,shortSafe,pendingEndPath};

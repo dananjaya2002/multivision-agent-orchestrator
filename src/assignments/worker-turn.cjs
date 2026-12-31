@@ -64,7 +64,9 @@ async function runSoloAssignment(sid,taskId){
   }
  }
 }
-async function runWorkerTurn({session,task,action,role,message,env,all,nativeFailures,nativeRetry},assertCurrentTask){
+async function runWorkerTurn({session,task,action,role,message,env,all,nativeFailures,nativeRetry},assertCurrentTask,workflowHooks){
+  const workflow=Object.hasOwn(task,'workflow');
+  if(workflow&&!workflowHooks)throw Error('Reviewed workflow requires the authenticated native routing hooks');
   const {rec,live}=await validateLive(session,role,all),adapter=adapters.forRecord(rec);
   adapters.assertTaskRole(task,role,adapter.id);
   nativeSandbox.assertRecordedSandbox(task,role,rec);
@@ -157,12 +159,12 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     if(nativeInspection&&!assignmentId)throw new Error('No current native specialist assignment to read');
     const scoped=scope.dynamic(task);
     if(scoped&&task.assignmentWorkers?.[role]&&!resources.assignmentWorkerMatches(task,role,rec))throw new Error('No current assignment for this worker process; delegate a fresh bounded task before reading current evidence');
-    let transcript,latest,completed,scopedCheckpoint=null,assignmentReport=null,executionReceipt=null,nativeReadEvidence=null;
+    let transcript,latest,completed,scopedCheckpoint=null,assignmentReport=null,executionReceipt=null,nativeReadEvidence=null,workflowProof=null;
     if(nativeInspection){
       const result=await require('../evidence/assignment-final-wait.cjs').waitForAssignmentFinal({observe:observeInspection,reverify:assertInspection,pause:c.sleep});
       if(!result)throw new Error('Current Codex specialist native assignment final is not ready; do not resend the assignment');
       ({latest,final:transcript,assignmentReport}=result);completed=true;
-      if(scope.needsCheckpoint(task))scopedCheckpoint=await require('../tasks/task-workspace.cjs').capture(task);
+      if(scope.needsCheckpoint(task)||workflow)scopedCheckpoint=await require('../tasks/task-workspace.cjs').capture(task);
       if(scope.isCheckRole(task,role)&&!scope.fixedQa(task,role)&&!scope.coordinatorReports(task)&&!scope.qaCompatible(task,scopedCheckpoint,require('../tasks/git-checkpoint.cjs').qaCompatible))
        throw new Error('Unexpected checkout changes during scoped QA; preserve evidence and inspect');
       if(scope.isCheckRole(task,role)&&assignmentReport&&!scope.fixedQa(task,role)&&verification.required(task))
@@ -198,7 +200,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     }
     if(!nativeInspection&&completed&&scoped){
       const git=require('../tasks/git-checkpoint.cjs');
-      if(scope.needsCheckpoint(task))scopedCheckpoint=await require('../tasks/task-workspace.cjs').capture(task);
+      if(scope.needsCheckpoint(task)||workflow)scopedCheckpoint=await require('../tasks/task-workspace.cjs').capture(task);
       if(scope.isCheckRole(task,role)&&!scope.fixedQa(task,role)&&!scope.coordinatorReports(task)&&!scope.qaCompatible(task,scopedCheckpoint,git.qaCompatible))throw new Error('Unexpected checkout changes during scoped QA; preserve evidence and inspect');
       const final=await adapter.assignmentFinal(rec,task,role);
       if(adapter.id==='opencode'&&!final){
@@ -260,6 +262,14 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
         if(require('../evidence/managed-codex-proof.cjs').currentReadReport(st.sessions[session.id],t,env.ceoMcpBinding?.reportHome,syntheticRead)!==transcript)
          throw Error('The isolated native read report changed before collection.');
        }
+       if(workflow){
+        if(!nativeInspection||!assignmentReport||await nativeFinal(current,t,st.sessions[session.id],env.ceoMcpBinding?.reportHome)!==transcript)throw Error('Exact workflow native final changed before collection');
+        const captured=await require('../tasks/task-workspace.cjs').capture(t);
+        require('../tasks/workflow-checkpoint.cjs').observe(t,'read',scopedCheckpoint,captured);
+        scopedCheckpoint=captured;
+        if(scope.isCheckRole(t,role))executionReceipt=verification.capture(current,t,assignmentReport,captured,c.ISO());
+       }
+
       }
       if(scoped&&completed&&t.assignmentResults?.[role]?.assignmentId===assignmentId&&!assignmentReport){
        if(verification.required(t)&&scope.isCheckRole(t,role))delete t.qaExecutionEvidence;
@@ -275,6 +285,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
            if((scope.nativeV2Edit(t,role)||scope.nativeDirectoryEdit(t,role))&&assignmentReport.outcome==='completed'&&t.assignmentResults?.[role]?.outcome!=='completed')
             t.scopeViolation=true;
            attempts.record(t,role,assignmentReport,transcript,reportFile,executionReceipt,c.ISO());
+           if(workflow)workflowProof=workflowHooks.record(st,env,role,st.sessions[session.id].workers[role],transcript,scopedCheckpoint);
           }
         }else{
           if(engineerHandoff)t.engineerHandoff=engineerHandoff;
@@ -290,6 +301,10 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
       throw new Error('Current OpenCode assignment has no verified native edit and matching directory changes');
     if(assignmentReport?.outcome==='completed'&&scope.nativeReadPath(task,role)&&!nativeReadEvidence)throw new Error('Current OpenCode assignment has no verified read of the owner-approved file');
     const currentTask=c.readState().sessions[session.id]?.tasks.find(t=>t.id===task.id);
+    if(workflow){
+     if(!workflowProof)throw Error('Workflow native report was not verified and recorded');
+     return transcript.slice(-25000)+'\n\nMULTIVISION WORKFLOW OBSERVATION (not worker report): '+JSON.stringify({outcome:workflowProof.settlement.outcome,reason:workflowProof.reason,changed_files:workflowProof.observation.changedCount,step_id:workflowProof.settlement.stepId});
+    }
     const repair=scope.isCheckRole(task,role)&&currentTask?attempts.repairAdvice(currentTask):null;
     const edits=currentTask?attempts.completedEditSummary(currentTask,role):null;
     const writeStatus=assignmentReport?.nativeWriteStatus;
@@ -305,7 +320,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   if((task.allowFileEdits||task.mode==='implementation') && !task.approvedAt)
     throw new Error('Implementation requires approval through the authenticated owner MCP');
    const scoped=scope.dynamic(task),assignmentId=scoped?assignments.newId():null,git=require('../tasks/git-checkpoint.cjs');
-  const scopedCheckpoint=scoped&&scope.needsCheckpoint(task)?await require('../tasks/task-workspace.cjs').capture(task):null;
+  let scopedCheckpoint=scoped&&(scope.needsCheckpoint(task)||workflow)?await require('../tasks/task-workspace.cjs').capture(task):null,workflowEffect=null;
   if(scope.testing(task)&&scope.isCheckRole(task,role)&&!scope.coordinatorReports(task)){
     const checkpoint=scopedCheckpoint||await git.inspect(require('../tasks/task-workspace.cjs').resolve(task).path);
     if(!scope.qaCompatible(task,checkpoint,git.qaCompatible))
@@ -350,6 +365,11 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
       const current=st.sessions[session.id].workers[role];
       if(!resources.sameWorker(current,rec)||current.phase!=='ready'||current.exitRequestedAt)throw new Error('Worker identity changed or retirement pending');
       requireEngineerForReview(t,role);
+      if(workflow){
+       const captured=await require('../tasks/task-workspace.cjs').capture(t);
+       require('../tasks/workflow-checkpoint.cjs').observe(t,'read',scopedCheckpoint,captured);
+       scopedCheckpoint=captured;
+      }
       if(reviewHandoff){
         const currentCheckpoint=await require('../tasks/task-workspace.cjs').capture(t);
         if(!scope.sameCheckout(scopedCheckpoint,currentCheckpoint)||resources.directoryReviewHandoff(t,role,currentCheckpoint)!==reviewHandoff)
@@ -373,6 +393,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
       }
       verifySynthetic(active.session,t,current);
       t.assignmentWorkers??={};t.assignmentWorkers[role]={assignmentId,...(rec.agentId?{agentId:rec.agentId}:{}),name:rec.name,paneId:rec.paneId,workspaceId:rec.workspaceId,initializationToken:rec.initializationToken,harness:adapter.id,projectIdentity:rec.projectIdentity,checkoutIdentity:rec.checkoutIdentity,...(rec.nativeSessionId?{nativeSessionId:rec.nativeSessionId}:{}),...(adapter.id==='opencode'?{promptHash:adapter.promptDigest(instruction),opencodeSessionId:rec.opencodeSessionId}:{}),...(rec.opencodeV2?{dispatchedNotBefore:Date.now()}:{}),...(syntheticRead?{promptHash:require('node:crypto').createHash('sha256').update(instruction).digest('hex'),dispatchedNotBefore:Date.now()}:{})};
+      if(workflow)workflowEffect=workflowHooks.dispatch(st,env,role,detail,assignmentId,scopedCheckpoint);
     }else{
       if(role==='engineer'&&(task.allowFileEdits||task.mode==='implementation')){delete t.engineerHandoff;delete t.qaEvidence;if(t.reportsRead)delete t.reportsRead.qa;}
       if(role==='qa'){t.qaAllowedPaths=require('../tasks/git-checkpoint.cjs').qaPaths(detail);delete t.qaEvidence;}
@@ -407,8 +428,17 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   const uncertain=async()=>c.withState(st=>{
    const {t}=recheckDispatch(st);
    assignments.markDispatchUncertain(t,role,assignmentId);
+   if(workflow)workflowHooks.uncertain(st,env,role,assignmentId);
    return t.delegations?.[role]||'dispatch_uncertain';
   });
+  if(workflow){
+   if(!workflowEffect)throw Error('Workflow native intent was not durably committed; no assignment sent');
+   const initialState=c.readState();recheckDispatch(initialState);
+   const r=workflowHooks.checkEffect(initialState,env,role,workflowEffect),captured=await require('../tasks/task-workspace.cjs').capture(r.task);
+   require('../tasks/workflow-receipts.cjs').verify(r.task,r.pinned,captured);
+   require('../tasks/workflow-checkpoint.cjs').observe(r.task,'read',scopedCheckpoint,captured);
+   const finalState=c.readState();recheckDispatch(finalState);workflowHooks.checkEffect(finalState,env,role,workflowEffect);
+  }
   try{
    response=await adapter.delegate(rec,instruction,{waitMs:240000,timeoutMs:260000});
    owned.assertIdentity(rec,response.result?.agent);
@@ -459,8 +489,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
     ? (scope.nativeV2(task,role)?'OpenCode reported a blocker; inspect its native result. Do not assume an approval prompt or resend.':'Worker is blocked: do not answer its approval dialog automatically; notify the owner.')
     : 'Prompt returned; use read ROLE for actual output. Settled state alone is not proof of task completion.'});
 }
-function createScopedWorkerTurn(assertCurrentTask){
+function createScopedWorkerTurn(assertCurrentTask,workflowHooks){
  if(typeof assertCurrentTask!=='function')throw Error('Trusted assignment caller revalidation is required');
- return input=>runWorkerTurn(input,assertCurrentTask);
+ return input=>runWorkerTurn(input,assertCurrentTask,workflowHooks);
 }
 module.exports={roles,assertRole,validateLive,assertTeamAction,runSoloAssignment,createScopedWorkerTurn};

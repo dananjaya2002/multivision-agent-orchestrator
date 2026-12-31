@@ -29,6 +29,7 @@ test('expired or cancelled review and multiple independent verification steps in
  const f2=await fixture(),r2=review(f2);await c.withState(state=>{state.sessions[f2.sid].tasks[0].cancelRequestedAt=c.ISO();});await assert.rejects(apply(r2.grant),/cancel/i);assert.equal(getTask(f2).workflow,undefined);
  const f3=await fixture();f3.proposal.steps.push({id:'second_check',goal:'Another independent check',capability:'test',dependsOn:['write'],agentId:f3.proposal.steps[1].agentId});assert.throws(()=>review(f3),/one independent verification/i);assert.equal(getTask(f3).workflow,undefined);
  const f4=await fixture();f4.proposal.steps[0].goal='Edit';assert.throws(()=>review(f4),/native.*goal/i);assert.equal(getTask(f4).workflow,undefined);
+ const f5=await fixture(),preview=review(f5);await c.withState(state=>{state.sessions[f5.sid].tasks[0].state='starting';});await assert.rejects(apply(preview.grant),/queued|startup/i);assert.throws(()=>review(f5),/queued|startup/i);assert.equal(getTask(f5).workflow,undefined);
 });
 
 test('two simultaneous reviewed apply requests attach at most one workflow plan under the actual state lock',async()=>{
