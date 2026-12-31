@@ -1,0 +1,105 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const plans=require('../src/tasks/workflow-plan.cjs'),workflow=require('../src/tasks/workflow-ledger.cjs');
+const agent={reader:'1111111111111111',other:'2222222222222222',writer:'3333333333333333',qa:'4444444444444444',coordinator:'5555555555555555'};
+const authority={taskId:'aa12345678',scopeFingerprint:'a'.repeat(64),coordinatorId:agent.coordinator,allowedCapabilities:['read','edit','test'],requiredCapabilities:['edit','test'],requiredAgentIds:[],members:[{id:agent.reader,capabilities:['read']},{id:agent.other,capabilities:['read']},{id:agent.writer,capabilities:['edit']},{id:agent.qa,capabilities:['test']}]};
+const plan=plans.create({schema:1,steps:[{id:'read',goal:'Read requirements',capability:'read',dependsOn:[],agentId:agent.reader},{id:'notes',goal:'Draft notes',capability:'read',dependsOn:[],agentId:agent.other},{id:'edit',goal:'Implement approved changes',capability:'edit',dependsOn:['read']},{id:'check',goal:'Run approved checks',capability:'test',dependsOn:['edit']}]},authority);
+let seq=0;const request=()=>`request_${String(++seq).padStart(4,'0')}`;const hex=n=>n.toString(16).padStart(24,'0');
+const now='2026-12-31T06:20:00.000Z';
+const execContext=({limit=2,externalActive=0,busyAgentIds=[],writerBusy=false}={})=>({now,executionAllowed:true,capacity:{limit,externalActive,busyAgentIds,writerBusy}});
+const observe={now};
+function fresh(){return workflow.create(plan,authority);}
+function cmd(state,kind,fields={}){return {requestId:request(),expectedRevision:state.events.length,kind,...fields};}
+function action(state,kind,fields,context=['reserve','retry','dispatch'].includes(kind)?execContext():observe){return workflow.apply(state,authority,cmd(state,kind,fields),context);}
+function reserve(state,stepId,agentId,n,kind='reserve',ctx=execContext()){return action(state,kind,{stepId,agentId,attemptId:hex(n)},ctx).ledger;}
+function identity(stepId,agentId,n){return {stepId,agentId,attemptId:hex(n),assignmentId:hex(n+1000)};}
+function proof(id){return {...id,taskId:plan.taskId,planFingerprint:plan.fingerprint,receiptSha256:'b'.repeat(64)};}
+function settleProof(id,outcome,evidenceKind){return {...id,taskId:plan.taskId,planFingerprint:plan.fingerprint,outcome,evidenceKind,reportSha256:'c'.repeat(64),evidenceSha256:'d'.repeat(64)};}
+function run(state,stepId,agentId,n,outcome='succeeded',evidenceKind='verified_read_report'){
+ const id=identity(stepId,agentId,n);state=reserve(state,stepId,agentId,n);state=action(state,'dispatch',id).ledger;state=action(state,'acknowledge',{proof:proof(id)}).ledger;return action(state,'settle',{proof:settleProof(id,outcome,evidenceKind)}).ledger;
+}
+const status=(state,id)=>workflow.view(state,authority).steps.find(s=>s.id===id).status;
+
+test('a DAG admits independent eligible steps and gates implementation until exact predecessor success',()=>{
+ let state=fresh();assert.deepEqual(workflow.view(state,authority).readyStepIds,['notes','read']);
+ assert.throws(()=>reserve(state,'edit',agent.writer,1),/dependencies/i);
+ assert.throws(()=>reserve(state,'read',agent.other,1),/eligible/i);
+ state=reserve(state,'read',agent.reader,2);
+ assert.equal(status(state,'read'),'reserved');assert.throws(()=>reserve(state,'read',agent.reader,3));
+ state=reserve(state,'notes',agent.other,4);assert.equal(workflow.view(state,authority).activeCount,2);
+ const read=identity('read',agent.reader,2);state=action(state,'dispatch',read).ledger;state=action(state,'acknowledge',{proof:proof(read)}).ledger;
+ assert.throws(()=>reserve(state,'edit',agent.writer,5),/dependencies/i);
+ state=action(state,'settle',{proof:settleProof(read,'succeeded','verified_read_report')}).ledger;
+ assert.equal(status(state,'edit'),'ready');assert.throws(()=>reserve(state,'edit',agent.writer,6,'reserve',execContext({externalActive:1})),/capacity/i);
+ assert.throws(()=>reserve(state,'edit',agent.writer,6,'reserve',execContext({writerBusy:true})),/writer/i);
+ state=reserve(state,'edit',agent.writer,6);assert.equal(workflow.view(state,authority).activeCount,2);
+ const edit=identity('edit',agent.writer,6);state=action(state,'dispatch',edit).ledger;state=action(state,'acknowledge',{proof:proof(edit)}).ledger;
+ assert.throws(()=>action(state,'settle',{proof:settleProof(edit,'succeeded','verified_read_report')}),/evidence kind/i);
+ state=action(state,'settle',{proof:settleProof(edit,'succeeded','verified_edit_checkpoint')}).ledger;
+ assert.equal(status(state,'check'),'ready');state=run(state,'check',agent.qa,7,'succeeded','verified_test_pass');assert.equal(status(state,'check'),'succeeded');
+ assert.notEqual(workflow.view(state,authority).status,'completed');const notes=identity('notes',agent.other,4);state=action(state,'dispatch',notes).ledger;state=action(state,'acknowledge',{proof:proof(notes)}).ledger;state=action(state,'settle',{proof:settleProof(notes,'succeeded','verified_read_report')}).ledger;
+ assert.equal(workflow.view(state,authority).status,'completed');assert.equal(workflow.view(state,authority).activeCount,0);
+});
+
+test('an exact durable request receipt is replayable without repeating a native dispatch intent',()=>{
+ let state=reserve(fresh(),'read',agent.reader,1);const command=cmd(state,'dispatch',identity('read',agent.reader,1));
+ const first=workflow.apply(state,authority,command,execContext());assert.equal(first.effect.kind,'native_dispatch_pending');assert.equal(first.replayed,false);state=first.ledger;
+ const replay=workflow.apply(state,authority,command,execContext());assert.equal(replay.replayed,true);assert.equal(replay.effect,null);assert.deepEqual(replay.receipt,first.receipt);assert.deepEqual(replay.ledger,state);
+ assert.throws(()=>workflow.apply(state,authority,{...command,assignmentId:hex(999)},execContext()),/request.*changed/i);
+ assert.throws(()=>workflow.apply(state,authority,{...cmd(state,'reserve',{stepId:'notes',agentId:agent.other,attemptId:hex(2)}),expectedRevision:0},execContext()),/revision/i);
+ assert.throws(()=>action(state,'dispatch',identity('read',agent.reader,1)),/dispatch/i);
+});
+
+test('uncertain delivery retains capacity and cannot resend; exact acknowledgement and evidence reconcile original attempt',()=>{
+ const id=identity('read',agent.reader,1);let state=reserve(fresh(),'read',agent.reader,1);state=action(state,'dispatch',id).ledger;state=action(state,'uncertain',id).ledger;
+ assert.equal(status(state,'read'),'uncertain');assert.equal(workflow.view(state,authority).activeCount,1);
+ assert.throws(()=>reserve(state,'read',agent.reader,2,'retry'));assert.throws(()=>action(state,'dispatch',id));
+ assert.throws(()=>action(state,'acknowledge',{proof:{...proof(id),agentId:agent.other}}));assert.throws(()=>action(state,'acknowledge',{proof:{...proof(id),taskId:'bbbbbbbbbb'}}));
+ state=action(state,'acknowledge',{proof:proof(id)}).ledger;assert.equal(status(state,'read'),'running');assert.throws(()=>action(state,'settle',{proof:{...settleProof(id,'succeeded','verified_read_report'),assignmentId:hex(77)}}));
+ state=action(state,'settle',{proof:settleProof(id,'succeeded','verified_read_report')}).ledger;assert.equal(status(state,'read'),'succeeded');
+});
+
+test('only a verified failed attempt permits bounded explicit retry; blocked and cancelled work never launches again',()=>{
+ let state=run(fresh(),'read',agent.reader,1,'failed','verified_failed_report');assert.equal(status(state,'read'),'failed');assert.throws(()=>reserve(state,'read',agent.reader,2));
+ for(let n=2;n<=3;n++){const id=identity('read',agent.reader,n);state=reserve(state,'read',agent.reader,n,'retry');state=action(state,'dispatch',id).ledger;state=action(state,'acknowledge',{proof:proof(id)}).ledger;state=action(state,'settle',{proof:settleProof(id,'failed','verified_failed_report')}).ledger;}
+ assert.throws(()=>reserve(state,'read',agent.reader,4,'retry'),/retry.*limit|attempt.*limit/i);assert.equal(workflow.view(state,authority).attempts.length,3);
+ let blocked=run(fresh(),'read',agent.reader,1,'blocked','verified_blocked_report');assert.equal(workflow.view(blocked,authority).activeCount,1);assert.throws(()=>reserve(blocked,'read',agent.reader,2,'retry'));
+ blocked=action(blocked,'cancel',{}).ledger;assert.equal(workflow.view(blocked,authority).status,'cancelling');assert.throws(()=>reserve(blocked,'notes',agent.other,2));
+ let reserved=reserve(fresh(),'read',agent.reader,1);reserved=action(reserved,'cancel',{}).ledger;assert.equal(status(reserved,'read'),'cancelled');assert.equal(workflow.view(reserved,authority).status,'cancelled');assert.throws(()=>action(reserved,'dispatch',identity('read',agent.reader,1)));
+});
+
+test('persisted ledger replay validates exact authority and detects altered events or stale assignment identity',()=>{
+ const state=run(fresh(),'read',agent.reader,1);const restored=JSON.parse(JSON.stringify(state));assert.deepEqual(workflow.view(restored,authority),workflow.view(state,authority));
+ const altered=structuredClone(state);altered.events[0].command.agentId=agent.other;assert.throws(()=>workflow.view(altered,authority));
+ const wrongScope={...authority,scopeFingerprint:'e'.repeat(64)};assert.throws(()=>workflow.view(state,wrongScope));
+ assert.throws(()=>workflow.apply(fresh(),authority,cmd(fresh(),'reserve',{stepId:'read',agentId:agent.reader,attemptId:hex(1)}),{...execContext(),executionAllowed:false}));
+ assert.throws(()=>reserve(fresh(),'read',agent.reader,1,'reserve',execContext({busyAgentIds:[agent.reader]})),/busy/i);
+});
+
+test('cancelled pending dispatch can be reconciled and settled without new effects or dependent work',()=>{
+ const id=identity('read',agent.reader,1);let state=reserve(fresh(),'read',agent.reader,1);state=action(state,'dispatch',id).ledger;
+ state=action(state,'cancel',{}).ledger;assert.equal(workflow.view(state,authority).status,'cancelling');assert.equal(workflow.view(state,authority).activeCount,1);
+ state=action(state,'uncertain',id).ledger;const ack=action(state,'acknowledge',{proof:proof(id)});assert.equal(ack.effect,null);state=ack.ledger;
+ state=action(state,'settle',{proof:settleProof(id,'succeeded','verified_read_report')}).ledger;assert.equal(workflow.view(state,authority).status,'cancelled');assert.equal(workflow.view(state,authority).activeCount,0);assert.deepEqual(workflow.view(state,authority).readyStepIds,[]);
+});
+
+test('a replay after other steps advanced remains effect-free and returns the original receipt',()=>{
+ let state=reserve(fresh(),'read',agent.reader,1);const dispatch=cmd(state,'dispatch',identity('read',agent.reader,1));const first=workflow.apply(state,authority,dispatch,execContext());state=first.ledger;
+ state=reserve(state,'notes',agent.other,2);const replay=workflow.apply(state,authority,{...dispatch,expectedRevision:state.events.length},execContext());assert.equal(replay.effect,null);assert.deepEqual(replay.receipt,first.receipt);assert.deepEqual(replay.ledger,state);assert.equal(replay.ledger.events.length,3);
+});
+
+test('a reservation is not a permission to dispatch after the trusted current writer or agent becomes busy',()=>{
+ let state=run(fresh(),'read',agent.reader,1);state=reserve(state,'edit',agent.writer,2);const id=identity('edit',agent.writer,2);
+ assert.throws(()=>action(state,'dispatch',id,execContext({writerBusy:true})),/writer/i);assert.throws(()=>action(state,'dispatch',id,execContext({busyAgentIds:[agent.writer]})),/busy/i);assert.equal(status(state,'edit'),'reserved');
+});
+
+test('workflow attempt budget is global as well as per-step and never resets after verified failures',()=>{
+ const readAuthority={...authority,allowedCapabilities:['read'],requiredCapabilities:['read']};
+ const steps=Array.from({length:24},(_,i)=>({id:'read'+i,goal:'Read '+i,capability:'read',dependsOn:[],agentId:agent.reader}));
+ const graph=plans.create({schema:1,steps},readAuthority);let state=workflow.create(graph,readAuthority),n=0;
+ const call=(kind,fields,context=['reserve','retry','dispatch'].includes(kind)?execContext({limit:1}):observe)=>{const result=workflow.apply(state,readAuthority,cmd(state,kind,fields),context);state=result.ledger;return result;};
+ function complete(stepId,round){const id=identity(stepId,agent.reader,++n);call(round?'retry':'reserve',{stepId,agentId:agent.reader,attemptId:id.attemptId});call('dispatch',id);const binding={...id,taskId:graph.taskId,planFingerprint:graph.fingerprint};call('acknowledge',{proof:{...binding,receiptSha256:'a'.repeat(64)}});call('settle',{proof:{...binding,outcome:'failed',evidenceKind:'verified_failed_report',reportSha256:'b'.repeat(64),evidenceSha256:'c'.repeat(64)}});}
+ for(let i=0;i<21;i++)for(let round=0;round<3;round++)complete('read'+i,round);complete('read21',0);
+ assert.equal(workflow.view(state,readAuthority).attempts.length,workflow.MAX_ATTEMPTS);assert.equal(workflow.view(state,readAuthority).activeCount,0);
+ assert.throws(()=>call('reserve',{stepId:'read22',agentId:agent.reader,attemptId:hex(100)}),/attempt limit/i);assert.equal(workflow.view(state,readAuthority).attempts.length,64);
+});

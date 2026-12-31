@@ -69,7 +69,7 @@ function create(proposal,trustedAuthority){
  return {...plan,fingerprint:digest(plan)};
 }
 function assertCurrent(plan,trustedAuthority){
- if(!exact(plan,['schema','taskId','authorityFingerprint','steps','fingerprint'])||!Array.isArray(plan.steps)||!hash(plan.fingerprint)||!hash(plan.authorityFingerprint))invalid('Invalid stored workflow plan');
+ if(!exact(plan,['schema','taskId','authorityFingerprint','steps','fingerprint'])||!Array.isArray(plan.steps)||!plan.steps.length||plan.steps.length>MAX_STEPS||!hash(plan.fingerprint)||!hash(plan.authorityFingerprint))invalid('Invalid stored workflow plan');
  const draft={schema:plan.schema,steps:plan.steps.map(step=>({id:step.id,goal:step.goal,capability:step.capability,dependsOn:step.dependsOn,...(step.agentId===null?{}:{agentId:step.agentId})}))};
  const expected=create(draft,trustedAuthority);
  if(!isDeepStrictEqual(plan,expected))invalid('Workflow plan or approved task authority changed; review again');
