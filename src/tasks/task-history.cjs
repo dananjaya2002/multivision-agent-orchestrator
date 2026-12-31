@@ -90,7 +90,7 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  // A synchronous authorized history snapshot may project the same workflow
  // for a row, its attention badge and the aggregate counts. Reuse its
  // validated read model only within this request, never across state changes.
- const workflowViews=new WeakMap();
+ const workflowViews=new WeakMap(),sessionSettled=createRecordedSessionReview();
  const summaryFor=task=>{
   if(!task.workflow)return null;
   if(!workflowViews.has(task))workflowViews.set(task,workflowSummary(task));
@@ -119,7 +119,7 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
   .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t,summaryFor),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
    parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:summaryFor(t)}:{}),
-   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null,summaryFor),attention:dashboardAttention(t,summaryFor),
+   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null,summaryFor,sessionSettled),attention:dashboardAttention(t,summaryFor),
      goal_preview:typeof t.goal==='string'?t.goal.trim().replace(/\s+/g,' ').slice(0,140):null}:{}),
    ...(projects?{project_label:dashboardLabel(t,labels),one_off:t.oneTimeFolder===true,folder_id:folderFor.get(t)||null}:{})}));
  return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt),summaryFor)}:{}),
@@ -159,6 +159,13 @@ function recordedSessionSettled(session){
  return Array.isArray(session.tasks)&&session.tasks.every(t=>!ACTIVE.has(t.state)&&!milestones.requiresOwnerReview(t)&&t.lifecycleRequest==null)&&
   [session.ceo,...Object.values(session.workers||{})].every(r=>!r||r.phase==='exited');
 }
+function createRecordedSessionReview(){
+ const settled=new WeakMap();
+ return session=>{
+  if(!settled.has(session))settled.set(session,recordedSessionSettled(session));
+  return settled.get(session);
+ };
+}
 function canArchive(task,session=null,summaryFor=workflowSummary,sessionSettled=recordedSessionSettled){
  // A terminal task can retain a native attempt or invalid workflow proof.
  // Hiding its record must not make unresolved work disappear from history.
@@ -183,7 +190,7 @@ function dashboardArchive(callerId,taskId,archived,state){
 function ownerArchivePlan(state,owner,{ids,all=false}={}){
  // Read-only request-local index. Never reuse an owner/task decision across
  // snapshots or let a stored index choose between duplicate owner records.
- const allTasks=[],byId=new Map(),settled=new WeakMap();
+ const allTasks=[],byId=new Map(),sessionSettled=createRecordedSessionReview();
  for(const [key,session] of Object.entries(state.sessions||{}))for(const task of session.tasks||[]){
   if(task.ownerId!==owner)continue;
   const entry={key,session,task};allTasks.push(entry);
@@ -195,10 +202,6 @@ function ownerArchivePlan(state,owner,{ids,all=false}={}){
   if(!entry||index&&(index.ownerId!=null&&index.ownerId!==owner||state.sessions[index.sessionId]&&entry.key!==index.sessionId))
    throw Error('Task not found or ambiguous for this authorized local owner');
   return entry;
- };
- const sessionSettled=session=>{
-  if(!settled.has(session))settled.set(session,recordedSessionSettled(session));
-  return settled.get(session);
  };
  let candidates;
  if(all===true&&ids===undefined)candidates=allTasks.filter(({task})=>!task.dashboardArchivedAt).map(({task})=>lookup(task.id));

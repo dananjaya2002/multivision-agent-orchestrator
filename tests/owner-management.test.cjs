@@ -276,3 +276,20 @@ test('archive planning never resolves an ambiguous owner task or a conflicting i
  state.sessions.two.tasks=[task('1111111111','foreign')];state.taskIndex[id].sessionId='two';
  assert.throws(()=>history.ownerArchivePlan(state,owner,{ids:[id]}),/not found|ambiguous/i);
 });
+
+test('dashboard history reuses pure recorded session checks without caching changing live runner or owner state',t=>{
+ const n=300,rows=Array.from({length:n},(_,i)=>({...task((i+1).toString(16).padStart(10,'0'),owner,'incomplete'),settledAt:'settled'}));
+ let reads=0;const counted=new Proxy(rows,{get(target,key,receiver){if(typeof key==='string'&&/^[0-9]+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ const session={status:'closed',endRequestedAt:'ended',runnerPid:12345,workers:{},tasks:counted};
+ const state={sessions:{closed:session}};let running=false,probes=0;
+ t.mock.method(c,'runnerActive',pid=>{assert.equal(pid,12345);probes++;return running;});
+ const result=history.dashboardLocalList(state,[],{archived:false});
+ assert.equal(result.total,n);assert.equal(result.tasks.length,100);assert.ok(result.tasks.every(row=>row.can_archive));
+ assert.ok(reads<=10*n,'dashboard repeatedly scanned same historical session: '+reads);
+ assert.equal(probes,100,'live runner is rechecked for every archive eligibility observation');
+ running=true;const next=history.dashboardLocalList(state,[],{archived:false});
+ assert.ok(next.tasks.every(row=>!row.can_archive));assert.equal(probes,200);
+ running=false;rows.push(task('abcdefabcd',owner,'awaiting_owner_approval'));
+ const third=history.dashboardLocalList(state,[],{archived:false});
+ assert.ok(third.tasks.every(row=>!row.can_archive));
+});
