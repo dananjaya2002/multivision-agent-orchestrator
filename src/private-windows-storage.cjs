@@ -5,6 +5,9 @@ const VERIFIED_PRIVATE_ACLS=new Map();
 // Windows PowerShell cold startup under CI/AV load can exceed 10s. Keep
 // one bounded creation attempt: a timeout may already have created the target.
 const PRIVATE_ACL_CREATE_TIMEOUT_MS=30000;
+// A clean Windows VM took 7.15s for the unchanged read-only ACL proof.
+// Allow cold startup without relaxing the owner, ACE, identity or retry checks.
+const PRIVATE_ACL_INSPECT_TIMEOUT_MS=15000;
 const PRIVATE_ACL_SCRIPT=[
  "$ErrorActionPreference='Stop'",
  "$ProgressPreference='SilentlyContinue'",
@@ -27,7 +30,7 @@ function assertPrivateWindowsAcl(target,additionalTarget){
  if(!systemRoot)throw new Error('Cannot verify private Windows client credential ACL');
  const powershell=path.join(systemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
  const inspect=()=>execFileSync(powershell,['-NoLogo','-NoProfile','-NonInteractive','-Command',PRIVATE_ACL_SCRIPT],{
-  encoding:'utf8',windowsHide:true,timeout:5000,
+  encoding:'utf8',windowsHide:true,timeout:PRIVATE_ACL_INSPECT_TIMEOUT_MS,
   env:{SystemRoot:systemRoot,windir:systemRoot,PATH:process.env.PATH,TEMP:process.env.TEMP,TMP:process.env.TMP,PSModulePath:process.env.PSModulePath,HSO_PRIVATE_ACL_PATH:unverified[0].target,HSO_PRIVATE_ACL_PATH_2:unverified[1]?.target||''},
  });
  try{

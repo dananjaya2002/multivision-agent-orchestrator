@@ -80,8 +80,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
    adapter.assignmentFinal(r,t,role,home);
   if(syntheticRead&&['delegate','retry'].includes(action)&&task.assignmentIds?.[role])
    throw Error('The isolated compatibility read has one assignment only. Do not resend.');
-  if(action==='status'||action==='read'){
   const nativeCeo=typeof task.opencodeCeoModel==='string'&&env.ceoMcpBinding?.runtime==='opencode-v2';
+  if(action==='status'||action==='read'){
   const nativeInspection=adapter.id==='codex'&&scope.dynamic(task)&&(!!syntheticRead||nativeCeo||!!task.approvedTeam||!!task.soloAgentId||task.directoryWork===true);
   const assignmentId=task.assignmentIds?.[role];
   const settledAndReady=a=>!!a?.interactive_ready&&SETTLED.has(a.agent_status);
@@ -391,7 +391,8 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
   }
   let response;
   const submittedAt=Date.now();
-  const codexNativeDispatch=adapter.id==='codex'&&scoped&&(!!syntheticRead||task.directoryWork===true||!!task.approvedTeam||!!task.soloAgentId);
+  // The scoped native OpenCode coordinator also needs an exact Codex assignment receipt after ambiguous prompt delivery.
+  const codexNativeDispatch=adapter.id==='codex'&&scoped&&(!!syntheticRead||nativeCeo||task.directoryWork===true||!!task.approvedTeam||!!task.soloAgentId);
   const recheckDispatch=st=>{
    const {task:t,session:ss}=assertCurrentTask(st,env,task.id),current=ss.workers?.[role];
    if(t.cancelRequestedAt||t.lifecycleRequest||!t.specialists.includes(role)||t.assignmentIds?.[role]!==assignmentId||
