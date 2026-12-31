@@ -62,25 +62,41 @@ function createStateRepository({applyPendingEnds,beforeWrite}={}){
  if(typeof applyPendingEnds!=='function'||typeof beforeWrite!=='function')
   throw new Error('State repository requires pending-end and pre-write policies');
  const stateContext=new AsyncLocalStorage();
+ // Only remember the last exact canonical JSON text, with a memory bound.
+ // Every transaction still reads and parses disk state under the lock. This
+ // is a text-equality fast path, never a cached task or authorization view.
+ let lastCanonical=null;
+ const rememberCanonical=value=>{lastCanonical=value!==null&&value.length<=8*1024*1024?value:null;};
+ function canonicalBaseline(snapshot){
+  if(snapshot.committed===null){rememberCanonical(null);return null;}
+  if(snapshot.committed===lastCanonical)return snapshot.committed;
+  const canonical=JSON.stringify(snapshot.state);
+  rememberCanonical(snapshot.committed===canonical?canonical:null);
+  return canonical;
+ }
  function writeState(context) {
   if(!context.active)throw Error('State transaction finished before nested commit');
   const st=context.state;
   beforeWrite(st);
-  // Never suppress policy-driven changes; skip only identical serialized bytes
+  // Never suppress policy-driven changes; compare the complete serialized state
   // while the same transaction owns the lock. A missing file still gets created.
-  const encoded=JSON.stringify(st,null,2);
+  const encoded=JSON.stringify(st);
   if(encoded===context.committed)return;
   fs.mkdirSync(DATA_DIR,{recursive:true});
   const tmp=path.join(DATA_DIR,`state-${process.pid}-${crypto.randomBytes(5).toString('hex')}.tmp`);
   fs.writeFileSync(tmp,encoded,{encoding:'utf8',flag:'wx',mode:0o600});
   try{replaceStateFile(tmp);}catch(e){try{fs.rmSync(tmp,{force:true});}catch{}throw e;}
-  context.committed=encoded;
+  context.committed=encoded;rememberCanonical(encoded);
  }
  async function withState(fn, timeoutMs=10000) {
    const held=stateContext.getStore();
    if(held?.active){const result=await fn(held.state);writeState(held);return result;}
    return withStateLock(async ()=>{
-     const context={...readSnapshot(),active:true},state=context.state;
+     const snapshot=readSnapshot(),state=snapshot.state;
+     // Canonicalize the parsed baseline before mutation so a legacy pretty
+     // file (or other valid JSON formatting) is not rewritten for a no-op.
+     // New commits remain the same JSON schema, without storage whitespace.
+     const context={state,committed:canonicalBaseline(snapshot),active:true};
      try{
        applyPendingEnds(state);
        const result=await stateContext.run(context,()=>fn(state));

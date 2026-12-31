@@ -50,3 +50,20 @@ test('an unawaited nested operation that reaches commit after its parent release
  await r.withState(s=>{s.counter=3;});resume();await assert.rejects(later,/State transaction finished before nested commit/);
  assert.equal(r.readState().counter,3);assert.equal(o.writes(),2);
 });
+
+test('legacy formatting is retained on a no-op; the next real mutation atomically writes compact JSON',async t=>{
+ const original=' { "version" : 4, "sessions" : {}, "counter" : 1, "text" : "line\\n雪 { } \\"quoted\\"" }\n';
+ fs.writeFileSync(STATE_PATH,original,'utf8');const before=fs.readFileSync(STATE_PATH),r=repo(),o=observe(t);
+ await r.withState(()=>{});assert.equal(o.writes(),0);assert.deepEqual(fs.readFileSync(STATE_PATH),before);
+ const expected=JSON.parse(original);expected.counter=2;
+ await r.withState(s=>{s.counter=2;});assert.equal(o.writes(),1);
+ assert.equal(fs.readFileSync(STATE_PATH,'utf8'),JSON.stringify(expected));assert.deepEqual(r.readState(),expected);
+ await r.withState(()=>{});assert.equal(o.writes(),1);
+});
+test('a new external state snapshot always wins even when its compact byte length is identical',async t=>{
+ seed();const r=repo(),o=observe(t);await r.withState(s=>{s.counter=2;});
+ const changed=JSON.stringify({...initial,counter:7});assert.equal(Buffer.byteLength(changed),fs.statSync(STATE_PATH).size);
+ fs.writeFileSync(STATE_PATH,changed,'utf8');
+ await r.withState(s=>{assert.equal(s.counter,7);});assert.equal(o.writes(),1);
+ await r.withState(s=>{s.counter++;});assert.equal(r.readState().counter,8);assert.equal(o.writes(),2);
+});
