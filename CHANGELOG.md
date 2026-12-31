@@ -1,6 +1,18 @@
 # Changelog
 
-## 1.0.14 (unreleased)
+## 1.3.6
+
+Consolidates architecture, coordinated workflows and runtime reliability improvements since 1.0.14. Existing installations retain their owner configuration and task history.
+
+- Separate state persistence, runtime discovery, capability policy, ownership, reporting and native dispatch into focused modules without widening native runtime permissions.
+- Add owner-reviewed dependency plans, durable step and attempt receipts, progress reporting, and exact native evidence for completion. Reviewed mixed-runtime workflows support one bounded OpenCode edit and an independent Codex QA check in the initial native policy.
+- Keep existing capability-specific Routine Approvals; reviewed workflow tools do not inherit blanket approval. Native sensitive operations still require their own approval.
+- Improve interruption recovery and reject ambiguous retries, unverified reports, changed checkout identity and overlapping writer reservations, including work awaiting owner approval.
+- Make durable state updates more efficient while preserving existing JSON compatibility and exact no-op bytes. Keep reset backups recoverable with atomic journals and verified ownership.
+- Add `multivision setup blockers` to explain setup/removal blockers and extend reviewed ending-team reconciliation without deleting historical records. Unverified active work remains protected.
+- Centralize versioned runtime contracts and native executable discovery. Windows remains the primary native installation platform; offline Linux checks cover supported portable boundaries, not full native Windows-feature parity.
+
+## 1.0.14
 
 - Bind compatibility editor and fixed QA initialization to a fresh, tool-free native turn in the exact owned session. Retry only a verified completed acknowledgement mismatch once, without repeating actual assignments. Retire a settled specialist using independently verified exit evidence; block subsequent stages explicitly if exit is unverified.
 
