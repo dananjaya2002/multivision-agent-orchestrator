@@ -732,3 +732,45 @@ test('native reader start receipt observes the exact bounded Codex transcript an
   assert.equal(require('../src/tasks/workflow-completion.cjs').valid(active),false);
    }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });
+
+test('parallel read reservations share actual locked capacity without allocating a worker',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),config=JSON.parse(original),model='gpt-6-luna';
+ config.useModelOverrides=true;for(const a of config.agents)a.model=model;
+ config.agents.push({role:'analyst',model,effort:'low',instructions:'analyst.md'});
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(config));
+ try{
+  const a=await fixture([model]),b=await fixture([model]),fixtures=[a,b],plans=require('../src/tasks/workflow-plan.cjs'),parallel=require('../src/tasks/workflow-parallel-intent.cjs'),savedRegistry=c.readState();
+  const prepare=f=>{const t=f.task,steps=t.workflow.ledger.plan.steps.map(s=>({id:s.id,goal:s.goal,capability:s.capability,dependsOn:s.id==='edit'?['read','other']:s.dependsOn,agentId:s.agentId}));steps.push({id:'other',goal:'Inspect independent requirements',capability:'read',dependsOn:[],agentId:t.directoryAgentPlan.analyst.id});t.workflow.ledger=ledger.create(plans.create({schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2},steps},t.workflow.authority),t.workflow.authority);t.state='running';return {...f.state.sessions[f.sid],workers:{},tasks:[t]};};
+  const sessions=Object.fromEntries(fixtures.map(f=>[f.sid,prepare(f)]));
+  const ctx=(state,f,cfg=config,who=owner)=>({state,sessionId:f.sid,taskId:f.task.id,config:cfg,owner:who});
+  const req=(f,role='notetaker')=>({kind:'reserve',requestId:'reserve-'+f.sid+'-'+role,stepId:role==='analyst'?'other':'read',agentId:f.task.directoryAgentPlan[role].id});
+  const invoke=(state,f,request=req(f),cfg=config,who=owner)=>parallel.reserve(ctx(state,f,cfg,who),request,now());
+  const reset=()=>c.withState(state=>{state.sessions=structuredClone(sessions);});
+  try{
+   await reset();const low={...config,maxActiveSpecialists:1};
+   const results=await Promise.allSettled(fixtures.map(f=>c.withState(state=>invoke(state,f,req(f),low))));
+   assert.equal(results.filter(x=>x.status==='fulfilled').length,1);assert.match(results.find(x=>x.status==='rejected').reason.message,/capacity/i);
+   const winner=fixtures[results.findIndex(x=>x.status==='fulfilled')],loser=fixtures.find(f=>f!==winner),committed=c.readState();
+   assert.equal(committed.sessions[winner.sid].tasks[0].workflow.ledger.events.length,1);assert.equal(committed.sessions[loser.sid].tasks[0].workflow.ledger.events.length,0);
+   assert.deepEqual(committed.sessions[winner.sid].workers,{});assert.deepEqual(committed.sessions[winner.sid].tasks[0].specialists,[]);
+   const replay=await c.withState(state=>invoke(state,winner,req(winner),low));assert.equal(replay.replayed,true);assert.equal(replay.effect,null);assert.deepEqual(replay.receipt,results.find(x=>x.status==='fulfilled').value.receipt);
+   await assert.rejects(c.withState(state=>invoke(state,winner,{...req(winner,'analyst'),requestId:req(winner).requestId},low)),/reused.*changed/i);
+   await assert.rejects(c.withState(state=>invoke(state,winner,req(winner,'analyst'),low)),/capacity/i);
+   await reset();await c.withState(state=>invoke(state,a));await c.withState(state=>invoke(state,a,req(a,'analyst')));
+   const full=c.readState();assert.equal(ledger.view(full.sessions[a.sid].tasks[0].workflow.ledger,a.task.workflow.authority).activeCount,2);assert.deepEqual(full.sessions[a.sid].workers,{});
+   await assert.rejects(c.withState(state=>invoke(state,b)),/capacity/i);
+   await reset();const detached=c.readState();
+   for(const [mutation,request,cfg,who,pattern] of [
+    [()=>{}, {...req(a),kind:'retry'},config,owner,/reserve/i],
+    [()=>{}, {...req(a),goal:'unreviewed'},config,owner,/reserve|malformed/i],
+    [()=>{}, {...req(a),agentId:a.task.directoryAgentPlan.engineer.id,stepId:'edit'},config,owner,/read|specialist/i],
+    [()=>{},req(a),config,'0'.repeat(64),/owner/i],
+    [()=>{},req(a),{...config,agents:config.agents.map(agent=>agent.role==='notetaker'?{...agent,model:'foreign-model'}:agent)},owner,/model|capability|authority/i],
+    [s=>{s.sessions[a.sid].tasks[0].cancelRequestedAt=now();},req(a),config,owner,/owner|checkout/i],
+    [s=>{s.sessions[a.sid].workers.engineer={phase:'ready',agentId:a.task.directoryAgentPlan.engineer.id,sandboxMode:'workspace-write'};},req(a),config,owner,/writer/i],
+    [s=>{s.sessions[b.sid].tasks[0].checkoutIdentity=a.task.checkoutIdentity;},req(a),config,owner,/writer/i]
+   ]){const bad=structuredClone(detached);mutation(bad);const snapshot=structuredClone(bad);assert.throws(()=>invoke(bad,a,request,cfg,who),pattern);assert.deepEqual(bad,snapshot);}
+   const sample=path.join(a.project,'sample.txt');fs.writeFileSync(sample,'unreviewed');try{assert.throws(()=>invoke(detached,a),/checkout|continuity/i);}finally{fs.writeFileSync(sample,'before');}
+  }finally{await c.withState(state=>{state.sessions=savedRegistry.sessions;});}
+ }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
+});

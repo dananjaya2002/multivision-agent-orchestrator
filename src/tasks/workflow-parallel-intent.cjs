@@ -41,6 +41,22 @@ function checkPeers({session,task,workflow,plan,pinned,view},role,actual){
   observe(task,'read',task.assignmentCheckpoints?.[otherRole],actual);
  }
 }
+function reserve(ctx,request,now){
+ const {session,task,workflow,plan,pinned,view}=current(ctx,now);
+ if(!request||typeof request!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(request))||Reflect.ownKeys(request).length!==4||!['kind','requestId','stepId','agentId'].every(k=>Object.hasOwn(request,k))||request.kind!=='reserve'||typeof request.requestId!=='string'||!/^[A-Za-z0-9_-]{8,64}$/.test(request.requestId))fail('Parallel workflow requires an exact new read reserve request');
+ const {kind,requestId,stepId,agentId}=request,step=plan.steps.find(s=>s.id===stepId),roles=Object.entries(task.directoryAgentPlan||{}).filter(([,a])=>a.id===agentId);
+ if(step?.capability!=='read'||!step.candidateAgentIds.includes(agentId)||roles.length!==1||roles[0][0]==='ceo')fail('Parallel workflow requires an eligible reviewed read specialist');
+ const [role,agent]=roles[0];
+ if(agent.runtime!=='codex'||!isDeepStrictEqual(agent.capabilities,['read'])||agent.modelOverride!==true||!text(agent.model)||agent.model==='choose-with-codex'||scope.assignmentIdentity(task,role)?.purpose!=='read')fail('Parallel workflow specialist read permission or model is unverified');
+ const attemptId=createHash('sha256').update(JSON.stringify({taskId:task.id,planFingerprint:plan.fingerprint,kind,requestId,stepId,agentId})).digest('hex').slice(0,24),command={kind,requestId,stepId,agentId,attemptId,expectedRevision:view.revision};
+ const actual=directory.inspect(task.worktreePath);receipts.verify(task,pinned,actual);
+ if(workflow.ledger.events.some(e=>e.command.requestId===requestId)){
+  const replay=ledger.apply(workflow.ledger,pinned,command,{now});return {receipt:replay.receipt,replayed:true,effect:null,role,goal:step.goal};
+ }
+ if(task.assignmentIds?.[role]||task.specialists?.includes(role)||session.workers?.[role]&&session.workers[role].phase!=='exited')fail('Parallel workflow specialist already has a native reservation or assignment');
+ const result=ledger.apply(workflow.ledger,pinned,command,capacityContext({...ctx,authority:pinned},now));
+ task.workflow={...workflow,ledger:result.ledger};return {receipt:result.receipt,replayed:false,effect:null,role,goal:step.goal};
+}
 function begin(ctx,selected,goal,before,prompt,now){
  const {state,sessionId,taskId,config}=ctx,{session,task,workflow,plan,pinned,view}=current(ctx,now),step=plan.steps.find(s=>s.id===selected?.stepId),attempt=view.attempts.find(a=>a.attemptId===selected?.attemptId);
  if(!attempt||attempt.status!=='reserved'||attempt.stepId!==selected.stepId||attempt.agentId!==selected.agentId||!hex(selected.assignmentId,24)||step?.capability!=='read'||!step.candidateAgentIds.includes(selected.agentId))fail('Parallel workflow requires an exact new read reservation; no duplicate attempt');
@@ -82,4 +98,4 @@ function verifyBeforeEffect(ctx,effect,prompt,now){
  if(capacity.writerBusy||active.length+capacity.externalActive>capacity.limit||active.length>plan.executionPolicy.maxReaders||capacity.busyAgentIds.includes(agentId))fail('Parallel workflow current capacity or writer state changed; no send');
  return true;
 }
-module.exports={begin,verifyBeforeEffect};
+module.exports={reserve,begin,verifyBeforeEffect};
