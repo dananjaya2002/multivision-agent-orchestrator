@@ -5,6 +5,7 @@ const {createInterface}=require('node:readline');
 const {runCommand}=require('../process-command.cjs');
 const {runWindows,packageProcesses}=require('./package-process-inventory.cjs');
 const {singleLine}=require('./preflight-output.cjs');
+const {reviewData,deleteData}=require('./npm-remove-data.cjs');
 const receipt='.multivision-herdr-files';
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const regular=p=>fs.lstatSync(p,{throwIfNoEntry:false})?.isFile()===true;
@@ -157,7 +158,7 @@ async function guidedRemove(args,{
  root, prefix, npm, ask=prompt=>askOwner(prompt,input,output), lock, idle, previewCodex, applyCodex, verifyCodex,
  plan=()=>herdrPlan(env.LOCALAPPDATA), reviewHerdrIdle=herdrIdle, reviewHerdrStop=review=>reviewIdleHerdrServer(review,env),
  stopHerdr=(review,stop)=>stopIdleHerdrServer(review,stop,env), removeManaged=review=>removeHerdr(review,env.LOCALAPPDATA),
- run=runCommand
+ run=runCommand,reviewApplicationData,cleanupApplicationData
 }={}){
  if(args.length)throw new Error('Usage: multivision remove');
  if(platform!=='win32'||input.isTTY!==true||output.isTTY!==true||
@@ -216,10 +217,33 @@ async function guidedRemove(args,{
   if(result.cancelled)return {cancelled:true};
   if(result.changed)write('  [OK] Codex disconnected');
  }
+ // Capture configured project and recorded checkout paths before package
+ // removal; never delete a selected category containing a known owner project.
+ let dataOptions;
+ if(!reviewApplicationData&&env.LOCALAPPDATA&&!env.HSO_DATA_DIR&&!env.HSO_CONFIG&&!env.HSO_TEST_MODE){
+  try{
+   const configured=c.config()?.projects||[], state=c.readState(),protectedPaths=[];
+   for(const project of configured)if(typeof project.path==='string'&&path.isAbsolute(project.path))protectedPaths.push(project.path);
+   for(const session of Object.values(state.sessions||{})){
+    for(const task of session.tasks||[])for(const folder of [task.checkoutIdentity?.path,task.projectIdentity?.path,task.workspacePath])
+     if(typeof folder==='string'&&path.isAbsolute(folder))protectedPaths.push(folder);
+   }
+   dataOptions={root:c.DATA_DIR,localAppData:env.LOCALAPPDATA,protectedPaths};
+  }catch{write('  [!] Local data cleanup unavailable: project locations could not be verified.');}
+ }
+ reviewApplicationData ||= async()=>dataOptions?reviewData(dataOptions):null;
+ cleanupApplicationData ||= async reviewed=>deleteData(reviewed,{...dataOptions,ensureIdle:async()=>{
+  if(fs.existsSync(executable)||fs.existsSync(manifest))throw Error('MultiVision was reinstalled after review.');
+  await idle();
+  const state=c.readState();
+  if(state.dashboardCompatibilityBatches?.some(r=>r.status==='running')||
+     state.dashboardDirectRoleTests?.some(r=>!r.finishedAt&&r.deadline>Date.now()))throw Error('Finish the active compatibility checks first.');
+  await herdrIdle();
+ }});
  let herdrRemoved=false;
  const work=fs.mkdtempSync(path.join(os.tmpdir(),'multivision-remove-'));
  try{
-  return await lock(async()=>{
+  const outcome=await lock(async()=>{
    await idle();
    if(!verified())throw new Error('The npm installation changed after review.');
    const requireDisconnected=async()=>{
@@ -239,6 +263,25 @@ async function guidedRemove(args,{
     throw new Error('npm returned, but the MultiVision package is still present.');
    return {removed:true,herdrRemoved};
   });
+  // Package removal and its lock have completed. Review only current data;
+  // failure or refusal keeps remaining files and never undoes the uninstall.
+  try{
+   const data=await reviewApplicationData();
+   if(data){
+    write('Optional local data cleanup (permanent)');
+    write('  Location: '+data.root);
+    write('  Delete: '+data.selected.join(', '));
+    write('  Keep: '+(data.preserved.join(', ')||'unrelated projects and independent integrations'));
+    write('  Close Herdr first. Existing project files and worktrees are not deleted.');
+    const consent=await ask('Type DELETE MULTIVISION DATA to permanently delete the reviewed data; Enter keeps it: ');
+    if(consent==='DELETE MULTIVISION DATA'){
+     await cleanupApplicationData(data);
+     write('  [OK] Reviewed MultiVision application data removed. Reinstallation will use fresh settings.');
+     return {...outcome,dataRemoved:true};
+    }
+   }
+  }catch(error){write('  [!] Local data cleanup not completed; remaining files kept: '+singleLine(error.message));}
+  return outcome;
  }finally{
   if(exact(work)&&path.dirname(work)===fs.realpathSync.native(os.tmpdir()))fs.rmSync(work,{recursive:true,force:true});
  }

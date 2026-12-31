@@ -91,12 +91,23 @@ function createHerdrLifecycle({platform=process.platform,env=process.env,find=bi
  }
  async function stopOwnedIdle(){
   const owned=ownership;
-  if(!owned||!alive(owned.child)||closing)return {action:'kept',reason:'This MultiVision launch does not own a verified running Herdr server.'};
+  if(!owned||!alive(owned.child)||closing){
+   // This is a read-only status check, not authority to stop another server.
+   if(!closing&&available){
+    const exe=owned?.exe||find();
+    const status=exe?await probe(exe,owned?.pinned||env).catch(()=>null):null;
+    if(status?.status==='not_running'&&status.running===false&&(!owned||status.socket===owned.socket))
+     return {action:'already-stopped',reason:'Herdr is already stopped.'};
+   }
+   return {action:'kept',reason:'This MultiVision launch does not own a verified running Herdr server.'};
+  }
   const {child,exe,pinned,socket}=owned;
   return lock(async()=>{
    if(closing||!alive(child)||ownership!==owned)return {action:'kept',reason:'Herdr server ownership changed.'};
    await ensureIdle(); // A queued handoff may not have opened any pane yet.
    const status=await probe(exe,pinned);
+   if(status.socket===socket&&status.status==='not_running'&&status.running===false)
+    return {action:'already-stopped',reason:'Herdr is already stopped.'};
    if(!running(status)||status.socket!==socket)return {action:'kept',reason:'Herdr endpoint identity could not be reverified.'};
    for(const [kind,field] of [['agent','agents'],['workspace','workspaces']]){
     const listed=JSON.parse(await invoke(exe,[kind,'list'],pinned)).result?.[field];

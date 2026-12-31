@@ -90,12 +90,12 @@ test('native final binds session, project, unique prompt, parent turn, model and
 });
 test('mixed team uses native OpenCode reports, rejects terminal-only claims and verifies graceful release',async()=>{
  const sid='fixture_mixed_owner_1234';
- const oldRun=c.runCommand,oldLookup=discovery.findExecutable;
+ const oldRun=c.runCommand,oldLookup=discovery.findNativeExecutable;
  let exportMissing=false,exportWrongModel=false,exportRead=false;
  const exportCalls=[];
- discovery.findExecutable=()=>path.join(tmp,process.platform==='win32'?'opencode.exe':'opencode');
+ discovery.findNativeExecutable=()=>path.join(tmp,process.platform==='win32'?'opencode.exe':'opencode');
  c.runCommand=async(command,args,options)=>{
-  if(args[0]==='--version')return '1.18.29';
+  if(args[0]==='--version'){assert.equal(command,path.join(tmp,process.platform==='win32'?'opencode.exe':'opencode'));return '1.18.29';}
   if(args[0]!=='export')return oldRun(command,args,options);
   exportCalls.push(args.slice());assert.equal(args.length,2);
   assert.equal(options.env.HSO_CLIENT_CREDENTIAL_FILE,undefined);
@@ -183,7 +183,7 @@ test('mixed team uses native OpenCode reports, rejects terminal-only claims and 
   assert.match(fs.readFileSync(final.reportPath,'utf8'),/CEO verified native final/);
   const bad=structuredClone(final);delete bad.ceoNativeEvidence;assert(M.completionGaps(bad).includes('verified OpenCode CEO final for the current turn'));
   assert(exportCalls.length>=4);assert.equal(mock().calls.filter(x=>x[0]==='agent'&&x[1]==='prompt'&&x[3]==='/exit'&&x[2]===worker.name).length,1);
- }finally{c.runCommand=oldRun;discovery.findExecutable=oldLookup;}
+ }finally{c.runCommand=oldRun;discovery.findNativeExecutable=oldLookup;}
 });
 
 test('OpenCode prompt digest preserves exact text across Windows line endings',()=>{

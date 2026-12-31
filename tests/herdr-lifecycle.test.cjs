@@ -141,3 +141,18 @@ test('reset session review requires this launcher to own the exact idle server P
   }
  }
 });
+
+
+test('closing a stopped or already exited owned server reports stopped without sending a stop command',async()=>{
+ for(const owns of [false,true,'still-exiting']){
+  let status=stopped,stops=0;
+  const child=Object.assign(new EventEmitter(),{exitCode:null,signalCode:null,stderr:new PassThrough(),unref(){}});
+  const lifecycle=createHerdrLifecycle({platform:'win32',env:{},find:()=>exe,
+   launch:()=>{status=started;return child;},waitReady:async()=>{},lock:fn=>fn(),ensureIdle:async()=>{},
+   run:async(_bin,args)=>{if(args[0]==='server'){stops++;assert.fail('already stopped');}return JSON.stringify(status);}
+  });
+  if(owns){await lifecycle.start();if(owns===true)child.exitCode=0;status=stopped;}
+  assert.equal((await lifecycle.stopOwnedIdle()).action,'already-stopped');
+  assert.equal(stops,0);
+ }
+});

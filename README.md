@@ -68,7 +68,7 @@ Finish active work and close dashboards, parent sessions and agents before remov
 multivision remove
 ~~~
 
-The removal wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects and history remain in place. Direct npm uninstall bypasses integration cleanup.
+The removal wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects, worktrees and history are kept by default. After successful removal, optionally type DELETE MULTIVISION DATA to permanently clean the reviewed application settings, history, caches and diagnostics for a fresh installation. Project folders, worktrees and unrelated data remain protected. Direct npm uninstall bypasses integration cleanup.
 
 Ordinary npm updates skip MultiVision's active-work check. For a verified local archive, use <code>multivision update &lt;local-package.tgz&gt; --sha256 &lt;release-checksum&gt;</code>. The npm package omits legacy Windows wrappers and scheduled cleanup.
 

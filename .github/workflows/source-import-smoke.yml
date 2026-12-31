@@ -45,7 +45,7 @@ jobs:
         run: node --test tests/packed-cli-smoke.test.cjs
       - name: Guided removal and Herdr exit safeguards
         if: steps.scope.outputs.scope != 'docs'
-        run: node --test tests/npm-remove.test.cjs tests/herdr-install.test.cjs tests/herdr-lifecycle.test.cjs tests/dashboard-shutdown.test.cjs tests/dashboard-idle-cleanup.test.cjs tests/periodic-idle-sweep.test.cjs tests/idle-worker-timeout.test.cjs
+        run: node --test tests/npm-remove.test.cjs tests/npm-remove-data.test.cjs tests/herdr-install.test.cjs tests/herdr-lifecycle.test.cjs tests/dashboard-shutdown.test.cjs tests/dashboard-idle-cleanup.test.cjs tests/periodic-idle-sweep.test.cjs tests/idle-worker-timeout.test.cjs
       - name: Owner dashboard onboarding
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/dashboard-onboarding.test.cjs
