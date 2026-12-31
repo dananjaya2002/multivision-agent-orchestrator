@@ -9,6 +9,26 @@ const {execFile,execFileSync,spawn} = require('node:child_process');
 const runFile = require('node:util').promisify(execFile);
 const root = path.resolve(__dirname, '..');
 const manifest = require('../package.json');
+function assertBrowserAcceptance(output){
+  // TAP output is explicit across supported Node versions. Do not confuse the
+  // successful "# skipped 0" summary with a skipped browser test directive.
+  const lines=output.replace(/\r\n/g,'\n');
+  const count=key=>{
+    const matches=[...lines.matchAll(new RegExp('^# '+key+' (\\d+)$','gm'))];
+    assert.equal(matches.length,1,'Missing or ambiguous TAP '+key+' summary');
+    return Number(matches[0][1]);
+  };
+  const tests=count('tests');assert.ok(tests>0);
+  assert.equal(count('pass'),tests);
+  for(const key of ['fail','cancelled','skipped','todo'])assert.equal(count(key),0,'Unexpected TAP '+key);
+  assert.doesNotMatch(lines,/^(?:ok|not ok)\b[^\n]*#\s*(?:SKIP|TODO)\b/im);
+}
+
+test('packed browser acceptance rejects actual skipped, failed or todo tests but accepts a zero-skip TAP summary',()=>{
+  const passed='TAP version 13\nok 1 - real browser test\n1..1\n# tests 1\n# suites 0\n# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0\n';
+  assert.doesNotThrow(()=>assertBrowserAcceptance(passed));
+  for(const output of [passed.replace('ok 1 - real browser test','ok 1 - real browser test # SKIP browser missing').replace('# pass 1','# pass 0').replace('# skipped 0','# skipped 1'),passed.replace('# fail 0','# fail 1'),passed.replace('# todo 0','# todo 1'),passed.replace('# cancelled 0','# cancelled 1'),passed.replace('# pass 1','# pass 0'),passed.replace('# skipped 0\n','')])assert.throws(()=>assertBrowserAcceptance(output));
+});
 
 test('offline npm archive installs into an isolated prefix and reports its package version', {timeout: 90_000}, async t => {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'mv-pack-cli-'));
@@ -79,7 +99,7 @@ test('offline npm archive installs into an isolated prefix and reports its packa
     for (const key of ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA']) {
       if (process.env[key] === undefined) delete browserEnv[key]; else browserEnv[key] = process.env[key];
     }
-    const result = execFileSync(process.execPath, ['--test', path.join(__dirname, 'dashboard-connections-ui.test.cjs'),path.join(__dirname, 'dashboard-owner-management-ui.test.cjs'),path.join(__dirname, 'dashboard-team-templates-ui.test.cjs')],
+    const result = execFileSync(process.execPath, ['--test','--test-reporter=tap', path.join(__dirname, 'dashboard-connections-ui.test.cjs'),path.join(__dirname, 'dashboard-owner-management-ui.test.cjs'),path.join(__dirname, 'dashboard-team-templates-ui.test.cjs')],
       {...options, timeout: 60_000, env: {...browserEnv, MV_REQUIRE_PLAYWRIGHT:'1', MV_TEST_DASHBOARD_DIR:path.join(packageRoot, 'dashboard')}});
     assert.match(result, /Connections separates availability/);
     assert.match(result, /Owner dashboard reviews bulk recovery/);
@@ -130,7 +150,7 @@ test('offline npm archive installs into an isolated prefix and reports its packa
         assert.match(html,/<button[^>]*id="bulk-review"[^>]*>/);assert.match(html,/id="remove-all-tasks"/);
       }finally{if(dashboard.exitCode===null&&dashboard.signalCode===null)dashboard.kill();await exited;}
     }
-    assert.doesNotMatch(result, /# SKIP|[▲✖] skip/i);
+    assertBrowserAcceptance(result);
   }
   await npm('uninstall', '--global', '--prefix', prefix, manifest.name);
   assert.equal(fs.existsSync(launcher), false);
