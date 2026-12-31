@@ -223,3 +223,24 @@ test('a detached owner can review a durable blocked read-only admission via the 
  assert.equal(saved.artifactPath,exact.artifactPath);
  assert.equal(spawn.mock.callCount(),0);
 });
+
+test('a runner that dies after claiming its reservation but before task startup leaves a recoverable blocked admission',async t=>{
+ const id='admission_claimed_runner_crash_123';await m.registerSession({session_id:id,cwd:project});
+ const receipt=await m.requestTask(input(id));
+ const deadPid=2147483646,livePid=2147483645;
+ const active=c.runnerActive;
+ t.mock.method(c,'runnerActive',pid=>pid===deadPid?false:pid===livePid?true:active(pid));
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('A sweep must not launch native work');});
+ await c.withState(st=>{st.sessions[id].runnerPid=livePid;});
+ await runner.sweep();
+ const alive=c.readState().sessions[id];
+ assert.equal(alive.runnerPid,livePid);assert.equal(alive.tasks[0].admission.phase,'ready');
+ await c.withState(st=>{st.sessions[id].runnerPid=deadPid;});
+ const result=await runner.sweep();assert.equal(result.exit_code,0);
+ const task=persisted(id);assert.equal(task.id,receipt.task_id);
+ assert.equal(task.admission.reason,'runner_launch_failed');
+ assert.equal(task.admission.ownerPid,process.pid);assert.equal(task.startedAt,undefined);
+ await runner.runSession(id);assert.equal(persisted(id).id,receipt.task_id);
+ assert.equal(spawn.mock.callCount(),0);
+ await history.cancel(id,receipt.task_id);
+});

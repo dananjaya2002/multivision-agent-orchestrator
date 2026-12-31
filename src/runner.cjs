@@ -909,9 +909,16 @@ async function sweepLocked(state,result) {
  // An old unfenced -1 reservation remains ambiguous and requires owner review.
  for(const s of sessions)if(s.runnerLaunch&&/^[a-f0-9]{32}$/.test(s.runnerLaunch.id)&&((s.runnerPid===-1&&Number.isInteger(s.runnerLaunch.ownerPid)&&s.runnerLaunch.ownerPid>0&&!c.runnerActive(s.runnerLaunch.ownerPid))||(s.runnerPid>0&&!c.runnerActive(s.runnerPid)))){
   delete s.runnerLaunch;s.runnerPid=null;localActions.push(s.tag+':runner_launch_interrupted');
-  for(const t of s.tasks)if(t.state==='queued'){t.state='needs_attention';t.error='Runner launch interrupted before execution; inspect and resume this task';t.runnerLaunchInterruptedAt=c.ISO();t.settledAt=c.ISO();require('./tasks/report-store.cjs').record(t);}
+  for(const t of s.tasks)if(t.state==='queued'){t.state='needs_attention';t.error='Runner launch interrupted before execution; inspect and resume this task';t.runnerLaunchInterruptedAt=c.ISO();t.settledAt=c.ISO();try{require('./tasks/report-store.cjs').record(t);}catch{localActions.push(s.tag+':'+t.id+':launch_metadata_unavailable');}}
  }
  for(const s of sessions)if(s.status!=='closed' && s.runnerPid!==-1 && !c.runnerActive(s.runnerPid)){
+  // The child may have claimed the fence, then died before the first task claim.
+  // Block only an exact never-started ready admission; no native retry or new authority.
+  if(s.status==='active'&&!s.endRequestedAt&&!s.runnerLaunch&&Number.isInteger(s.runnerPid)&&s.runnerPid>0)
+   for(const t of s.tasks)if(admission.valid(t.admission)&&t.admission.phase==='ready'&&t.state==='queued'&&
+    !t.startedAt&&!t.ceoDispatched&&!t.ceoDispatchAttempt&&!t.reportPath&&!t.lifecycleRequest&&!t.scopeViolation&&
+    !Object.keys(t.assignmentIds||{}).length&&admission.block(t,t.admission.id,'runner_launch_failed'))
+    localActions.push(s.tag+':'+t.id+':runner_claim_interrupted');
   for(const t of s.tasks)if(['starting','running','awaiting_report'].includes(t.state)){
    t.state='needs_attention';t.error='Runner interrupted; inspect saved reports and owned panes before retrying';
    localActions.push(`${s.tag}:runner_interrupted`);
