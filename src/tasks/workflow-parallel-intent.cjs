@@ -6,6 +6,7 @@ const {isDeepStrictEqual}=require('node:util'),{createHash}=require('node:crypto
 const authority=require('./workflow-authority.cjs'),ledger=require('./workflow-ledger.cjs'),receipts=require('./workflow-receipts.cjs'),scope=require('./task-scope.cjs'),workerProof=require('./workflow-native-worker.cjs');
 const {context:capacityContext}=require('./workflow-parallel-capacity.cjs'),{observe}=require('./workflow-checkpoint.cjs'),directory=require('./directory-checkpoint.cjs');
 const {workerBindingDigest}=require('../lifecycle/resource-reader-exit.cjs');
+const {parallelRead}=require('../assignments/worker-turn-instruction.cjs');
 const A=require('../assignments/assignment-evidence.cjs'),T=require('../assignments/assignment-attempts.cjs'),grant=require('../assignments/workflow-parallel-grant.cjs'),{samePath}=require('../path-comparison.cjs');
 const fail=msg=>{throw Error(msg);};
 const hex=(v,n)=>typeof v==='string'&&v.length===n&&/^[a-f0-9]+$/.test(v);
@@ -49,7 +50,7 @@ function begin(ctx,selected,goal,before,prompt,now){
  const [role,agent]=roles[0],worker=session.workers?.[role];
  if(scope.assignmentIdentity(task,role)?.purpose!=='read'||!task.specialists?.includes(role)||task.assignmentIds?.[role]||!worker||worker.role!==role||worker.harness!=='codex'||worker.agentId!==agent.id||worker.model!==agent.model||worker.sandboxMode!=='read-only'||worker.phase!=='ready'||worker.exitRequestedAt||!text(worker.nativeSessionId)||worker.codexSessionId!==worker.nativeSessionId||!text(worker.allocationTerminalId)||!samePath(worker.cwd,task.worktreePath))fail('Parallel workflow worker identity or permission is unverified');
  const prefix='TASK '+task.id+' / PROJECT '+task.projectKey+' / ROLE '+role+' / MODE '+task.mode,marker='CURRENT ASSIGNMENT ID: '+selected.assignmentId+'.';
- if(typeof prompt!=='string'||prompt.length>120000||!prompt.startsWith(prefix)||prompt.split(marker).length!==2||!prompt.includes(goal))fail('Parallel workflow prompt differs from the exact reviewed goal or assignment');
+ if(typeof prompt!=='string'||prompt.length>120000||!prompt.startsWith(prefix)||prompt.split(marker).length!==2||prompt!==parallelRead(task,role,worker,step,selected.assignmentId))fail('Parallel workflow prompt differs from the exact reviewed goal or assignment');
  const actual=directory.inspect(task.worktreePath);observe(task,'read',before,actual);receipts.verify(task,pinned,actual);
  const pending=pendingRoles(task,role);
  checkPeers({session,task,workflow,plan,pinned,view},role,actual);
@@ -75,7 +76,7 @@ function verifyBeforeEffect(ctx,effect,prompt,now){
  const attempt=view.attempts.find(a=>a.attemptId===attemptId),event=workflow.ledger.events.at(-1),step=plan.steps.find(s=>s.id===stepId),agent=task.directoryAgentPlan?.[role];
  if(ctx.sessionId!==bound.sessionId||ctx.owner!==bound.owner||effect.taskId!==task.id||effect.planFingerprint!==plan.fingerprint||view.revision!==bound.revision||event?.fingerprint!==bound.eventFingerprint||event.command.kind!=='dispatch'||event.command.assignmentId!==assignmentId||!attempt||attempt.status!=='dispatch_pending'||attempt.stepId!==stepId||attempt.agentId!==agentId||attempt.assignmentId!==assignmentId||step?.capability!=='read'||agent?.id!==agentId||scope.assignmentIdentity(task,role)?.purpose!=='read'||!task.specialists?.includes(role))fail('Parallel workflow committed dispatch intent changed; no send');
  const worker=session.workers?.[role],record=workerProof.assertBound(task,role,worker,agentId,assignmentId,'read');
- if(!isDeepStrictEqual(record,bound.record)||Date.parse(now)<record.dispatchedNotBefore||worker.role!==role||worker.model!==record.model||worker.nativeSessionId!==record.nativeSessionId||worker.codexSessionId!==record.codexSessionId||worker.allocationTerminalId!==record.allocationTerminalId||!samePath(worker.cwd,task.worktreePath)||typeof prompt!=='string'||createHash('sha256').update(prompt).digest('hex')!==record.promptHash)fail('Parallel workflow current selected worker or exact prompt changed; no send');
+ if(!isDeepStrictEqual(record,bound.record)||Date.parse(now)<record.dispatchedNotBefore||worker.role!==role||worker.model!==record.model||worker.nativeSessionId!==record.nativeSessionId||worker.codexSessionId!==record.codexSessionId||worker.allocationTerminalId!==record.allocationTerminalId||!samePath(worker.cwd,task.worktreePath)||typeof prompt!=='string'||createHash('sha256').update(prompt).digest('hex')!==record.promptHash||prompt!==parallelRead(task,role,worker,step,assignmentId))fail('Parallel workflow current selected worker or exact prompt changed; no send');
  const actual=directory.inspect(task.worktreePath);observe(task,'read',task.assignmentCheckpoints?.[role],actual);receipts.verify(task,pinned,actual);checkPeers({session,task,workflow,plan,pinned,view},role,actual);
  const {capacity}=capacityContext({...ctx,authority:pinned},now),active=ledger.activeReservations(workflow.ledger,pinned);
  if(capacity.writerBusy||active.length+capacity.externalActive>capacity.limit||active.length>plan.executionPolicy.maxReaders||capacity.busyAgentIds.includes(agentId))fail('Parallel workflow current capacity or writer state changed; no send');

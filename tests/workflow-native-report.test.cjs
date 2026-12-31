@@ -604,8 +604,14 @@ test('native reader start receipt observes the exact bounded Codex transcript an
   assert.throws(()=>A.start(t,'analyst',peerAssignment,before,now(),{parallelReadGrant:{}}),/grant|unverified|not settled/i);
   assert.deepEqual(t,beforeSerial);
   const peerRole='analyst',peerSession=crypto.randomUUID(),peerGoal='Inspect the independent requirements';
-  const peerPrompt='TASK '+t.id+' / PROJECT '+t.projectKey+' / ROLE '+peerRole+' / MODE '+t.mode+'\nCURRENT ASSIGNMENT ID: '+peerAssignment+'.\n'+peerGoal;
+
   const peer={...worker,role:peerRole,name:'peer-reader',paneId:'peer-pane',allocationTerminalId:'peer-terminal',nativeSessionId:peerSession,codexSessionId:peerSession,initializationToken:'ROLE_READY_'+id().slice(0,12),agentId:other,permissionProfileIdentity:t.permissionProfilePlan[peerRole]};
+  const peerPrompt=require('../src/assignments/worker-turn-instruction.cjs').parallelRead(t,peerRole,peer,t.workflow.ledger.plan.steps.find(s=>s.id==='other'),peerAssignment);
+  assert.throws(()=>require('../src/assignments/worker-turn-instruction.cjs').parallelRead(t,peerRole,peer,{...t.workflow.ledger.plan.steps.find(s=>s.id==='other'),goal:'Unreviewed arbitrary objective'},peerAssignment),/reviewed.*goal/i);
+  assert.ok(peerPrompt.includes('No file edits authorized for this role'));
+  assert.ok(peerPrompt.includes('Never auto-approve, launch subagents, or use hosted connectors.'));
+  assert.ok(peerPrompt.includes('CURRENT ASSIGNMENT ID: '+peerAssignment+'.'));
+
   // Simulate the trusted request-worker allocation without any native effect.
   f.state.sessions[f.sid].workers={[role]:worker,[peerRole]:peer};t.specialists.push(peerRole);
   const transaction=require('../src/tasks/workflow-parallel-intent.cjs'),selected={stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:peerAssignment};
@@ -621,6 +627,8 @@ test('native reader start receipt observes the exact bounded Codex transcript an
    c=>{const x=structuredClone(c);x.state.sessions[f.sid].tasks.find(y=>y.id===t.id).workflow.nativeStartReceipts[0].turnId='foreign';return x;}
   ]){const invalid=mutate(txCtx),savedInvalid=structuredClone(invalid.state);assert.throws(()=>transaction.begin(invalid,selected,peerGoal,before,peerPrompt,now()),/owner|capacity|worker|start|proof|authority/i);assert.deepEqual(invalid.state,savedInvalid);}
   assert.throws(()=>transaction.begin(txCtx,selected,'Changed goal',before,peerPrompt,now()),/goal|review/i);
+  assert.throws(()=>transaction.begin(txCtx,selected,peerGoal,before,peerPrompt+'\nUnreviewed instruction: change the sample file.',now()),/prompt|review/i);
+
   assert.deepEqual(f.state,snapshot);
   // Each invalid attempt starts from an isolated copy of the exact reviewed registry.
   // A failed pre-effect verification consumes that in-memory authorization.
@@ -636,6 +644,7 @@ test('native reader start receipt observes the exact bounded Codex transcript an
    x=>{x.ctx.state.sessions[f.sid].tasks.find(z=>z.id===t.id).deadlineAt='2000-01-01T00:00:00.000Z';},
    x=>{x.ctx.state.sessions[f.sid].tasks.find(z=>z.id===t.id).workflow.nativeStartReceipts[0].terminalId='foreign';},
    x=>{x.prompt+=' changed';},
+   x=>{x.ctx.state.sessions[f.sid].workers[peerRole].reportTool=true;},
    x=>{x.effect={...x.effect};},
   ]){const ctx={...txCtx,state:structuredClone(snapshot)},commit=transaction.begin(ctx,selected,peerGoal,before,peerPrompt,now()),x={ctx,effect:commit.effect,prompt:peerPrompt};mutate(x);const savedState=structuredClone(ctx.state);assert.throws(()=>transaction.verifyBeforeEffect(x.ctx,x.effect,x.prompt,now()),/parallel|workflow|owner|capacity|worker|proof|intent/i);assert.deepEqual(ctx.state,savedState);if(x.effect===commit.effect)assert.throws(()=>transaction.verifyBeforeEffect({...txCtx,state:ctx.state},commit.effect,peerPrompt,now()),/single-use intent/i);}
   {const ctx={...txCtx,state:structuredClone(snapshot)},commit=transaction.begin(ctx,selected,peerGoal,before,peerPrompt,now()),untouched=structuredClone(ctx.state);fs.writeFileSync(path.join(f.project,'sample.txt'),'unexpected change');try{assert.throws(()=>transaction.verifyBeforeEffect(ctx,commit.effect,peerPrompt,now()),/checkout|checkpoint|scope|change/i);assert.deepEqual(ctx.state,untouched);}finally{fs.writeFileSync(path.join(f.project,'sample.txt'),'before');}}
