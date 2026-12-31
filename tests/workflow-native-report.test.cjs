@@ -605,17 +605,32 @@ test('native reader start receipt observes the exact bounded Codex transcript an
   assert.deepEqual(t,beforeSerial);
   const peerRole='analyst',peerSession=crypto.randomUUID(),peerGoal='Inspect the independent requirements';
 
-  const peer={...worker,role:peerRole,name:'peer-reader',paneId:'peer-pane',allocationTerminalId:'peer-terminal',nativeSessionId:peerSession,codexSessionId:peerSession,initializationToken:'ROLE_READY_'+id().slice(0,12),agentId:other,permissionProfileIdentity:t.permissionProfilePlan[peerRole]};
+  const peer={...worker,role:peerRole,name:require('../src/session-identity.cjs').agentName(f.state.sessions[f.sid],peerRole),initialized:true,runtimeContractVersion:1,paneId:'peer-pane',allocationTerminalId:'peer-terminal',nativeSessionId:peerSession,codexSessionId:peerSession,initializationToken:'ROLE_READY_'+id().slice(0,12),agentId:other,permissionProfileIdentity:t.permissionProfilePlan[peerRole]};
   const peerPrompt=require('../src/assignments/worker-turn-instruction.cjs').parallelRead(t,peerRole,peer,t.workflow.ledger.plan.steps.find(s=>s.id==='other'),peerAssignment);
   assert.throws(()=>require('../src/assignments/worker-turn-instruction.cjs').parallelRead(t,peerRole,peer,{...t.workflow.ledger.plan.steps.find(s=>s.id==='other'),goal:'Unreviewed arbitrary objective'},peerAssignment),/reviewed.*goal/i);
   assert.ok(peerPrompt.includes('No file edits authorized for this role'));
   assert.ok(peerPrompt.includes('Never auto-approve, launch subagents, or use hosted connectors.'));
   assert.ok(peerPrompt.includes('CURRENT ASSIGNMENT ID: '+peerAssignment+'.'));
 
-  // Simulate the trusted request-worker allocation without any native effect.
-  f.state.sessions[f.sid].workers={[role]:worker,[peerRole]:peer};t.specialists.push(peerRole);
+  // Allocate the selected reader through the same lock-backed mock service
+  // before delegation. The first reader is an independent transcript fixture.
+  f.state.sessions[f.sid].workers={[role]:worker};
   const transaction=require('../src/tasks/workflow-parallel-intent.cjs'),selected={stepId:'other',agentId:other,attemptId:peerAttempt,assignmentId:peerAssignment};
-  const txCtx={state:f.state,sessionId:f.sid,taskId:t.id,config,owner},snapshot=structuredClone(f.state);
+  const txCtx={state:f.state,sessionId:f.sid,taskId:t.id,config,owner};
+  // Red: inserting a worker record + specialist role without exact completed
+  // allocation evidence must not be enough to delegate.
+  const forged=structuredClone(f.state);forged.sessions[f.sid].workers[peerRole]=peer;forged.sessions[f.sid].tasks[0].specialists.push(peerRole);
+  assert.throws(()=>transaction.begin({...txCtx,state:forged},selected,peerGoal,before,peerPrompt,now()),/allocation.*proof|allocation.*receipt/i);
+  const originalAllocationRegistry=c.readState().sessions;
+  try{
+   await c.withState(st=>{st.sessions=structuredClone(f.state.sessions);});
+   const allocation=require('../src/tasks/workflow-parallel-allocation.cjs').createMockAllocator({withState:c.withState,readConfig:()=>config,owner:()=>owner,now,startMock:async()=>{await c.withState(st=>{st.sessions[f.sid].workers[peerRole]=peer;});return peer;}});
+   assert.equal((await allocation({sessionId:f.sid,taskId:t.id,selected:{stepId:selected.stepId,agentId:selected.agentId,attemptId:selected.attemptId}})).status,'ready');
+   const stored=c.readState().sessions[f.sid];f.state.sessions[f.sid].workers=stored.workers;t.specialists=stored.tasks[0].specialists;t.workflow=stored.tasks[0].workflow;
+  }finally{await c.withState(st=>{st.sessions=originalAllocationRegistry;});}
+  const snapshot=structuredClone(f.state);
+  assert.equal(t.workflow.mockAllocationReceipts.length,1);
+  for(const mutate of [s=>{delete s.sessions[f.sid].tasks[0].workflow.mockAllocationReceipts;},s=>{s.sessions[f.sid].tasks[0].workflow.mockAllocationReceipts[0].workerSha256='0'.repeat(64);},s=>{s.sessions[f.sid].workers[peerRole].allocationTerminalId='replacement';},s=>{const rec=s.sessions[f.sid].tasks[0].workflow.mockAllocationReceipts[0];rec.allocatedAt='2000-01-01T00:00:00.000Z';const {fingerprint,...body}=rec;assert.ok(fingerprint);rec.fingerprint=crypto.createHash('sha256').update(JSON.stringify(body)).digest('hex');}]){const state=structuredClone(snapshot);mutate(state);const untouched=structuredClone(state);assert.throws(()=>transaction.begin({...txCtx,state},selected,peerGoal,before,peerPrompt,now()),/allocation.*proof|allocation.*receipt/i);assert.deepEqual(state,untouched);}
   for(const mutate of [
    c=>({...c,owner:'f'.repeat(64)}),
    c=>({...c,config:{...c.config,maxActiveSpecialists:1}}),
@@ -643,6 +658,7 @@ test('native reader start receipt observes the exact bounded Codex transcript an
    x=>{x.ctx.state.sessions[f.sid].tasks.find(z=>z.id===t.id).workflow.ledger.events.at(-1).fingerprint='0'.repeat(64);},
    x=>{x.ctx.state.sessions[f.sid].tasks.find(z=>z.id===t.id).deadlineAt='2000-01-01T00:00:00.000Z';},
    x=>{x.ctx.state.sessions[f.sid].tasks.find(z=>z.id===t.id).workflow.nativeStartReceipts[0].terminalId='foreign';},
+   x=>{delete x.ctx.state.sessions[f.sid].tasks.find(z=>z.id===t.id).workflow.mockAllocationReceipts;},
    x=>{x.prompt+=' changed';},
    x=>{x.ctx.state.sessions[f.sid].workers[peerRole].reportTool=true;},
    x=>{x.effect={...x.effect};},
