@@ -3,18 +3,19 @@
 // No adapter calls or authority to capture native receipts.
 const crypto=require('node:crypto'),scope=require('../tasks/task-scope.cjs');
 const ID=/^[a-f0-9]{24}$/;
+const validExitCode=x=>Number.isInteger(x)&&x>=0;
 const digest=x=>crypto.createHash('sha256').update(typeof x==='string'?x:JSON.stringify(x)).digest('hex');
 const required=t=>scope.dynamic(t)&&t.evidenceSchema===1;
 function claimDigest(q){return digest({passed:q.passed,commands:q.commands,exitCodes:q.exitCodes});}
 function compare(claim,observed){
- if(!claim||!Array.isArray(claim.commands)||!claim.commands.length||claim.commands.length>32||!Array.isArray(claim.exitCodes)||claim.commands.length!==claim.exitCodes.length||!claim.commands.every(x=>typeof x==='string'&&x.trim())||!claim.exitCodes.every(Number.isInteger)||typeof claim.passed!=='boolean')return {status:'invalid_claim',checks:[]};
- if(!Array.isArray(observed)||observed.length>1024||observed.some(x=>!x||typeof x.command!=='string'||typeof x.id!=='string'||!x.id||!Number.isInteger(x.exitCode)))return {status:'unavailable',checks:[]};
+ if(!claim||!Array.isArray(claim.commands)||!claim.commands.length||claim.commands.length>32||!Array.isArray(claim.exitCodes)||claim.commands.length!==claim.exitCodes.length||!claim.commands.every(x=>typeof x==='string'&&x.trim())||!claim.exitCodes.every(validExitCode)||typeof claim.passed!=='boolean')return {status:'invalid_claim',checks:[]};
+ if(!Array.isArray(observed)||observed.length>1024||observed.some(x=>!x||typeof x.command!=='string'||typeof x.id!=='string'||!x.id||!validExitCode(x.exitCode)))return {status:'unavailable',checks:[]};
  const selected=observed.filter(x=>claim.commands.includes(x.command));
  if(selected.length!==claim.commands.length||new Set(selected.map(x=>x.id)).size!==selected.length)return {status:'missing_or_ambiguous',checks:[]};
  const checks=[];
  for(let i=0;i<selected.length;i++){
   const x=selected[i];
-  if(typeof x.id!=='string'||!x.id||!Number.isInteger(x.exitCode)||x.command!==claim.commands[i]||x.exitCode!==claim.exitCodes[i])return {status:'mismatch',checks:[]};
+  if(typeof x.id!=='string'||!x.id||!validExitCode(x.exitCode)||x.command!==claim.commands[i]||x.exitCode!==claim.exitCodes[i])return {status:'mismatch',checks:[]};
   checks.push({command_sha256:digest(x.command),execution_sha256:digest(x.id),exit_code:x.exitCode});
  }
  if(claim.passed&&checks.some(x=>x.exit_code!==0))return {status:'mismatch',checks:[]};
@@ -27,7 +28,7 @@ function current(t){
 function verified(t){
  if(!current(t))return false;
  const v=t.qaExecutionEvidence,q=t.qaEvidence;
- return v.status==='verified'&&/^[a-f0-9]{64}$/.test(v.sourceSha256||'')&&Array.isArray(v.checks)&&Array.isArray(q.commands)&&Array.isArray(q.exitCodes)&&v.checks.length===q.commands.length&&q.commands.length===q.exitCodes.length&&q.commands.length>0&&v.checks.every(x=>x&&typeof x==='object')&&new Set(v.checks.map(x=>x.execution_sha256)).size===v.checks.length&&v.checks.every((x,i)=>typeof q.commands[i]==='string'&&x.command_sha256===digest(q.commands[i])&&Number.isInteger(x.exit_code)&&x.exit_code===q.exitCodes[i]&&/^[a-f0-9]{64}$/.test(x.execution_sha256||''));
+ return v.status==='verified'&&/^[a-f0-9]{64}$/.test(v.sourceSha256||'')&&Array.isArray(v.checks)&&Array.isArray(q.commands)&&Array.isArray(q.exitCodes)&&v.checks.length===q.commands.length&&q.commands.length===q.exitCodes.length&&q.commands.length>0&&v.checks.every(x=>x&&typeof x==='object')&&new Set(v.checks.map(x=>x.execution_sha256)).size===v.checks.length&&v.checks.every((x,i)=>typeof q.commands[i]==='string'&&x.command_sha256===digest(q.commands[i])&&validExitCode(x.exit_code)&&x.exit_code===q.exitCodes[i]&&/^[a-f0-9]{64}$/.test(x.execution_sha256||''));
 }
 function passed(t){return !(scope.coordinatorReports(t)&&t.qaSupersededAt)&&verified(t)&&t.qaEvidence.passed===true&&t.qaExecutionEvidence.checks.every(x=>x.exit_code===0);}
 function publicView(t){

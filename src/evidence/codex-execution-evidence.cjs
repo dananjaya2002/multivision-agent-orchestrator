@@ -82,6 +82,7 @@ function extract(rows,record,task,report){
   if(custom&&event(r,'item_completed')&&['CommandExecution','command_execution'].includes(p.item?.type)){
    const i=p.item,cmd=nativeCommand(i.command);
    if(p.thread_id!==sid||p.turn_id!==turnId||i.source!=='unified_exec_startup'||typeof i.id!=='string'||!i.id||nativeIds.has(i.id)||completed.has(i.id)||!Number.isSafeInteger(p.started_at_ms)||!Number.isSafeInteger(p.completed_at_ms)||p.completed_at_ms<p.started_at_ms||!Number.isInteger(i.exit_code)||!['completed','failed'].includes(i.status)||(i.status==='completed')!==(i.exit_code===0)||!cmd||!inside(root,canonical(i.cwd)))return unavailable('unsupported_events');
+   if(i.exit_code<0)return unavailable('command_not_executed');
    nativeIds.add(i.id);custom.commands.push({id:i.id,command:cmd,exitCode:i.exit_code});continue;
   }
   if(r.type==='response_item'&&p?.type==='function_call'&&['shell_command','exec_command','functions.shell_command','functions.exec_command'].includes(p.name)){
@@ -108,6 +109,7 @@ function extract(rows,record,task,report){
   const cwd=canonical(done.cwd);
   if(!inside(root,cwd)||call.cwd!==null&&(typeof call.cwd!=='string'||canonical(path.isAbsolute(call.cwd)||call.cwd.startsWith('file:')?call.cwd:path.resolve(record.cwd,call.cwd))!==cwd))continue;
   if(!argvMatches(done.command,call.command))continue;
+  if(done.exit_code<0)return unavailable('command_not_executed');
   commands.push({id:done.call_id,command:call.command,exitCode:done.exit_code});
  }
  if(custom)return unavailable('ambiguous_events');
