@@ -245,3 +245,13 @@ test('dashboard task summary excludes archived evidence and remains stable when 
  history.ownerRestore(state,owner,failed.id);
  assert.deepEqual(history.dashboardLocalList(state,[],{archived:false}).summary,summary);
 });
+test('history groups repeated folder paths without losing ownership, archive eligibility or deterministic order',()=>{
+ const dir=path.resolve(process.env.HSO_DATA_DIR,'repeated-folder'),rawAlias=dir+path.sep+'.',other=path.resolve(process.env.HSO_DATA_DIR,'unregistered-folder'),foreign=path.resolve(process.env.HSO_DATA_DIR,'foreign-folder');
+ const rows=[{...task('0000000001',owner,'needs_attention'),settledAt:'settled',projectIdentity:{path:dir}},{...task('0000000002',owner,'completed'),projectIdentity:{path:rawAlias}},{...task('0000000003',owner,'reported'),oneTimeFolder:true,folderLabel:'Current folder: Example (one-off)',projectIdentity:{path:other},dashboardArchivedAt:'archived'}, {...task('0000000004','other','failed'),oneTimeFolder:true,projectIdentity:{path:foreign}}];
+ const state={sessions:{closed:{status:'closed',endRequestedAt:'ended',runnerPid:null,workers:{},tasks:[rows[0]]},active:{status:'active',runnerPid:null,workers:{},tasks:rows.slice(1)}}},projects=[{key:'demo',label:'Registered',path:dir}];
+ const active=history.dashboardLocalList(state,projects,{archived:false});assert.deepEqual(active.tasks.map(t=>t.task_id),['0000000002','0000000001']);assert.equal(active.tasks[0].folder_id,active.tasks[1].folder_id);assert.equal(active.tasks[1].can_archive,true);
+ assert.equal(active.folders.length,2);assert.ok(active.folders.some(f=>f.label==='Registered'&&f.directory===dir));assert.ok(active.folders.some(f=>f.label==='Example'&&f.directory===other));
+ const filtered=history.dashboardLocalList(state,projects,{archived:false,folder:active.tasks[0].folder_id});assert.deepEqual(filtered,active);
+ const archive=history.dashboardLocalList(state,projects,{archived:true});assert.equal(archive.total,1);assert.equal(archive.tasks[0].task_id,rows[2].id);assert.deepEqual(archive.summary,active.summary);
+ assert.ok(!JSON.stringify(active).includes('foreign-folder'));assert.ok(!JSON.stringify(archive).includes('foreign-folder'));
+});

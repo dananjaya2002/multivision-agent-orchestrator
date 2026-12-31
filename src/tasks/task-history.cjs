@@ -84,16 +84,22 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  if(!Number.isInteger(limit)||limit<1||limit>100)throw new Error('History limit must be 1 to 100');
  const labels=projects&&new Map(projects.map(p=>[p.key,p.label||p.key]));
  const registered=projects&&new Map(projects.map(p=>[p.key,p]));
- const folders=new Map(),folderFor=new Map();
+ // Local to this projection: repeated exact paths need only one normalization/hash.
+ // No cached owner, task, or permission data crosses requests.
+ const folders=new Map(),folderFor=new Map(),folderIds=new Map();
  const addFolder=(directory,label)=>{
-  const id=folderId(directory);
+  if(!folderIds.has(directory))folderIds.set(directory,folderId(directory));
+  const id=folderIds.get(directory);
   if(id&&!folders.has(id))folders.set(id,{id,label:String(label||path.basename(directory)||directory).slice(0,120),directory});
   return id;
  };
  if(projects)for(const project of projects)addFolder(project.path,project.label||project.key);
- const taskSessions=new Map(Object.values(state.sessions).flatMap(s=>(s.tasks||[]).map(t=>[t,s])));
- const tasks=Object.values(state.sessions).flatMap(s=>(s.tasks||[]).filter(t=>
-  t.ownerId===ownerId&&permitted(t)&&(!options.project_key||t.projectKey===options.project_key)&&(!options.status||t.state===options.status)));
+ const taskSessions=new Map(),tasks=[];
+ for(const s of Object.values(state.sessions))for(const t of s.tasks||[]){
+  if(t.ownerId!==ownerId||!permitted(t)||(options.project_key&&t.projectKey!==options.project_key)||(options.status&&t.state!==options.status))continue;
+  tasks.push(t);
+  if(dashboard&&projects)taskSessions.set(t,s);
+ }
  if(projects)for(const t of tasks){
   const directory=t.projectIdentity?.path||(!t.oneTimeFolder?registered.get(t.projectKey)?.path:null);
   folderFor.set(t,addFolder(directory,dashboardLabel(t,labels)));
