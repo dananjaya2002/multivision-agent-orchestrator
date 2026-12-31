@@ -28,3 +28,11 @@ test('legacy implementation mode still counts as a writer when the boolean was n
  const s=state({edit:false});const task=s.sessions.foreign.tasks[0];delete task.allowFileEdits;task.mode='implementation';
  assert.throws(()=>assertCheckoutAvailable(s,'own',false,nested),/checkout is already in use/);
 });
+test('pending owner review reserves overlapping workspaces while preserving read sharing and sibling access',()=>{
+ const pending='awaiting_owner_approval';
+ assert.throws(()=>assertCheckoutAvailable(state({phase:pending}),'own',false,nested),/checkout is already in use/);
+ assert.throws(()=>assertCheckoutAvailable(state({phase:pending,checkout:nested,edit:false}),'own',true,parent),/checkout is already in use/);
+ assert.doesNotThrow(()=>assertCheckoutAvailable(state({phase:pending,edit:false}),'own',false,nested));
+ assert.doesNotThrow(()=>assertCheckoutAvailable(state({phase:pending}),'own',true,other));
+ assert.doesNotThrow(()=>assertCheckoutAvailable(state({phase:'cancelled'}),'own',true,nested));
+});

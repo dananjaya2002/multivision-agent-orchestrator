@@ -1,6 +1,8 @@
 'use strict';
 // Reservation counting is state-only; a trusted caller supplies a fresh validated configuration when needed.
 const ACTIVE_TASKS=new Set(['queued','starting','running','awaiting_report']);
+// Pending owner decisions reserve their checkout, not specialist capacity.
+function reservesCheckout(task){return ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval';}
 const terminalStatuses=new Set(['idle','done']);
 function isLiveRecord(rec){return !!rec && rec.phase!=='exited';}
 function occupiedKeys(state) {
@@ -22,4 +24,4 @@ function createReservationPolicy(readConfig){
  }
  return {specialistLimit,assertCapacity};
 }
-module.exports={ACTIVE_TASKS,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy};
+module.exports={ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy};

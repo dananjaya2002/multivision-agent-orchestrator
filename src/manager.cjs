@@ -2,7 +2,7 @@
 const fs=require('node:fs');
 const crypto=require('node:crypto');
 const c=require('./common.cjs');
-const {ACTIVE_TASKS,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
+const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
 const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
@@ -66,11 +66,11 @@ function assertCheckoutAvailable(st,id,edit,identity){
  for(const other of Object.values(st.sessions)){
   const sameOwner=st.sessions[id]?.ownerId&&st.sessions[id].ownerId===other.ownerId;
   const tag=sameOwner&&/^[a-f0-9]{10}$/.test(other.tag||'')?' Team '+other.tag+'.':'';
-  if(other.tasks?.some(task=>ACTIVE_TASKS.has(task.state)&&(edit||task.allowFileEdits||task.mode==='implementation')&&overlaps(task.checkoutIdentity,identity)))
+  if(other.tasks?.some(task=>reservesCheckout(task)&&(edit||task.allowFileEdits||task.mode==='implementation')&&overlaps(task.checkoutIdentity,identity)))
    throw new Error('Approved task checkout is already in use.'+tag+' Wait for the active task to finish before retrying.');
   if(edit&&other.id!==id&&[other.ceo,...Object.values(other.workers||{})].some(record=>
    record&&record.phase!=='exited'&&overlaps(record.checkoutIdentity||record.projectIdentity,identity))){
-   const pending=(other.tasks||[]).some(task=>ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval');
+   const pending=(other.tasks||[]).some(reservesCheckout);
    const next=pending?' Wait for its pending work or decide the pending approval in the original owner session.':
     other.endRequestedAt?' Cleanup was requested; wait for verified agent exit. If exit cannot be verified, keep the checkout blocked.':
      ' Review that team in the original owner session and end only that team if idle.';
