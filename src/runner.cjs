@@ -181,7 +181,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
    ({workspaceId,paneId,tabId,rootPane}=await require('./layout/specialist-layout.cjs').allocate(sid,cwd));
   }
   if(!workspaceId || !paneId)throw new Error('Herdr layout creation response missing IDs');
-  rec={name:expectedName,role,...(plannedAgent?{agentId:plannedAgent.id,displayName:plannedAgent.name}:{}),harness:adapter.id,cwd,...(project?{projectIdentity:project.identity,checkoutIdentity:checkout}:{}),workspaceId,paneId,tabId,label,phase:'workspace_created',initialized:false,lastUsedAt:c.ISO(),model:c.roleForName(role).model,effort:c.roleForName(role).effort,sandboxMode};
+  rec={name:expectedName,role,...(plannedAgent?{agentId:plannedAgent.id,displayName:plannedAgent.name}:{}),harness:adapter.id,runtimeContractVersion:adapter.contractVersion,cwd,...(project?{projectIdentity:project.identity,checkoutIdentity:checkout}:{}),workspaceId,paneId,tabId,label,phase:'workspace_created',initialized:false,lastUsedAt:c.ISO(),model:c.roleForName(role).model,effort:c.roleForName(role).effort,sandboxMode};
   // Preserve only a terminal identity returned by this exact fresh allocation.
   if(rootPane?.pane_id===paneId&&rootPane.workspace_id===workspaceId&&rootPane.tab_id===tabId&&
    typeof rootPane.terminal_id==='string'&&rootPane.terminal_id.trim())rec.allocationTerminalId=rootPane.terminal_id;

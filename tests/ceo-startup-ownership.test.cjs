@@ -59,6 +59,7 @@ test('persists the allocation, canonical project and original shell before a fai
   const state=c.readState();
   const {ceo}=state.sessions[sid];
   assert.equal(ceo.name,runner.agentName(owner(sid),'ceo'));
+  assert.equal(ceo.runtimeContractVersion,1);
   assert.equal(args[2],ceo.name);
   assert.equal(args[args.indexOf('--pane')+1],ceo.paneId);
   assert.deepEqual(ceo.recoveryOwnership,{

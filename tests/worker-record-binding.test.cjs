@@ -7,6 +7,9 @@ test('recorded worker identity checks do not load native execution or lifecycle 
  const identity={schema:1,path:require('node:path').resolve('fixture-not-created'),device:'1',inode:'2'};
  const record={name:'owned-worker',paneId:'pane',workspaceId:'workspace',initializationToken:'token',agentId:'agent',projectIdentity:identity,checkoutIdentity:identity,nativeSessionId:'native',harness:'opencode',opencodeSessionId:'ses_fixture'};
  assert.equal(b.sameWorker(record,{...record}),true);
+ assert.equal(b.sameWorker(record,{...record,runtimeContractVersion:1}),true);
+ assert.equal(b.sameWorker({...record,runtimeContractVersion:2},record),false);
+ for(const value of ['1',null,0,-1,1.5,{}])assert.equal(b.sameWorker({...record,runtimeContractVersion:value},record),false);
  for(const key of ['name','paneId','workspaceId','initializationToken','agentId','nativeSessionId','opencodeSessionId'])assert.equal(b.sameWorker({...record,[key]:'other'},record),false,key);
  assert.equal(b.sameWorker({...record,projectIdentity:{...identity,inode:'3'}},record),false);
  assert.equal(b.sameWorker({...record,checkoutIdentity:{...identity,device:'3'}},record),false);

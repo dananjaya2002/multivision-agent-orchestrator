@@ -179,3 +179,14 @@ test('current model binding uses only the exact reviewed runtime discovery strat
  assert.deepEqual(calls,[]);
  assert.equal(binding.fingerprintCurrent('opencode',{id:'not-reviewed'}),null);
 });
+test('owned native record compatibility pins reject incompatible versions before adapter use and retain historical v1',()=>{
+ for(const harness of ['codex','opencode']){
+  const adapter=R.resolve(harness);
+  assert.equal(R.forRecord({harness}),adapter);
+  assert.equal(R.forRecord({harness,runtimeContractVersion:1}),adapter);
+  for(const runtimeContractVersion of [2,0,-1,null,undefined,'1',1.5,{},[]]){
+   assert.throws(()=>R.forRecord({harness,runtimeContractVersion}),/runtime contract version/i);
+  }
+ }
+ assert.equal(R.forRecord({}),R.resolve('codex'));
+});

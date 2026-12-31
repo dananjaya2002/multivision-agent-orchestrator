@@ -2,9 +2,9 @@
 // Static runtime metadata only; native adapters and scoped launch remain authoritative.
 const profiles=require('../config/capability-policy.cjs');
 const {validManagedModel}=require('./opencode-model.cjs');
-const {harnessId,assertAdapterContract}=require('./runtime-contract.cjs');
+const {harnessId,assertAdapterContract,recordVersion}=require('./runtime-contract.cjs');
 function recordHarnessId(record){if(!record||typeof record!=='object')throw new Error('Missing owned agent record');return harnessId(record.harness);}
-function sameRecordedHarness(a,b){if(!a||!b||recordHarnessId(a)!==recordHarnessId(b))return false;return recordHarnessId(a)!=='opencode'||typeof a.opencodeSessionId==='string'&&a.opencodeSessionId===b.opencodeSessionId;}
+function sameRecordedHarness(a,b){if(!a||!b||recordHarnessId(a)!==recordHarnessId(b))return false;try{if(recordVersion(a)!==recordVersion(b))return false;}catch{return false;}return recordHarnessId(a)!=='opencode'||typeof a.opencodeSessionId==='string'&&a.opencodeSessionId===b.opencodeSessionId;}
 function plan(cfg,taskScope){
  const roles=Object.fromEntries(cfg.agents.map(a=>[a.role,harnessId(a.harness)]));
  if(!Object.values(roles).includes('opencode'))return null;

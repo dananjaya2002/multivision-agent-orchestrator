@@ -34,7 +34,7 @@ function valid(task){
 // Bind the relevant workflow history and worker pins to the owner preview.
 function reviewFingerprint(session){
  const tasks=(session.tasks||[]).filter(t=>t?.workflow);
- return tasks.length?digest([tasks.map(t=>[t.id,t.ownerId,t.state,t.cancelRequestedAt,t.lifecycleRequest,t.specialists,t.assignmentIds,t.assignmentWorkers,t.assignmentAttempts,t.workflow]),Object.values(session.workers||{}).filter(Boolean).map(r=>[r.role,r.name,r.workspaceId,r.paneId,r.initializationToken,r.nativeSessionId,r.opencodeSessionId,r.allocationTerminalId,r.opencodeV2?.terminalId,r.tabId])]):null;
+ return tasks.length?digest([tasks.map(t=>[t.id,t.ownerId,t.state,t.cancelRequestedAt,t.lifecycleRequest,t.specialists,t.assignmentIds,t.assignmentWorkers,t.assignmentAttempts,t.workflow]),Object.values(session.workers||{}).filter(Boolean).map(r=>[r.role,r.name,r.workspaceId,r.paneId,r.initializationToken,r.runtimeContractVersion,r.nativeSessionId,r.opencodeSessionId,r.allocationTerminalId,r.opencodeV2?.terminalId,r.tabId])]):null;
 }
 // Only called inside the existing repeated native verification transaction.
 function recordReviewedClosure(session,owner,checks,proof){

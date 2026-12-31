@@ -28,7 +28,7 @@ async function release(session,task,role,args,env){
   if(!SETTLED.has(live.agent_status)||!live.interactive_ready||adapter.interactiveBlocker(await adapter.getReport(r,'visible',30,{timeoutMs:10000})))throw new Error('Specialist is busy, blocked or not interactive; preserve it');
   if((t.resourceReleases||[]).length>=64)throw new Error('Task release history limit reached; owner inspection required');
   const id=crypto.randomBytes(12).toString('hex'),report=archiveReport(t,role,id);
-  t.resourceReleases??=[];t.resourceReleases.push({id,role,name:r.name,paneId:r.paneId,workspaceId:r.workspaceId,initializationToken:r.initializationToken,harness:require('../agent-adapters.cjs').forRecord(r).id,projectIdentity:r.projectIdentity,checkoutIdentity:r.checkoutIdentity,...(r.nativeSessionId?{nativeSessionId:r.nativeSessionId}:{}),...(r.harness==='opencode'?{opencodeSessionId:r.opencodeSessionId}:{}),assignmentId:t.assignmentIds[role],requestedAt:c.ISO(),status:'prepared',report});
+  t.resourceReleases??=[];t.resourceReleases.push({id,role,name:r.name,paneId:r.paneId,workspaceId:r.workspaceId,initializationToken:r.initializationToken,harness:require('../agent-adapters.cjs').forRecord(r).id,...(Object.hasOwn(r,'runtimeContractVersion')?{runtimeContractVersion:r.runtimeContractVersion}:{}),projectIdentity:r.projectIdentity,checkoutIdentity:r.checkoutIdentity,...(r.nativeSessionId?{nativeSessionId:r.nativeSessionId}:{}),...(r.harness==='opencode'?{opencodeSessionId:r.opencodeSessionId}:{}),assignmentId:t.assignmentIds[role],requestedAt:c.ISO(),status:'prepared',report});
   t.lifecycleRequest={action:'release',role,receiptId:id,at:c.ISO()};return id;
  });
  let result;

@@ -20,4 +20,12 @@ function assertAdapterContract(adapter,id){
  if(!adapter||typeof adapter!=='object'||Array.isArray(adapter)||!Object.hasOwn(adapter,'id')||adapter.id!==d.id||!Object.hasOwn(adapter,'contractVersion')||adapter.contractVersion!==d.version||!Object.hasOwn(adapter,'herdrKind')||adapter.herdrKind!==d.herdrKind||d.requiredMethods.some(k=>!Object.hasOwn(adapter,k)||typeof adapter[k]!=='function'))throw Error('Invalid built-in harness adapter contract');
  return adapter;
 }
-module.exports={descriptor,isBuiltIn,harnessId,assertAdapterContract};
+function recordVersion(record){
+ if(!record||typeof record!=='object'||Array.isArray(record))throw Error('Invalid recorded runtime contract version');
+ // All historical records predate the explicit version and belong to v1,
+ // even if a future built-in descriptor declares a different version.
+ const version=Object.hasOwn(record,'runtimeContractVersion')?record.runtimeContractVersion:1;
+ if(!Number.isSafeInteger(version)||version<1)throw Error('Invalid recorded runtime contract version');
+ return version;
+}
+module.exports={descriptor,isBuiltIn,harnessId,assertAdapterContract,recordVersion};

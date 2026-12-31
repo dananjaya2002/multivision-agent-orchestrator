@@ -2,6 +2,7 @@
 // Trusted, static harness allowlist. Never load a plugin path, executable or
 // arguments from a task or worker report. Owner authentication is separate.
 const {harnessId,recordHarnessId,sameRecordedHarness:sameHarness,plan,assertAdapterContract}=require('./runtime-policy.cjs');
+const {descriptor,recordVersion}=require('./runtime-contract.cjs');
 const loaders=Object.freeze({codex:()=>require('./codex.cjs'),opencode:()=>require('./opencode.cjs')});
 function resolve(id){
  id=harnessId(id);
@@ -9,7 +10,11 @@ function resolve(id){
  return assertAdapterContract(loaders[id](),id);
 }
 function forRole(role){const a=require('../common.cjs').config().agents.find(x=>x.role===role);if(!a)throw new Error('Missing role config: '+role);return resolve(a.harness);}
-function forRecord(record){return resolve(recordHarnessId(record));}
+function forRecord(record){
+ const id=recordHarnessId(record);
+ if(recordVersion(record)!==descriptor(id).version)throw Error('Recorded worker runtime contract version differs from the current reviewed adapter. Inspect the original owned resources before reuse.');
+ return resolve(id);
+}
 function assertLive(record,live){
  const adapter=forRecord(record);
  // Legacy records and older response shapes may lack an explicit kind.
