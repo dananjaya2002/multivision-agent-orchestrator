@@ -6,7 +6,11 @@ const {AsyncLocalStorage}=require('node:async_hooks');
 const {DATA_DIR,STATE_PATH,LOCK_DIR}=require('./data-paths.cjs');
 const {ISO,sleep}=require('./time.cjs');
 
-function readState() {try {return JSON.parse(fs.readFileSync(STATE_PATH,'utf8'));} catch(e) {if(e.code === 'ENOENT') return {version:4,sessions:{}}; throw e;}}
+function readSnapshot(){
+ try{const committed=fs.readFileSync(STATE_PATH,'utf8');return {state:JSON.parse(committed),committed};}
+ catch(e){if(e.code==='ENOENT')return {state:{version:4,sessions:{}},committed:null};throw e;}
+}
+function readState(){return readSnapshot().state;}
 // Windows sharing violations (for example a concurrent reader or antivirus)
 // can transiently deny atomic rename. Retry only that same prepared file while
 // the caller holds the state lock. Keep this synchronous so nested state writes
@@ -58,19 +62,34 @@ function createStateRepository({applyPendingEnds,beforeWrite}={}){
  if(typeof applyPendingEnds!=='function'||typeof beforeWrite!=='function')
   throw new Error('State repository requires pending-end and pre-write policies');
  const stateContext=new AsyncLocalStorage();
- function writeState(st) {
-  beforeWrite(st);fs.mkdirSync(DATA_DIR,{recursive:true});
+ function writeState(context) {
+  if(!context.active)throw Error('State transaction finished before nested commit');
+  const st=context.state;
+  beforeWrite(st);
+  // Never suppress policy-driven changes; skip only identical serialized bytes
+  // while the same transaction owns the lock. A missing file still gets created.
+  const encoded=JSON.stringify(st,null,2);
+  if(encoded===context.committed)return;
+  fs.mkdirSync(DATA_DIR,{recursive:true});
   const tmp=path.join(DATA_DIR,`state-${process.pid}-${crypto.randomBytes(5).toString('hex')}.tmp`);
-  fs.writeFileSync(tmp,JSON.stringify(st,null,2),{encoding:'utf8',flag:'wx',mode:0o600});
+  fs.writeFileSync(tmp,encoded,{encoding:'utf8',flag:'wx',mode:0o600});
   try{replaceStateFile(tmp);}catch(e){try{fs.rmSync(tmp,{force:true});}catch{}throw e;}
+  context.committed=encoded;
  }
  async function withState(fn, timeoutMs=10000) {
    const held=stateContext.getStore();
-   if(held){const result=await fn(held);writeState(held);return result;}
+   if(held?.active){const result=await fn(held.state);writeState(held);return result;}
    return withStateLock(async ()=>{
-     const state=readState();applyPendingEnds(state);
-     const result=await stateContext.run(state,()=>fn(state));
-     applyPendingEnds(state);writeState(state);return result;
+     const context={...readSnapshot(),active:true},state=context.state;
+     try{
+       applyPendingEnds(state);
+       const result=await stateContext.run(context,()=>fn(state));
+       applyPendingEnds(state);writeState(context);return result;
+     }finally{
+       // Async resources may inherit this context after its lock is released.
+       // They must acquire fresh state, not commit a stale unlocked object.
+       context.active=false;context.state=null;context.committed=null;
+     }
    },timeoutMs);
  }
  return {readState,withState,withStateLock};
