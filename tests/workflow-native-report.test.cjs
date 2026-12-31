@@ -699,6 +699,10 @@ test('native reader start receipt observes the exact bounded Codex transcript an
    const testMode=process.env.HSO_TEST_MODE;try{delete process.env.HSO_TEST_MODE;assert.throws(()=>factory(()=>{throw Error('must not run');}),/test-only/);}finally{process.env.HSO_TEST_MODE=testMode;}
    await reset();let unblock,entered;const startedMock=new Promise(resolve=>{entered=resolve;}),pending=factory(()=>{entered();return new Promise(resolve=>{unblock=resolve;});})(request);
    await startedMock;await c.withState(st=>{const current=st.sessions[f.sid].tasks.find(y=>y.id===t.id);current.cancelRequestedAt=now();change(current,{kind:'cancel'});});unblock(ack);const cancelled=await pending;assert.equal(cancelled.status,'uncertain');assert.equal(savedTask().workflow.transportReceipts.length,1);assert.equal(observedAttempt().status,'uncertain');
+   const terminal=c.readState(),ss=terminal.sessions[f.sid],tt=ss.tasks.find(y=>y.id===t.id),reservation=require('../src/tasks/task-reservations.cjs');
+   tt.state='cancelled';ss.workers={};
+   assert.deepEqual(reservation.capacityView(terminal,2),{reserved:2,limit:2},'terminal status and missing worker registry cannot release two unresolved native assignments');
+   assert.equal(reservation.reservesCheckout(tt),true);
   }finally{await c.withState(st=>{st.sessions=originalRegistry;});}
   const committed=transaction.begin(txCtx,selected,peerGoal,before,peerPrompt,now());
   assert.equal(committed.effect.kind,'native_dispatch_pending');assert.equal(committed.effect.assignmentId,peerAssignment);
@@ -745,7 +749,19 @@ test('native reader start receipt observes the exact bounded Codex transcript an
   const edit=settled(f,'engineer','edit',{edit:true});assert.equal(finish(f,edit).settlement.outcome,'succeeded');
   const qa=settled(f,'qa','test',{qa:{passed:true,commands:['node --test'],exitCodes:[0]},checks:[{command:'node --test',argv:['node','--test'],exitCode:0}]});assert.equal(finish(f,qa).settlement.evidenceKind,'verified_test_pass');
   assert.deepEqual(receipts.verify(active,active.workflow.authority,qa.after),{complete:true,status:'completed',verifiedReceipts:4});
-  assert.equal(require('../src/tasks/workflow-completion.cjs').valid(active),false);
+  const completion=require('../src/tasks/workflow-completion.cjs'),resource=require('../src/lifecycle/resource-evidence.cjs');
+  // Finish the existing synthetic writer and QA resource receipts. Even a
+  // completely corroborated offline graph must never become a live seal.
+  for(const result of [edit,qa]){
+   const w=result.worker,role=result.role,releaseId=id(),report=resource.archiveReport(active,role,releaseId),receipt={id:releaseId,role,name:w.name,paneId:w.paneId,workspaceId:w.workspaceId,initializationToken:w.initializationToken,harness:'codex',projectIdentity:active.projectIdentity,checkoutIdentity:active.checkoutIdentity,assignmentId:result.assignmentId,requestedAt:now(),status:'prepared',report};
+   active.resourceReleases.push(receipt);active.lifecycleRequest={action:'release',role,receiptId:releaseId,at:now()};
+   const exited={...w,phase:'exited',exitRequestedAt:now(),exitedAt:now(),exitShellPid:4333};f.state.sessions[f.sid].workers[role]=exited;resource.finalize(active,exited,receipt,now());
+  }
+  assert.deepEqual(active.specialists,[]);assert.equal(completion.valid(active),false);
+  const finalSnapshot=structuredClone(active);
+  assert.throws(()=>completion.certify(f.state.sessions[f.sid],active,active.workflow.authority,qa.after,now(),resource.readArchive),/parallel.*offline|native.*not.*enabled/i);
+  assert.deepEqual(active,finalSnapshot);assert.equal(completion.valid(active),false);
+  assert.equal(require('../src/tasks/workflow-status.cjs').view(active).completion_verified,false);
    }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });
 
@@ -783,6 +799,15 @@ test('parallel read reservations share actual locked capacity without allocating
    const staged=await c.withState(state=>stage(state)),durable=c.readState(),taskAfter=durable.sessions[a.sid].tasks[0];
    assert.equal(staged.effect.kind,'native_reader_allocation_pending');assert.equal(taskAfter.lifecycleRequest.workflowAttemptId,target.attemptId);assert.deepEqual(taskAfter.specialists,['notetaker']);assert.deepEqual(durable.sessions[a.sid].workers,{});
    assert.equal(require('../src/tasks/task-reservations.cjs').occupiedKeys(durable).size,2,'physical and logical role count once');
+   // A canceled task may have started the physical worker but lost its
+   // response before recording it. Terminal task state cannot prove exit.
+   const uncertain=structuredClone(durable),ut=uncertain.sessions[a.sid].tasks[0],reservations=require('../src/tasks/task-reservations.cjs');
+   ut.cancelRequestedAt=now();require('../src/tasks/workflow-status.cjs').reconcileCancellation(ut,now());ut.state='cancelled';
+   assert.equal(ledger.view(ut.workflow.ledger,ut.workflow.authority).activeCount,0);
+   assert.deepEqual(reservations.capacityView(uncertain,2),{reserved:1,limit:2},'unverified pending startup still occupies a slot after logical cancellation');
+   assert.equal(reservations.reservesCheckout(ut),true);
+   const damaged=structuredClone(uncertain);damaged.sessions[a.sid].tasks[0].lifecycleRequest.workflowReservationFingerprint='0'.repeat(64);
+   assert.deepEqual(reservations.capacityView(damaged,2),{reserved:null,limit:2,status:'unverified'});
    await assert.rejects(c.withState(state=>stage(state)),/lifecycle|allocation|reservation/i);
    assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(durable,a),structuredClone(staged.effect),now()),/original|allocation/i);
    assert.equal(await c.withState(state=>parallel.verifyAllocationBeforeEffect(ctx(state,a),staged.effect,now())),true);

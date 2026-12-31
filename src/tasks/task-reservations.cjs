@@ -2,7 +2,13 @@
 // Reservation counting is state-only; this never authorizes native execution.
 const ACTIVE_TASKS=new Set(['queued','starting','running','awaiting_report']);
 // Pending owner decisions reserve their checkout, not specialist capacity.
-function reservesCheckout(task){return ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval';}
+function reservesCheckout(task){
+ if(ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval'||task.lifecycleRequest?.action==='parallel_read_allocate')return true;
+ // Until a schema-2 resource is independently released, even terminal task
+ // state is not proof of a free checkout. Invalid evidence blocks new work.
+ if(task.workflow?.ledger?.plan?.schema===2)try{return logicalRoles(task).length>0;}catch{return true;}
+ return false;
+}
 const terminalStatuses=new Set(['idle','done']);
 function isLiveRecord(rec){return !!rec && rec.phase!=='exited';}
 function logicalRoles(task){
@@ -16,13 +22,27 @@ function logicalRoles(task){
   return roles[0][0];
  });
 }
+// An interrupted allocation can have started a native resource before the
+// worker record became durable. Cancellation only removes logical reservations;
+// keep its exact pending physical slot until independently verified cleanup.
+function pendingParallelAllocation(task){
+ const r=task.lifecycleRequest,w=task.workflow,plan=w?.ledger?.plan;
+ if(r?.action!=='parallel_read_allocate')return null;
+ if(w?.schema!==1||w.authority?.taskId!==task.id||plan?.schema!==2||plan.taskId!==task.id||r.workflowPlanFingerprint!==plan.fingerprint||typeof r.role!=='string'||r.role==='ceo'||!Object.hasOwn(task.directoryAgentPlan||{},r.role)||!task.specialists?.includes(r.role))throw Error('Invalid pending parallel allocation reservation');
+ const agent=task.directoryAgentPlan[r.role],view=require('./workflow-ledger.cjs').view(w.ledger,w.authority),attempt=view.attempts.find(a=>a.attemptId===r.workflowAttemptId),step=plan.steps.find(s=>s.id===attempt?.stepId),events=w.ledger.events.filter(e=>e.command.kind==='reserve'&&e.command.attemptId===r.workflowAttemptId);
+ if(!attempt||!['reserved','cancelled'].includes(attempt.status)||attempt.agentId!==agent.id||agent.runtime!=='codex'||agent.capabilities?.length!==1||agent.capabilities[0]!=='read'||step?.capability!=='read'||events.length!==1||events[0].fingerprint!==r.workflowReservationFingerprint||r.reason!==step.goal||!Number.isFinite(Date.parse(r.at))||Date.parse(r.at)<Date.parse(events[0].context.now))throw Error('Invalid pending parallel allocation evidence');
+ return r.role;
+}
 function inspect(state){
  const physical=new Set(),logical=new Set();let verified=true;
  for(const [sid,s] of Object.entries(state.sessions)) {
    for(const [role,record] of Object.entries(s.workers||{}))if(isLiveRecord(record))physical.add(sid+':'+role);
-   for(const t of s.tasks||[])if(ACTIVE_TASKS.has(t.state)){
-    for(const role of t.specialists)physical.add(sid+':'+role);
-    // Terminal tasks cannot start a logical reservation. Their native
+   for(const t of s.tasks||[]){
+    try{const pending=pendingParallelAllocation(t);if(pending)physical.add(sid+':'+pending);}catch{verified=false;}
+    const active=ACTIVE_TASKS.has(t.state);
+    if(active)for(const role of t.specialists)physical.add(sid+':'+role);
+    if(!active&&t.workflow?.ledger?.plan?.schema!==2)continue;
+    // Terminal schema-2 tasks retain unresolved logical reservations. Native
     // records are still counted above until actual exit is verified.
     if(Object.hasOwn(t,'workflow'))try{for(const role of logicalRoles(t))logical.add(sid+':'+role);}catch{verified=false;}
    }
