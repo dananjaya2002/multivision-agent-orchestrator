@@ -202,3 +202,11 @@ test('owner task runtime contract plan is exact per role while old v1 tasks reta
  }
  assert.throws(()=>contract.taskPlan({qa:'copilot'}),/Unsupported agent harness/);
 });
+test('a future runtime contract epoch changes native approval identity but v1 keeps exact historical fingerprints',()=>{
+ const contract=require('../src/runtimes/runtime-contract.cjs'),binding=require('../src/runtimes/runtime-binding.cjs'),hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ const stamp=['synthetic-file','0','1','2','3','4'],model={id:'choose-with-codex'},tuple=['codex',model.id,['official-openai'],stamp];
+ assert.deepEqual(contract.approvalEpoch(1),[]);assert.deepEqual(contract.approvalEpoch(2),[['runtime-contract-version',2]]);
+ assert.equal(binding.fingerprint('codex',stamp,model),hash([...tuple,...contract.approvalEpoch(1)]));
+ assert.notEqual(hash([...tuple,...contract.approvalEpoch(2)]),hash(tuple));
+ for(const invalid of [undefined,null,0,'1',1.5])assert.throws(()=>contract.approvalEpoch(invalid),/runtime contract version/i);
+});

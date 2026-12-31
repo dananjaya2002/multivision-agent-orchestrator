@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),crypto=require('node:crypto');
-const {isBuiltIn}=require('./runtime-contract.cjs');
+const {isBuiltIn,descriptor,approvalEpoch}=require('./runtime-contract.cjs');
 const validFingerprint=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function nativeStamp(executable){
  try{
@@ -35,7 +35,7 @@ function fingerprint(runtime,stamp,model){
   if(!selected||typeof model?.id!=='string'||!stamp)return null;
   const route=selected.route(model);
   if(!route)return null;
-  return crypto.createHash('sha256').update(JSON.stringify([runtime,model.id,route,stamp])).digest('hex');
+  return crypto.createHash('sha256').update(JSON.stringify([runtime,model.id,route,stamp,...approvalEpoch(descriptor(runtime).version)])).digest('hex');
  }catch{return null;}
 }
 function fingerprintCurrent(runtime,model){

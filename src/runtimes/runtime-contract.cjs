@@ -45,4 +45,10 @@ function assertTaskVersion(task,role,id){
  const pin=plan&&typeof plan==='object'&&!Array.isArray(plan)&&Object.hasOwn(plan,role)?plan[role]:null;
  if(!pin||typeof pin!=='object'||Array.isArray(pin)||Object.keys(pin).length!==2||!Object.hasOwn(pin,'runtime')||!Object.hasOwn(pin,'version')||pin.runtime!==id||pin.version!==version)fail();
 }
-module.exports={descriptor,isBuiltIn,harnessId,assertAdapterContract,recordVersion,taskPlan,assertTaskVersion};
+function approvalEpoch(version){
+ if(!Number.isSafeInteger(version)||version<1)throw Error('Invalid runtime contract version');
+ // The historical model-binding tuple must stay byte-exact for v1, but
+ // future incompatible native contracts must not inherit old proof.
+ return version===1?[]:[['runtime-contract-version',version]];
+}
+module.exports={descriptor,isBuiltIn,harnessId,assertAdapterContract,recordVersion,taskPlan,assertTaskVersion,approvalEpoch};

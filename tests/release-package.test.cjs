@@ -33,7 +33,7 @@ test('offline npm archive excludes private tooling and has self-contained packag
     'src/worker-bridge.cjs', 'docs/AGENT-GUIDE.md', 'windows/native-cli/README.md',
     'src/runtimes/runtime-contract.cjs','src/runtimes/codex-discovery.cjs','src/runtimes/codex-executable.cjs',
     'src/runtimes/directory-runtime-policy.cjs','src/setup/capability-probe-registry.cjs',
-    'src/setup/codex-capability-probe.cjs','src/setup/opencode-capability-probe.cjs']) assert.ok(paths.includes(expected), expected);
+    'src/setup/codex-capability-probe.cjs','src/setup/opencode-capability-probe.cjs','src/runtimes/native-runtime-discovery.cjs','src/windows-path-environment.cjs']) assert.ok(paths.includes(expected), expected);
   assert.ok(!paths.includes('docs/AGENT-CONFIGURATION.md'));
   assert.deepEqual(paths.filter(name => name.startsWith('windows/')), ['windows/native-cli/README.md']);
   for (const legacy of ['src/diagnose-hooks.cjs', 'src/repair-hooks.cjs']) assert.ok(!paths.includes(legacy), legacy);
