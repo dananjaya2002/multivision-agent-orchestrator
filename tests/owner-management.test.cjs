@@ -255,3 +255,24 @@ test('history groups repeated folder paths without losing ownership, archive eli
  const archive=history.dashboardLocalList(state,projects,{archived:true});assert.equal(archive.total,1);assert.equal(archive.tasks[0].task_id,rows[2].id);assert.deepEqual(archive.summary,active.summary);
  assert.ok(!JSON.stringify(active).includes('foreign-folder'));assert.ok(!JSON.stringify(archive).includes('foreign-folder'));
 });
+
+test('archive review scales with the owner history snapshot and preserves exact capped results',()=>{
+ const n=300,rows=Array.from({length:n},(_,i)=>({...task((i+1).toString(16).padStart(10,'0'),owner,'incomplete'),settledAt:'settled'}));
+ let reads=0;const counted=new Proxy(rows,{get(target,key,receiver){if(typeof key==='string'&&/^[0-9]+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ const s={sessions:{closed:{status:'closed',endRequestedAt:'ended',runnerPid:null,workers:{},tasks:counted}}};
+ const plan=history.ownerArchivePlan(s,owner,{all:true});
+ assert.equal(plan.records.length,100);assert.equal(plan.blocked,n-100);
+ assert.deepEqual(plan.records.map(t=>t.id),rows.slice(0,100).map(t=>t.id));
+ assert.ok(reads<=10*n,'archive review must not repeatedly scan every historical row: '+reads);
+ assert.ok(rows.every(t=>!t.dashboardArchivedAt));
+});
+test('archive planning never resolves an ambiguous owner task or a conflicting index',()=>{
+ const id='0123456789',a=task(id),b=task(id);
+ const state={sessions:{one:{tasks:[a]},two:{tasks:[b]}},taskIndex:{[id]:{sessionId:'one',ownerId:owner}}};
+ const before=structuredClone(state);
+ assert.throws(()=>history.ownerArchivePlan(state,owner,{ids:[id]}),/not found|ambiguous/i);
+ assert.throws(()=>history.ownerArchivePlan(state,owner,{all:true}),/not found|ambiguous/i);
+ assert.deepEqual(state,before);
+ state.sessions.two.tasks=[task('1111111111','foreign')];state.taskIndex[id].sessionId='two';
+ assert.throws(()=>history.ownerArchivePlan(state,owner,{ids:[id]}),/not found|ambiguous/i);
+});

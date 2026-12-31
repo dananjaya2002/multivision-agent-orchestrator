@@ -153,7 +153,13 @@ function dashboardAttention(task,summaryFor=workflowSummary) {
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
  return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
 }
-function canArchive(task,session=null,summaryFor=workflowSummary){
+// Pure recorded session checks can be reused within a synchronous owner review.
+// Live runner observations remain fresh at each archive decision.
+function recordedSessionSettled(session){
+ return Array.isArray(session.tasks)&&session.tasks.every(t=>!ACTIVE.has(t.state)&&!milestones.requiresOwnerReview(t)&&t.lifecycleRequest==null)&&
+  [session.ceo,...Object.values(session.workers||{})].every(r=>!r||r.phase==='exited');
+}
+function canArchive(task,session=null,summaryFor=workflowSummary,sessionSettled=recordedSessionSettled){
  // A terminal task can retain a native attempt or invalid workflow proof.
  // Hiding its record must not make unresolved work disappear from history.
  if(task.workflow){const workflow=summaryFor(task);if(!workflow||workflow.cleanup_pending||workflow.graph_status==='unverified'||workflow.status==='awaiting_final_verification')return false;}
@@ -163,8 +169,7 @@ function canArchive(task,session=null,summaryFor=workflowSummary){
  // deleting its evidence. Never hide outstanding approval or live work.
  return ['needs_review','needs_attention','incomplete'].includes(task.state)&&!!task.settledAt&&!!(task.reportPath||task.error)&&
   session?.status==='closed'&&!!session.endRequestedAt&&session.runnerPid!==-1&&!c.runnerActive(session.runnerPid)&&
-  Array.isArray(session.tasks)&&session.tasks.every(t=>!ACTIVE.has(t.state)&&!milestones.requiresOwnerReview(t)&&t.lifecycleRequest==null)&&
-  [session.ceo,...Object.values(session.workers||{})].every(r=>!r||r.phase==='exited');
+  sessionSettled(session);
 }
 function dashboardArchive(callerId,taskId,archived,state){
  const {task}=locateForCaller(callerId,taskId,state);
@@ -176,14 +181,33 @@ function dashboardArchive(callerId,taskId,archived,state){
 // The local owner dashboard can hide settled task records across projects
 // without granting a project-scoped client additional mutation rights.
 function ownerArchivePlan(state,owner,{ids,all=false}={}){
- const allTasks=Object.values(state.sessions||{}).flatMap(s=>(s.tasks||[]).filter(t=>t.ownerId===owner));
- let candidates;
- if(all===true&&ids===undefined)candidates=allTasks.filter(t=>!t.dashboardArchivedAt);
- else {
-  if(all!==false||!Array.isArray(ids)||ids.length<1||ids.length>100||new Set(ids).size!==ids.length||ids.some(id=>!/^[a-f0-9]{10}$/.test(id)))throw Error('Choose current task records.');
-  candidates=ids.map(id=>locate(id,owner,state).task);
+ // Read-only request-local index. Never reuse an owner/task decision across
+ // snapshots or let a stored index choose between duplicate owner records.
+ const allTasks=[],byId=new Map(),settled=new WeakMap();
+ for(const [key,session] of Object.entries(state.sessions||{}))for(const task of session.tasks||[]){
+  if(task.ownerId!==owner)continue;
+  const entry={key,session,task};allTasks.push(entry);
+  byId.set(task.id,byId.has(task.id)?null:entry);
  }
- const entries=candidates.filter(t=>!t.dashboardArchivedAt&&canArchive(t,locate(t.id,owner,state).session)).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,100);
+ const lookup=id=>{
+  if(typeof id!=='string'||!/^[a-f0-9]{10}$/.test(id))throw Error('Invalid task ID');
+  const entry=byId.get(id),index=state.taskIndex?.[id];
+  if(!entry||index&&(index.ownerId!=null&&index.ownerId!==owner||state.sessions[index.sessionId]&&entry.key!==index.sessionId))
+   throw Error('Task not found or ambiguous for this authorized local owner');
+  return entry;
+ };
+ const sessionSettled=session=>{
+  if(!settled.has(session))settled.set(session,recordedSessionSettled(session));
+  return settled.get(session);
+ };
+ let candidates;
+ if(all===true&&ids===undefined)candidates=allTasks.filter(({task})=>!task.dashboardArchivedAt).map(({task})=>lookup(task.id));
+ else{
+  if(all!==false||!Array.isArray(ids)||ids.length<1||ids.length>100||new Set(ids).size!==ids.length||ids.some(id=>!/^[a-f0-9]{10}$/.test(id)))throw Error('Choose current task records.');
+  candidates=ids.map(lookup);
+ }
+ const entries=candidates.filter(({task,session})=>!task.dashboardArchivedAt&&canArchive(task,session,undefined,sessionSettled))
+  .map(({task})=>task).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,100);
  const records=entries.map(t=>({id:t.id,project:t.projectKey,state:t.state}));
  const proof=createHash('sha256').update(JSON.stringify(entries.map(t=>[t.id,t.ownerId,t.projectKey,t.state,t.createdAt,t.reportPath||null,t.dashboardArchivedAt||null]))).digest('hex');
  return {records,proof,blocked:candidates.length-records.length};
