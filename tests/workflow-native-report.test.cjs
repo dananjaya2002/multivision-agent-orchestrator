@@ -759,6 +759,29 @@ test('parallel read reservations share actual locked capacity without allocating
    await reset();await c.withState(state=>invoke(state,a));await c.withState(state=>invoke(state,a,req(a,'analyst')));
    const full=c.readState();assert.equal(ledger.view(full.sessions[a.sid].tasks[0].workflow.ledger,a.task.workflow.authority).activeCount,2);assert.deepEqual(full.sessions[a.sid].workers,{});
    await assert.rejects(c.withState(state=>invoke(state,b)),/capacity/i);
+   const selected=ledger.view(full.sessions[a.sid].tasks[0].workflow.ledger,a.task.workflow.authority).attempts.find(x=>x.stepId==='read');
+   const target={stepId:selected.stepId,agentId:selected.agentId,attemptId:selected.attemptId};
+   const stage=(state,cfg=config,sel=target)=>parallel.stageAllocation(ctx(state,a,cfg),sel,now());
+   await assert.rejects(c.withState(state=>stage(state,low)),/capacity/i);
+   await assert.rejects(c.withState(state=>stage(state,config,{...target,agentId:a.task.directoryAgentPlan.engineer.id})),/read|reservation/i);
+   const staged=await c.withState(state=>stage(state)),durable=c.readState(),taskAfter=durable.sessions[a.sid].tasks[0];
+   assert.equal(staged.effect.kind,'native_reader_allocation_pending');assert.equal(taskAfter.lifecycleRequest.workflowAttemptId,target.attemptId);assert.deepEqual(taskAfter.specialists,['notetaker']);assert.deepEqual(durable.sessions[a.sid].workers,{});
+   assert.equal(require('../src/tasks/task-reservations.cjs').occupiedKeys(durable).size,2,'physical and logical role count once');
+   await assert.rejects(c.withState(state=>stage(state)),/lifecycle|allocation|reservation/i);
+   assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(durable,a),structuredClone(staged.effect),now()),/original|allocation/i);
+   assert.equal(await c.withState(state=>parallel.verifyAllocationBeforeEffect(ctx(state,a),staged.effect,now())),true);
+   assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(durable,a),staged.effect,now()),/original|allocation/i);
+   // A changed authority before effect consumes the grant without a launch.
+   for(const [mutate,cfg] of [
+    [()=>{},low],
+    [s=>{s.sessions[a.sid].tasks[0].cancelRequestedAt=now();},config],
+    [s=>{s.sessions[a.sid].tasks[0].lifecycleRequest.workflowAttemptId=id();},config],
+    [s=>{s.sessions[a.sid].workers.notetaker={phase:'ready'};},config]
+   ]){
+    const fresh=structuredClone(full),intent=stage(fresh);mutate(fresh);const snapshot=structuredClone(fresh);
+    assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(fresh,a,cfg),intent.effect,now()),/allocation|capacity|owner|checkout|reservation/i);assert.deepEqual(fresh,snapshot);
+    assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(fresh,a),intent.effect,now()),/original|allocation/i);
+   }
    await reset();const detached=c.readState();
    for(const [mutation,request,cfg,who,pattern] of [
     [()=>{}, {...req(a),kind:'retry'},config,owner,/reserve/i],
