@@ -16,4 +16,6 @@ This is a design vocabulary, not a schema migration. Existing stored names and c
 - **Checkpoint:** verified checkout identity and content/index fingerprint, used to bind evidence and protect approved changes; not a sandbox.
 - **Report:** saved structured result/evidence reference. Agent self-report is insufficient to claim independent check passed.
 - **Reconciliation:** compare persisted intended resource/task state with current exact native observations and settle only when evidence supports it; unresolved cases require attention, not blind retry.
-- **Repository:** persistence interface owning reads/transactions/writes of orchestration state. JSON remains current storage; no database requirement for 1.1.
+- **Repository:** persistence interface owning reads/transactions/writes of orchestration state. JSON remains current storage; no database requirement for 1.1.- **Workflow plan:** reviewed, immutable directed dependency graph within an existing owner-authorized task. It cannot enlarge the task scope or replace native permission checks.
+- **Workflow step:** required bounded capability-bound work item within a workflow plan, independent of a static agent title. Its dependency must be fulfilled by verified success, not simply a running or idle native pane.
+- **Step attempt:** one persisted attempt linking a workflow step to the exact selected specialist, native assignment, dispatch and evidence receipts. A later attempt never erases the earlier one.
