@@ -3,7 +3,7 @@
 // catalog's persisted role and stable agent ID never change.
 const crypto=require('node:crypto'),profiles=require('./capability-policy.cjs');
 const sourceIdentity=a=>crypto.createHash('sha256').update(JSON.stringify([a.role,a.harness||'codex',a.model,a.effort,a.instructions||'',a.guidance||'',profiles.identity(a)])).digest('hex');
-function eligible(agent){return !!agent&&(agent.harness||'codex')==='codex'&&profiles.supportsDirectoryRuntime(agent);}
+function eligible(agent){return require('../runtimes/directory-runtime-policy.cjs').canCoordinate(agent);}
 function project(config,role){
  if(!role||role==='ceo')return config;
  if(config.agents.find(a=>a.role==='ceo')?.coordinatorSourceRole===role)return config;

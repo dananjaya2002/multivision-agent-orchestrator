@@ -1,5 +1,6 @@
 'use strict';
 // Owner-reviewed static directory team selection and capability/model binding.
+const runtimePolicy=require('../runtimes/directory-runtime-policy.cjs');
 function resolveRequestedRoles(config,requested=[]){
  if(!Array.isArray(requested)||requested.length>24||requested.some(x=>typeof x!=='string'||x.length<1||x.length>64||!/^[-_a-zA-Z0-9 ]+$/.test(x)))
   throw new Error('Required specialists must be configured role names.');
@@ -14,11 +15,9 @@ function resolveRequestedRoles(config,requested=[]){
  return resolved.sort();
 }
 function soloReason(config,agent){
- const profiles=require('../config/capability-policy.cjs');
  if(!agent||agent.soloEnabled!==true)return 'Choose an agent explicitly enabled for solo use.';
  if(!config.useModelOverrides||!agent.model)return 'Solo work requires a pinned model.';
- if((agent.harness||'codex')!=='codex'||agent.role==='ceo'||!profiles.supportsDirectoryRuntime(agent)||
-    !profiles.capabilitiesFor(agent).includes('edit'))return 'Solo directory work requires a native Codex editor.';
+ if(!runtimePolicy.soloEditor(agent))return 'Solo directory work requires a native Codex editor.';
  return null;
 }
 function selectDirectoryTeam(state,owner,config,teamId,soloId){
@@ -67,10 +66,9 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
    excluded_roles:config.agents.filter(a=>a.role!=='ceo'&&!allowed(a)).map(a=>a.role).sort()};
  }
  requiredRoles=resolveRequestedRoles({...config,agents:config.agents.filter(allowed)},requiredRoles);
- const nativeSupported=agent=>profiles.supportsDirectoryRuntime(agent)||
-  !git&&require('../runtimes/opencode-v2-eligibility.cjs').eligibleDirectoryEditor(config,agent.role);
+ const nativeSupported=agent=>runtimePolicy.supports(config,agent,{git});
  const supported=agent=>allowed(agent)&&nativeSupported(agent);
- if(config.agents.filter(a=>supported(a)&&a.harness==='opencode').length>1)throw Error('Choose a team with at most one reviewed OpenCode directory editor for this workflow.');
+ runtimePolicy.assertLimits(config.agents.filter(supported));
  if(team&&config.agents.some(a=>allowed(a)&&!nativeSupported(a)))throw Error('A selected team member has no supported native directory workflow. Review its capabilities and runtime; no task was submitted.');
  for(const [role,capability] of [['ceo','delegate']]){
   const agent=config.agents.find(a=>a.role===role);
@@ -78,7 +76,7 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
    throw new Error('General directory work for the assigned '+role+' runtime is not verified. Select a supported native Codex assignment or wait for that runtime support; no task was submitted.');
  }
  if(!config.agents.some(a=>a.role!=='ceo'&&supported(a)&&profiles.capabilitiesFor(a).includes('edit')))throw new Error('The assigned team has no supported edit-capable agent. Nothing was submitted.');
- const checkers=config.agents.filter(a=>a.role!=='ceo'&&supported(a)&&(a.harness||'codex')==='codex'&&profiles.capabilitiesFor(a).includes('test')&&!profiles.capabilitiesFor(a).includes('edit')).map(a=>a.role).sort();
+ const checkers=config.agents.filter(a=>supported(a)&&runtimePolicy.independentChecker(a)).map(a=>a.role).sort();
  const requestedCheckers=checkers.filter(role=>requiredRoles.includes(role));
  if(requestedCheckers.length>1)throw new Error('This workflow supports one independent verification assignment; select one required verifier.');
  const candidates=requestedCheckers.length?requestedCheckers:checkers,testing=candidates.length>0;
