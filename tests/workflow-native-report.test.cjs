@@ -452,6 +452,10 @@ test('offline transport proof binds the exact committed read intent, prompt, and
  const recorded=submit();assert.equal(recorded.receipt.status,'transport_accepted');assert.equal(recorded.effect,null);
  assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,1);assert.equal(t.workflow.transportReceipts.length,1);
  assert.equal(t.assignmentResults?.[role],undefined);assert.doesNotThrow(()=>transport.verifyHistory(t,t.workflow.authority));
+ const unverifiedStart=structuredClone(t);
+ change(unverifiedStart,{kind:'native_start',proof:{...ident,assignmentId,taskId:t.id,planFingerprint:t.workflow.ledger.plan.fingerprint,turnId:'fabricated-turn',startedAt:now(),startReceiptSha256:'0'.repeat(64)}});
+ assert.throws(()=>receipts.verify(unverifiedStart,unverifiedStart.workflow.authority,before),/native start receipt.*unverified/i);
+ assert.deepEqual(require('../src/tasks/task-reservations.cjs').capacityView({sessions:{one:{workers:{},tasks:[unverifiedStart]}}},2),{reserved:null,limit:2,status:'unverified'});
  const serialized=JSON.stringify(t.workflow.transportReceipts);assert.equal(serialized.includes(prompt),false);assert.equal(serialized.includes(worker.initializationToken),false);
  const after=structuredClone(t);assert.throws(()=>submit(),/pending|duplicate/i);assert.deepEqual(t,after);
  const corrupt=structuredClone(t);corrupt.workflow.transportReceipts[0].promptSha256='0'.repeat(64);assert.throws(()=>transport.verifyHistory(corrupt,corrupt.workflow.authority),/transport.*receipt/i);

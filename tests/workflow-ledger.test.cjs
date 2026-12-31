@@ -169,6 +169,7 @@ test('reviewed parallel policy admits two distinct reads, forbids third and seri
  assert.throws(()=>pReserve(state,'extra',thirdReader,104),/parallel.*capacity|reader.*limit/i);
  state=pAction(state,'dispatch',read).ledger;
  state=pAction(state,'transport_accept',{proof:{...read,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,transportReceiptSha256:'e'.repeat(64)}}).ledger;
+ state=pAction(state,'native_start',{proof:{...read,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,turnId:'reader-first-turn',startedAt:now,startReceiptSha256:'8'.repeat(64)}}).ledger;
  state=pAction(state,'dispatch',notes).ledger;
  state=pAck(state,notes);state=pAck(state,read);
  // Either native final may settle first; the writer still waits for every active reader.
@@ -244,6 +245,15 @@ test('schema-2 transport receipt is separate from native final and gates the nex
  const replay=workflow.apply(state,parallelAuthority,accept,observe);assert.equal(replay.replayed,true);assert.equal(replay.effect,null);
  assert.throws(()=>pSettle(state,read),/acknowledgement/i);
  assert.throws(()=>pAction(state,'transport_accept',{proof:receipt}),/pending/i);
+ // Herdr accepted writes, not proof that the specific native turn started.
+ assert.throws(()=>pAction(state,'dispatch',notes),/native.*start|turn.*proof/i);
+ const startProof={...read,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,turnId:'reader-native-turn',startedAt:now,startReceiptSha256:'9'.repeat(64)};
+ assert.throws(()=>pAction(state,'native_start',{proof:{...startProof,assignmentId:hex(90)}}),/assignment|identity/i);
+ assert.throws(()=>pAction(state,'native_start',{proof:{...startProof,startedAt:'2026-12-31T06:19:59.999Z'}}),/time|start/i);
+ const startCommand=cmd(state,'native_start',{proof:startProof}),started=workflow.apply(state,parallelAuthority,startCommand,observe);state=started.ledger;
+ assert.equal(started.effect,null);assert.equal(pView(state).activeCount,2);
+ const repeated=workflow.apply(state,parallelAuthority,startCommand,observe);assert.equal(repeated.replayed,true);assert.equal(repeated.effect,null);
+ assert.throws(()=>pAction(state,'native_start',{proof:startProof}),/start.*pending|already/i);
  state=pAction(state,'dispatch',notes).ledger;
  const final=proof(read);state=pAck(state,read);state=pSettle(state,read);
  assert.equal(pView(state).attempts.find(a=>a.stepId==='read').transportReceiptSha256,receipt.transportReceiptSha256);
@@ -262,6 +272,7 @@ test('schema-2 accepted transport can become uncertain without resending, and le
  state=pAction(state,'cancel').ledger;assert.equal(pView(state).activeCount,1);
  const old=identity('read',agent.reader,603);let legacy=reserve(fresh(),'read',agent.reader,603);legacy=action(legacy,'dispatch',old).ledger;
  assert.throws(()=>action(legacy,'transport_accept',{proof:{...old,taskId:plan.taskId,planFingerprint:plan.fingerprint,transportReceiptSha256:'d'.repeat(64)}}),/policy|schema/i);
+ assert.throws(()=>action(legacy,'native_start',{proof:{...old,taskId:plan.taskId,planFingerprint:plan.fingerprint,turnId:'foreign',startedAt:now,startReceiptSha256:'f'.repeat(64)}}),/policy|schema/i);
 });
 
 test('settled parallel readers retain capacity until exact release, and no writer begins the next epoch early',()=>{

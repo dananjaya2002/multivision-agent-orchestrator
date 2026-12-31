@@ -14,6 +14,7 @@ function history(task,authority){
  if(workflow.ledger.plan.schema===2){
   require('./workflow-transport-history.cjs').verifyHistory(task,authority);
   if(workflow.ledger.events.some(e=>e.command.kind==='reader_release'))require('./workflow-reader-release.cjs').verifyHistory(task,authority);
+  if(workflow.ledger.events.some(e=>e.command.kind==='native_start'))fail('Workflow native start receipt is unverified');
  }
  const view=ledger.view(workflow.ledger,authority),settled=workflow.ledger.events.filter(e=>e.command.kind==='settle'),proofs=workflow.proofs===undefined?[]:workflow.proofs;
  if(!Array.isArray(proofs)||proofs.length!==settled.length||proofs.length>ledger.MAX_ATTEMPTS)fail('Workflow durable receipt history is missing or incomplete');

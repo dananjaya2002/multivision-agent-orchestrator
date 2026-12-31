@@ -9,6 +9,7 @@ function logicalRoles(task){
  const w=task.workflow;
  if(w?.schema!==1||w.authority?.taskId!==task.id||w.ledger?.plan?.taskId!==task.id)throw Error('Invalid saved workflow reservation');
  if(w.ledger.plan.schema===2&&w.ledger.events.some(e=>e.command.kind==='reader_release'))require('./workflow-reader-release-history.cjs').history(task,w.authority);
+ if(w.ledger.plan.schema===2&&w.ledger.events.some(e=>e.command.kind==='native_start'))throw Error('Workflow native start receipt is unverified');
  return require('./workflow-ledger.cjs').activeReservations(w.ledger,w.authority).map(({agentId})=>{
   const roles=Object.entries(task.directoryAgentPlan||{}).filter(([,a])=>a?.id===agentId);
   if(roles.length!==1||roles[0][0]==='ceo'||agentId===w.authority.coordinatorId)throw Error('Ambiguous saved workflow reservation');

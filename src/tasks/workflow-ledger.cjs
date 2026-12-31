@@ -3,7 +3,7 @@
 // execution authorization and native evidence. Persist before issuing effects.
 const {createHash}=require('node:crypto'),{isDeepStrictEqual}=require('node:util');
 const plans=require('./workflow-plan.cjs');
-const SCHEMA=1,MAX_ATTEMPTS=64,MAX_STEP_ATTEMPTS=3,MAX_EVENTS=384,PARALLEL_MAX_EVENTS=512;
+const SCHEMA=1,MAX_ATTEMPTS=64,MAX_STEP_ATTEMPTS=3,MAX_EVENTS=384,PARALLEL_MAX_EVENTS=576;
 const ACTIVE=new Set(['reserved','dispatch_pending','transport_accepted','running','uncertain','blocked']);
 const EXEC=new Set(['reserve','retry','dispatch']);
 const hex=(value,n)=>typeof value==='string'&&value.length===n&&/^[a-f0-9]+$/.test(value);
@@ -38,19 +38,23 @@ function normalizeReleaseProof(value){
  if(!exact(value,[...proofKeys,'reportSha256','releaseReceiptSha256'])||!hex(value.taskId,10)||!hex(value.planFingerprint,64)||!hex(value.reportSha256,64)||!hex(value.releaseReceiptSha256,64))fail('Invalid workflow reader release receipt');
  return {...identity(value),taskId:value.taskId,planFingerprint:value.planFingerprint,reportSha256:value.reportSha256,releaseReceiptSha256:value.releaseReceiptSha256};
 }
+function normalizeStartProof(value){
+ if(!exact(value,[...proofKeys,'turnId','startedAt','startReceiptSha256'])||!hex(value.taskId,10)||!hex(value.planFingerprint,64)||typeof value.turnId!=='string'||!/^[A-Za-z0-9_.:-]{1,128}$/.test(value.turnId)||!timestamp(value.startedAt)||!hex(value.startReceiptSha256,64))fail('Invalid workflow native start proof');
+ return {...identity(value),taskId:value.taskId,planFingerprint:value.planFingerprint,turnId:value.turnId,startedAt:value.startedAt,startReceiptSha256:value.startReceiptSha256};
+}
 function normalizeCommand(input,withRevision=false){
  if(!plain(input)||!requestId(input.requestId))fail('Invalid workflow request identity');
  const kind=input.kind,base=['requestId','kind',...(withRevision?['expectedRevision']:[])];
  let fields;
  if(kind==='reserve'||kind==='retry')fields=identityKeys.slice(0,3);
  else if(kind==='dispatch'||kind==='uncertain')fields=identityKeys;
- else if(kind==='acknowledge'||kind==='settle'||kind==='transport_accept'||kind==='reader_release')fields=['proof'];
+ else if(kind==='acknowledge'||kind==='settle'||kind==='transport_accept'||kind==='reader_release'||kind==='native_start')fields=['proof'];
  else if(kind==='cancel')fields=[];
  else fail('Unknown workflow command');
  if(!exact(input,[...base,...fields])||withRevision&&!integer(input.expectedRevision,0,PARALLEL_MAX_EVENTS))fail('Malformed workflow command or revision');
  const command={requestId:input.requestId,kind};
  if(fields[0]==='stepId')return {...command,...identity(input,fields.length===4)};
- if(fields[0]==='proof')return {...command,proof:kind==='transport_accept'?normalizeTransportProof(input.proof):kind==='reader_release'?normalizeReleaseProof(input.proof):normalizeProof(input.proof,kind==='settle')};
+ if(fields[0]==='proof')return {...command,proof:kind==='transport_accept'?normalizeTransportProof(input.proof):kind==='reader_release'?normalizeReleaseProof(input.proof):kind==='native_start'?normalizeStartProof(input.proof):normalizeProof(input.proof,kind==='settle')};
  return command;
 }
 function normalizeContext(kind,context){
@@ -91,6 +95,7 @@ function checkParallel(p,step,c,attemptId=null){
  const others=active(p).filter(a=>a.attemptId!==attemptId);
  const blocked=parallelBlock(p,step,others);if(blocked)fail(blocked);
  if(attemptId!==null&&others.some(a=>a.status==='dispatch_pending'))fail('Parallel workflow transport receipt pending; do not dispatch another step');
+ if(attemptId!==null&&others.some(a=>a.status==='transport_accepted'&&!a.startReceiptSha256))fail('Parallel workflow native start proof pending; do not dispatch another step');
  if(c.writerBusy)fail('Shared-checkout writer is not verified idle');
  if(others.length+1+c.externalActive>c.limit)fail('Workflow specialist capacity exhausted');
 }
@@ -148,6 +153,13 @@ function transition(p,command,context){
   // Transport acceptance is not final/native assignment acknowledgement and
   // never satisfies a predecessor or permits settlement.
   a.transportReceiptSha256=proof.transportReceiptSha256;a.status='transport_accepted';a.transportAcceptedAt=at;return a;
+ }
+ if(kind==='native_start'){
+  if(!p.plan.executionPolicy)fail('Native start proof requires the reviewed schema-2 workflow policy');
+  const proof=command.proof,a=approvedProof(p,proof);
+  if(a.status!=='transport_accepted'||a.startReceiptSha256||p.steps.get(a.stepId).capability!=='read')fail('Native start proof requires an exact pending turn, not an already observed one');
+  if(Date.parse(proof.startedAt)<Date.parse(a.dispatchedAt)||Date.parse(proof.startedAt)>Date.parse(at)||[...p.attempts.values()].some(x=>x.startReceiptSha256===proof.startReceiptSha256||x.nativeTurnId===proof.turnId))fail('Native start proof time or identity changed');
+  a.startReceiptSha256=proof.startReceiptSha256;a.nativeTurnId=proof.turnId;a.nativeStartedAt=proof.startedAt;return {...a,status:'native_started'};
  }
  if(kind==='uncertain'){
   const a=bound(p,command);if(a.status!=='dispatch_pending'&&!(p.plan.executionPolicy&&a.status==='transport_accepted'))fail('Only a pending or transport-accepted workflow dispatch may become uncertain');a.status='uncertain';a.uncertainAt=at;return a;
