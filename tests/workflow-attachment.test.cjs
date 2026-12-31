@@ -65,3 +65,10 @@ test('blocked admission is consistently visible without claiming that a ready gr
  assert.deepEqual(getTask(f),saved);assert.equal(saved.workflow.ledger.events.length,0);
  await assert.rejects(manager.resumeTask(f.sid,f.id),/workflow/i);
 });
+test('schema-2 reviewed policy is purely offline and cannot attach to the native serial workflow',async()=>{
+ const f=await fixture(),before=getTask(f);
+ f.proposal={...f.proposal,schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2}};
+ assert.throws(()=>review(f),/native.*policy|native.*serial/i);
+ assert.deepEqual(getTask(f),before);
+ assert.equal(c.readState().sessions[f.sid].runnerPid,null);
+});

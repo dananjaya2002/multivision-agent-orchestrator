@@ -240,6 +240,10 @@ test('explicit owner workflow review displays exact steps and atomically pins th
  const state=c.readState(),t=state.sessions[a.sid].tasks[0];assert.equal(result.task_id,t.id);assert.equal(t.state,'queued');assert.equal(t.admission.phase,'ready');assert.equal(t.workflow.ledger.plan.steps.find(s=>s.id==='edit').goal,originalGoal);assert.equal(t.workflow.ledger.events.length,0);assert.equal(state.sessions[a.sid].runnerPid,null);assert.equal(result.workflow.plan_fingerprint,t.workflow.ledger.plan.fingerprint);
  const b=await setup();let calls=0;const no=await invoke(b,async()=>{calls++;return false;},proposal());assert.equal(calls,1);assert.equal(no.state,'not_submitted');assert.equal(c.readState().sessions[b.sid].tasks.length,0);
  const bad=await setup(),invalid=proposal();invalid.steps.pop();await assert.rejects(invoke(bad,async()=>{calls++;return true;},invalid),/required capability|specialist/i);assert.equal(calls,1);assert.equal(c.readState().sessions[bad.sid].tasks.length,0);
+ const parallel=await setup(),parallelGraph={...proposal(),schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2}};
+ await assert.rejects(invoke(parallel,async()=>{calls++;return true;},parallelGraph),/native.*policy|native.*serial/i);
+ assert.equal(calls,1,'invalid native policy must not reach a misleading approval prompt');
+ assert.equal(c.readState().sessions[parallel.sid].tasks.length,0);
  const race=await setup(),cfg=fs.readFileSync(process.env.HSO_CONFIG,'utf8');try{await assert.rejects(invoke(race,async()=>{const altered=JSON.parse(cfg);altered.agents.find(x=>x.role==='engineer').model='changed-during-review';fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(altered));return true;},proposal()),/changed|review/i);}finally{fs.writeFileSync(process.env.HSO_CONFIG,cfg);}assert.equal(c.readState().sessions[race.sid].tasks.length,0);
 });
 

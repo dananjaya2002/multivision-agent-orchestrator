@@ -140,3 +140,85 @@ test('all verified steps can complete using exactly the final allowed attempt',(
  const view=workflow.view(state,readAuthority);assert.equal(view.attemptBudget.remaining,0);assert.equal(view.status,'completed');assert.equal(view.steps.every(s=>s.status==='succeeded'),true);
  assert.equal(require('../src/tasks/workflow-status.cjs').view({id:graph.taskId,state:'running',workflow:{schema:1,authority:readAuthority,ledger:state}}).status,'awaiting_final_verification');
 });
+
+// Separate schema-2 fixtures: historic schema-1 DAG replay is unchanged.
+const thirdReader='6666666666666666';
+const parallelAuthority={...authority,members:[...authority.members,{id:thirdReader,capabilities:['read']}]};
+const parallelPlan=plans.create({schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2},steps:[
+ {id:'read',goal:'Read requirements',capability:'read',dependsOn:[],agentId:agent.reader},
+ {id:'notes',goal:'Inspect supporting documentation',capability:'read',dependsOn:[],agentId:agent.other},
+ {id:'extra',goal:'Inspect additional reference',capability:'read',dependsOn:[],agentId:thirdReader},
+ {id:'edit',goal:'Implement approved changes',capability:'edit',dependsOn:['read'],agentId:agent.writer},
+ {id:'check',goal:'Run approved checks',capability:'test',dependsOn:['edit'],agentId:agent.qa}
+]},parallelAuthority);
+const pFresh=()=>workflow.create(parallelPlan,parallelAuthority);
+const pAction=(state,kind,fields,context=['reserve','retry','dispatch'].includes(kind)?execContext({limit:8}):observe)=>workflow.apply(state,parallelAuthority,cmd(state,kind,fields),context);
+const pReserve=(state,id,agentId,n,context=execContext({limit:8}))=>pAction(state,'reserve',{stepId:id,agentId,attemptId:hex(n)},context).ledger;
+const pView=state=>workflow.view(state,parallelAuthority);
+function pAck(state,id){return pAction(state,'acknowledge',{proof:{...proof(id),planFingerprint:parallelPlan.fingerprint}}).ledger;}
+function pSettle(state,id,outcome='succeeded',kind='verified_read_report'){return pAction(state,'settle',{proof:{...settleProof(id,outcome,kind),planFingerprint:parallelPlan.fingerprint}}).ledger;}
+
+test('reviewed parallel policy admits two distinct reads, forbids third and serializes edits and checks',()=>{
+ let state=pFresh();
+ const read=identity('read',agent.reader,101),notes=identity('notes',agent.other,102),edit=identity('edit',agent.writer,103),extra=identity('extra',thirdReader,104),check=identity('check',agent.qa,105);
+ state=pReserve(state,'read',agent.reader,101);state=pReserve(state,'notes',agent.other,102);
+ assert.equal(pView(state).activeCount,2);assert.deepEqual(pView(state).readyStepIds,[]);
+ assert.throws(()=>pReserve(state,'extra',thirdReader,104),/parallel.*capacity|reader.*limit/i);
+ state=pAction(state,'dispatch',read).ledger;state=pAction(state,'dispatch',notes).ledger;
+ state=pAck(state,notes);state=pAck(state,read);
+ // Either native final may settle first; the writer still waits for every active reader.
+ state=pSettle(state,read);assert.deepEqual(pView(state).readyStepIds,['extra']);
+ assert.throws(()=>pReserve(state,'edit',agent.writer,103),/parallel|overlap|read/i);
+ state=pSettle(state,notes);
+ state=pReserve(state,'edit',agent.writer,103);assert.deepEqual(pView(state).readyStepIds,[]);
+ assert.throws(()=>pReserve(state,'extra',thirdReader,104),/parallel|overlap|read/i);
+ state=pAction(state,'dispatch',edit).ledger;state=pAck(state,edit);state=pSettle(state,edit,'succeeded','verified_edit_checkpoint');
+ state=pReserve(state,'extra',thirdReader,104);
+ assert.throws(()=>pReserve(state,'check',agent.qa,105),/parallel|overlap|read/i);
+ state=pAction(state,'dispatch',extra).ledger;state=pAck(state,extra);state=pSettle(state,extra);
+ state=pReserve(state,'check',agent.qa,105);state=pAction(state,'dispatch',check).ledger;state=pAck(state,check);state=pSettle(state,check,'succeeded','verified_test_pass');
+ assert.equal(pView(state).status,'completed');assert.equal(pView(state).activeCount,0);
+ assert.deepEqual(pView(JSON.parse(JSON.stringify(state))),pView(state));
+});
+
+test('reviewed parallel policy respects fresh global capacity and writer occupancy before reserving or dispatching',()=>{
+ let state=pFresh();const read=identity('read',agent.reader,201),notes=identity('notes',agent.other,202);
+ assert.throws(()=>pReserve(state,'read',agent.reader,201,execContext({writerBusy:true})),/writer/i);
+ state=pReserve(state,'read',agent.reader,201,execContext({limit:2}));
+ assert.throws(()=>pReserve(state,'notes',agent.other,202,execContext({limit:1})),/capacity/i);
+ state=pReserve(state,'notes',agent.other,202,execContext({limit:2}));
+ assert.throws(()=>pAction(state,'dispatch',read,execContext({limit:1})),/capacity/i);
+ assert.throws(()=>pAction(state,'dispatch',notes,execContext({limit:2,externalActive:1})),/capacity/i);
+ assert.throws(()=>pAction(state,'dispatch',read,execContext({writerBusy:true})),/writer/i);
+ assert.throws(()=>pAction(state,'dispatch',read,execContext({busyAgentIds:[agent.reader]})),/busy/i);
+ assert.equal(pView(state).attempts.every(a=>a.status==='reserved'),true);
+ const command=cmd(state,'dispatch',read),first=workflow.apply(state,parallelAuthority,command,execContext({limit:2}));
+ assert.equal(first.effect.kind,'native_dispatch_pending');
+ const replay=workflow.apply(first.ledger,parallelAuthority,command,execContext({limit:1,writerBusy:true}));
+ assert.equal(replay.replayed,true);assert.equal(replay.effect,null);
+ assert.deepEqual(replay.receipt,first.receipt);
+});
+
+test('reviewed parallel policy preserves uncertain or blocked reader occupancy and cannot dispatch another reserved read',()=>{
+ let state=pFresh();const read=identity('read',agent.reader,301),notes=identity('notes',agent.other,302);
+ state=pReserve(state,'read',agent.reader,301);state=pReserve(state,'notes',agent.other,302);
+ state=pAction(state,'dispatch',read).ledger;state=pAction(state,'uncertain',read).ledger;assert.deepEqual(pView(state).readyStepIds,[]);
+ assert.throws(()=>pAction(state,'dispatch',notes),/uncertain|owner review/i);
+ assert.throws(()=>pReserve(state,'extra',thirdReader,303),/uncertain|owner review/i);
+ assert.equal(pView(state).activeCount,2);
+ state=pAck(state,read);state=pSettle(state,read,'blocked','verified_blocked_report');
+ assert.throws(()=>pAction(state,'dispatch',notes),/blocked|owner review/i);
+ state=pAction(state,'cancel').ledger;
+ assert.equal(pView(state).status,'cancelling');
+ assert.equal(pView(state).attempts.find(a=>a.stepId==='notes').status,'cancelled');
+ assert.equal(pView(state).attempts.find(a=>a.stepId==='read').status,'blocked');
+ assert.equal(pView(state).activeCount,1);
+ assert.throws(()=>pReserve(state,'extra',thirdReader,303),/cancelled/i);
+});
+
+test('reviewed parallel policy cannot use a specialist twice for distinct reads even with spare slots',()=>{
+ const duplicatePlan=plans.create({schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2},steps:parallelPlan.steps.map(s=>({id:s.id,goal:s.goal,capability:s.capability,dependsOn:s.dependsOn,agentId:s.id==='notes'?agent.reader:s.agentId}))},parallelAuthority);
+ let state=workflow.create(duplicatePlan,parallelAuthority);
+ state=workflow.apply(state,parallelAuthority,cmd(state,'reserve',{stepId:'read',agentId:agent.reader,attemptId:hex(401)}),execContext({limit:8})).ledger;
+ assert.throws(()=>workflow.apply(state,parallelAuthority,cmd(state,'reserve',{stepId:'notes',agentId:agent.reader,attemptId:hex(402)}),execContext({limit:8})),/already owns/i);
+});

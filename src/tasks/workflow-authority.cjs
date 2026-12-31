@@ -83,6 +83,7 @@ function preview(id,scopeFingerprint,rawConfig,plannedScope,team,{mixed=false,gi
  return {authority:graphAuthority(id,scopeFingerprint,roster,normalized),roster};
 }
 function assertNativePlan(plan,roster){
+ if(plan?.schema!==1)fail('Native workflow policy is not verified; only the existing serial schema is enabled');
  if(plan.steps.some(s=>s.goal.length<8))fail('Initial native workflow requires a goal of at least eight characters per step');
  if(plan.steps.filter(s=>s.capability==='test').length>1)fail('Initial workflow supports one independent verification step');
  const native=Object.values(roster).filter(a=>a.runtime==='opencode').map(a=>a.id),edits=plan.steps.filter(s=>s.capability==='edit');

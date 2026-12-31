@@ -68,6 +68,22 @@ function checkExternal(p,step,agent,c){
  if(['edit','test'].includes(step.capability)&&c.writerBusy)fail('Shared-checkout writer is not verified idle');
  if(step.capability==='edit'&&active(p).some(a=>a.stepId!==step.id&&p.steps.get(a.stepId).capability==='edit'))fail('Another workflow writer is active');
 }
+function parallelBlock(p,step,others){
+ const policy=p.plan.executionPolicy;if(!policy)return null;
+ if(others.some(a=>['uncertain','blocked'].includes(a.status)))return 'Parallel workflow has an uncertain or blocked attempt; owner review required';
+ if(others.length&&(step.capability!=='read'||others.some(a=>p.steps.get(a.stepId).capability!=='read')))return 'Parallel workflow overlap permits only independent read-only steps';
+ if(others.length+1>policy.maxReaders)return 'Parallel workflow reader limit reached';
+ return null;
+}
+function checkParallel(p,step,c,attemptId=null){
+ // Only the exact reviewed schema-2 plan enters this policy. Old stored
+ // schema-1 events must replay with their original transition semantics.
+ if(!p.plan.executionPolicy)return;
+ const others=active(p).filter(a=>a.attemptId!==attemptId);
+ const blocked=parallelBlock(p,step,others);if(blocked)fail(blocked);
+ if(c.writerBusy)fail('Shared-checkout writer is not verified idle');
+ if(others.length+1+c.externalActive>c.limit)fail('Workflow specialist capacity exhausted');
+}
 function outcome(p){
  const current=p.plan.steps.map(step=>p.latest.get(step.id));
  if(p.cancelledAt)return active(p).length?'cancelling':'cancelled';
@@ -97,7 +113,7 @@ function transition(p,command,context){
   const c=context.capacity,current=active(p);
   if(current.length+c.externalActive>=c.limit)fail('Workflow specialist capacity exhausted');
   if(current.some(a=>a.agentId===command.agentId))fail('Workflow specialist already owns an active attempt');
-  checkExternal(p,step,command.agentId,c);
+  checkExternal(p,step,command.agentId,c);checkParallel(p,step,c);
   const a={stepId:step.id,agentId:command.agentId,attemptId:command.attemptId,assignmentId:null,previousAttemptId:previous?.attemptId||null,status:'reserved',createdAt:at};
   p.attempts.set(a.attemptId,a);p.latest.set(step.id,a);return a;
  }
@@ -105,7 +121,7 @@ function transition(p,command,context){
   if(p.cancelledAt)fail('Workflow was cancelled');
   const a=bound(p,command,false);
   if(a.status!=='reserved'||p.assignments.has(command.assignmentId))fail('Workflow dispatch is not a new exact reservation');
-  checkExternal(p,p.steps.get(a.stepId),a.agentId,context.capacity);
+  checkExternal(p,p.steps.get(a.stepId),a.agentId,context.capacity);checkParallel(p,p.steps.get(a.stepId),context.capacity,a.attemptId);
   a.assignmentId=command.assignmentId;a.status='dispatch_pending';a.dispatchedAt=at;p.assignments.add(a.assignmentId);return a;
  }
  if(kind==='uncertain'){
@@ -153,7 +169,11 @@ function view(ledger,authority){
   return {id:step.id,capability:step.capability,dependsOn:[...step.dependsOn],candidateAgentIds:[...step.candidateAgentIds],status:a?.status||(p.cancelledAt?'cancelled':satisfied(p,step)?'ready':'waiting'),attemptId:a?.attemptId||null,agentId:a?.agentId||null};
  });
  const attemptBudget={used:p.attempts.size,maximum:MAX_ATTEMPTS,remaining:MAX_ATTEMPTS-p.attempts.size};
- return {revision:ledger.events.length,status:outcome(p),activeCount:active(p).length,attemptBudget,readyStepIds:attemptBudget.remaining?steps.filter(step=>step.status==='ready').map(step=>step.id):[],steps,attempts:[...p.attempts.values()].map(a=>({...a}))};
+ const occupied=active(p);
+ // Ready IDs describe local schedulability, never a fresh global capacity
+ // guarantee. Preserve legacy graph-only readiness for schema 1.
+ const ready=step=>step.status==='ready'&&(!p.plan.executionPolicy||!parallelBlock(p,step,occupied)&&step.candidateAgentIds.some(id=>!occupied.some(a=>a.agentId===id)));
+ return {revision:ledger.events.length,status:outcome(p),activeCount:occupied.length,attemptBudget,readyStepIds:attemptBudget.remaining?steps.filter(ready).map(step=>step.id):[],steps,attempts:[...p.attempts.values()].map(a=>({...a}))};
 }
 function activeReservations(ledger,authority){return active(replay(ledger,authority)).map(({agentId,attemptId,status})=>({agentId,attemptId,status}));}
 module.exports={create,apply,view,activeReservations,MAX_ATTEMPTS,MAX_STEP_ATTEMPTS,MAX_EVENTS};
