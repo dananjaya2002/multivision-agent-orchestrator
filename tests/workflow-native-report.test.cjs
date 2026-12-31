@@ -242,3 +242,16 @@ test('interrupted workflows expose a read-only recovery boundary and preserve th
  await assert.rejects(history.resume(f.sid,f.task.id),/exact saved plan/);assert.deepEqual(c.readState().sessions[f.sid].tasks[0].workflow.ledger,saved);
  const empty=await fixture();await c.withState(state=>{state.sessions[empty.sid].tasks[0].state='failed';});const idle=history.status(empty.sid,empty.task.id).workflow;assert.equal(idle.cleanup_pending,false);assert.equal(idle.recovery_status,'inspect_saved_plan');assert.match(idle.notice,/review/i);
 });
+test('owner history projects reviewed workflow status consistently and refreshes changed or corrupt ledgers on a new request',async()=>{
+ const history=require('../src/tasks/task-history.cjs'),f=await fixture(),state=c.readState(),task=state.sessions[f.sid].tasks[0];
+ task.state='running';
+ const other=structuredClone(task);other.ownerId='0'.repeat(64);other.id='1234567890';state.sessions[f.sid].tasks.push(other);
+ const read=()=>history.dashboardLocalList(state,c.config().projects,{archived:false});
+ const row=()=>read().tasks.find(t=>t.task_id===task.id);
+ const initial=row();assert.equal(initial.workflow_summary.status,'ready');assert.equal(initial.workflow_summary.active_attempts,0);assert.equal(read().tasks.some(t=>t.task_id===other.id),false);
+ const agentId=task.directoryAgentPlan.notetaker.id,attemptId=id(),assignmentId=id();change(task,{kind:'reserve',stepId:'read',agentId,attemptId},true);change(task,{kind:'dispatch',stepId:'read',agentId,attemptId,assignmentId},true);change(task,{kind:'uncertain',stepId:'read',agentId,attemptId,assignmentId});
+ const uncertain=row();assert.equal(uncertain.workflow_summary.active_attempts,1);assert.equal(uncertain.workflow_summary.status,'needs_attention');
+ // Same object can change across requests: never share a stale projection.
+ task.workflow.ledger.events[0].fingerprint='invalid';const corrupt=row();
+ assert.equal(corrupt.workflow_summary.graph_status,'unverified');assert.equal(corrupt.workflow_summary.requires_owner_review,true);assert.equal(corrupt.owner_action_required,true);assert.deepEqual(corrupt.attention,{kind:'owner_review',roles:[]});assert.ok(read().summary.needs_attention>=1);
+});

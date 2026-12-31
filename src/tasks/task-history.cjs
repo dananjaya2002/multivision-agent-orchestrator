@@ -87,6 +87,15 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  // Local to this projection: repeated exact paths need only one normalization/hash.
  // No cached owner, task, or permission data crosses requests.
  const folders=new Map(),folderFor=new Map(),folderIds=new Map();
+ // A synchronous authorized history snapshot may project the same workflow
+ // for a row, its attention badge and the aggregate counts. Reuse its
+ // validated read model only within this request, never across state changes.
+ const workflowViews=new WeakMap();
+ const summaryFor=task=>{
+  if(!task.workflow)return null;
+  if(!workflowViews.has(task))workflowViews.set(task,workflowSummary(task));
+  return workflowViews.get(task);
+ };
  const addFolder=(directory,label)=>{
   if(!folderIds.has(directory))folderIds.set(directory,folderId(directory));
   const id=folderIds.get(directory);
@@ -107,21 +116,21 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  const visible=dashboard?tasks.filter(t=>Boolean(t.dashboardArchivedAt)===dashboard.archived&&
    (!projects||!dashboard.folder||folderFor.get(t)===dashboard.folder)):tasks;
  const entries=visible.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id)).slice(0,limit)
-  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t),...admission.view(t),
+  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t,summaryFor),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
-   parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:require('./workflow-status.cjs').view(t,{summary:true})}:{}),
-   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null),attention:dashboardAttention(t),
+   parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:summaryFor(t)}:{}),
+   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null),attention:dashboardAttention(t,summaryFor),
      goal_preview:typeof t.goal==='string'?t.goal.trim().replace(/\s+/g,' ').slice(0,140):null}:{}),
    ...(projects?{project_label:dashboardLabel(t,labels),one_off:t.oneTimeFolder===true,folder_id:folderFor.get(t)||null}:{})}));
- return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt))}:{}),
+ return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt),summaryFor)}:{}),
   ...(projects?{folders:[...folders.values()].sort((a,b)=>a.label.localeCompare(b.label)||a.directory.localeCompare(b.directory))}:{})};
 }
-function dashboardCounts(tasks){
+function dashboardCounts(tasks,summaryFor){
  const counts={started:0,in_progress:0,queued:0,needs_attention:0,completed:0,failed:0};
  for(const task of tasks){
   if(task.startedAt)counts.started++;
   if(task.state==='failed')counts.failed++;
-  else if(['needs_attention','needs_review','blocked'].includes(task.state)||dashboardAttention(task)||milestones.requiresOwnerReview(task)||admission.blocked(task))counts.needs_attention++;
+  else if(['needs_attention','needs_review','blocked'].includes(task.state)||dashboardAttention(task,summaryFor)||milestones.requiresOwnerReview(task)||admission.blocked(task))counts.needs_attention++;
   else if(task.state==='queued')counts.queued++;
   else if(ACTIVE.has(task.state))counts.in_progress++;
   else if(['completed','reported'].includes(task.state))counts.completed++;
@@ -132,15 +141,16 @@ function deliveryStatus(task){
  return task.state==='awaiting_report'&&task.ceoStatus==='waiting_for_response'&&!task.cancelRequestedAt?
   {waiting_for_response:true}:{};
 }
-function workflowRequiresReview(task){return task.workflow?require('./workflow-status.cjs').view(task,{summary:true}).requires_owner_review===true:false;}
-function dashboardAttention(task) {
+function workflowSummary(task){return task.workflow?require('./workflow-status.cjs').view(task,{summary:true}):null;}
+function workflowRequiresReview(task,summaryFor=workflowSummary){return summaryFor(task)?.requires_owner_review===true;}
+function dashboardAttention(task,summaryFor=workflowSummary) {
  if(task.state==='awaiting_owner_approval')return {kind:'owner_review',roles:[]};
  if(!ACTIVE.has(task.state)||task.cancelRequestedAt)return null;
  const roles = [...new Set([
   ...(task.ceoStatus==='blocked'?['ceo']:[]),
   ...Object.entries(task.delegations||{}).filter(([role,state])=>/^[a-z][a-z0-9_-]{0,23}$/.test(role)&&state==='blocked').map(([role])=>role)
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
- return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task)?{kind:'owner_review',roles:[]}:null;
+ return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
 }
 function canArchive(task,session=null){
  if(task.lifecycleRequest!=null||milestones.requiresOwnerReview(task))return false;
