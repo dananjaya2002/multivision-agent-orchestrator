@@ -51,3 +51,22 @@ test('an optional checker remains eligible without silently converting it into a
  const writer=state.sessions[id].tasks[0].directoryAgentPlan.engineer.id;assert.equal(plans.create({schema:1,steps:[{id:'edit',goal:'Edit approved sample',capability:'edit',agentId:writer,dependsOn:[]}]},authority).steps.length,1);
  const changed=structuredClone(state);changed.dashboardAgentPlans[c.localOwnerId()].defaultTeamEnabled=false;assert.throws(()=>a.derive(changed,id,accepted.task_id,c.config(),c.localOwnerId()),/Default Team is disabled/);
 });
+
+test('initial native workflow candidates cannot disguise a writer or pinned verifier as read-only',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),changed=JSON.parse(original);
+ changed.agents.find(x=>x.role==='engineer').capabilities=['edit','read'];
+ changed.agents.find(x=>x.role==='qa').capabilities=['test','read'];
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(changed));
+ try{
+  const folder=path.join(root,'multi-capability');fs.mkdirSync(folder);const id='workflow_native_purpose_123';await manager.registerSession({session_id:id,cwd:folder});
+  const accepted=await here.workHere(id,'Implement and verify a bounded synthetic sample.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),['engineer','qa']);
+  const state=c.readState(),task=state.sessions[id].tasks[0],authority=a.derive(state,id,accepted.task_id,c.config(),c.localOwnerId());
+  const writer=task.directoryAgentPlan.engineer.id,checker=task.directoryAgentPlan.qa.id,reader=task.directoryAgentPlan.notetaker.id;
+  assert.deepEqual(authority.members.find(x=>x.id===writer).capabilities,['edit']);
+  assert.deepEqual(authority.members.find(x=>x.id===checker).capabilities,['test']);
+  assert.deepEqual(authority.members.find(x=>x.id===reader).capabilities,['read']);
+  const base=[{id:'write',goal:'Implement sample',capability:'edit',dependsOn:['read'],agentId:writer},{id:'check',goal:'Verify sample',capability:'test',dependsOn:['write'],agentId:checker}];
+  for(const agentId of [writer,checker])assert.throws(()=>plans.create({schema:1,steps:[...base,{id:'read',goal:'Read requirements',capability:'read',dependsOn:[],agentId}]},authority),/No eligible specialist/);
+  assert.deepEqual(plans.create({schema:1,steps:[...base,{id:'read',goal:'Read requirements',capability:'read',dependsOn:[]}]},authority).steps.find(x=>x.id==='read').candidateAgentIds,[reader]);
+ }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
+});

@@ -44,7 +44,13 @@ function derive(state,sessionId,id,rawConfig,owner){
  const members=roles.filter(role=>role!=='ceo').map(role=>{
   const pinned=task.directoryAgentPlan[role];
   if(pinned.capabilities.includes('delegate'))fail('Coordinator authority cannot become a workflow specialist');
-  const capabilities=pinned.capabilities.filter(cap=>cap==='read'||cap==='edit'||cap==='test'&&verifierRoles.includes(role)&&!pinned.capabilities.includes('edit')).sort();
+  // Native directory assignments pin one purpose for a role. Do not advertise
+  // a narrower workflow step while the worker would launch with edit/verify
+  // authority. Verifier candidates stay reserved for verification even after a
+  // different checker is selected; the authority fingerprint must not drift.
+  const capabilities=pinned.capabilities.includes('edit')?['edit']:
+   verifierRoles.includes(role)&&pinned.capabilities.includes('test')?['test']:
+   pinned.capabilities.includes('read')?['read']:[];
   return {id:pinned.id,capabilities};
  }).filter(member=>member.capabilities.length).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
  const requiredAgentIds=plannedScope.required_roles.map(role=>{
