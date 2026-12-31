@@ -44,6 +44,7 @@ test('offline npm archive excludes private tooling and has self-contained packag
 test('standalone package audit rejects missing recovery code', () => {
   assert.throws(() => assertRecoveryIncluded(['src/reconcile-exited-worker.cjs']), /src\/team-recovery\.cjs/);
   assert.throws(() => assertRecoveryIncluded(['src/team-recovery.cjs']), /src\/reconcile-exited-worker\.cjs/);
+  assert.throws(() => assertRecoveryIncluded(['src/team-recovery.cjs','src/reconcile-exited-worker.cjs']), /src\/tasks\/workflow-cleanup\.cjs/);
 });
 
 test('release audit rejects local state, private tooling and unsafe archive entries', () => {

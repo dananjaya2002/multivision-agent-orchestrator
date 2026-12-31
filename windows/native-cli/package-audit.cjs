@@ -46,7 +46,7 @@ function assertPackageContents(root, paths) {
 }
 
 function assertRecoveryIncluded(paths) {
-  for (const name of ['src/team-recovery.cjs', 'src/reconcile-exited-worker.cjs']) {
+  for (const name of ['src/team-recovery.cjs', 'src/reconcile-exited-worker.cjs', 'src/tasks/workflow-cleanup.cjs']) {
     if (!paths.includes(name)) throw new Error('Missing recovery file in release package: ' + name);
   }
 }
