@@ -89,7 +89,7 @@ async function diagnostics(kind){
  const data=await require('../src/setup/preflight.cjs').check();
  return {title:'Preflight',herdr:{installed:data.herdr_binary_present,reachable:data.herdr_server==='reachable'},rows:[['Herdr CLI',data.herdr_binary_present?'Found':'Missing'],
   ['Herdr server',data.herdr_server==='reachable'?'Reachable':'Not reachable'],
-  ...data.harness_binaries.map(r=>[r.harness==='codex'?'Codex CLI':r.harness==='opencode'?'OpenCode CLI':r.harness,r.binary_present?'Found':'Not installed']),
+  ...data.harness_binaries.map(r=>[r.harness==='codex'?'Codex CLI':r.harness==='opencode'?'OpenCode CLI':r.harness,r.binary_present?'Found':r.launcher_detected?'Native executable unavailable':'Not installed']),
   ['Project folders',(data.projects||[]).filter(p=>p.exists).length+' / '+(data.projects||[]).length+' found'],
   ['Role instructions',(data.roles||[]).filter(r=>r.instructions==='valid').length+' / '+(data.roles||[]).length+' valid']],
   notes:['Use AI Connections to check available models. Preflight does not start an agent or verify a model response.']};

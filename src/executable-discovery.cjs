@@ -1,9 +1,10 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
+const {pathValue}=require('./windows-path-environment.cjs');
 // Local filesystem lookup only; directory order and candidate-name order are intentional.
 function lookup(names,env,native){
  if(native&&!Array.isArray(names))return null;
- const parts=String(env.PATH||env.Path||'').split(path.delimiter).filter(Boolean);
+ const parts=pathValue(env).split(path.delimiter).filter(Boolean);
  for(const directory of parts){
   if(native&&!path.isAbsolute(directory))continue;
   for(const name of names){

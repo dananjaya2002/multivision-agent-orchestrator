@@ -30,7 +30,7 @@ const clean=(env=process.env)=>Object.fromEntries(Object.entries(env).filter(([k
  !/^(?:HSO_|HERDR_|OPENCODE_|XDG_|OPENAI_|ANTHROPIC_|GIT_|CODEX_)|(?:API_KEY|_TOKEN|CREDENTIAL_FILE|_SECRET|PASSWORD)$/i.test(k)));
 function herdrPath(env=process.env){
  const normalized=require('./herdr-path.cjs').managedHerdrExecutable(env);
- const names=[normalized,...String(env.Path||env.PATH||'').split(';').filter(safePath).map(base=>path.join(base,'herdr.exe'))];
+ const names=[normalized,...require('../windows-path-environment.cjs').pathValue(env,'win32').split(';').filter(safePath).map(base=>path.join(base,'herdr.exe'))];
  for(const name of names)try{
   if(!safePath(name))continue;
   const exe=fs.realpathSync.native(name),s=fs.lstatSync(exe);

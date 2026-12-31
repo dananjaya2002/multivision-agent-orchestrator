@@ -163,3 +163,16 @@ test('historical successful probe plus Copilot discovery and missing native regi
  assert.throws(()=>runtime.forRecord({harness:'copilot',name:'synthetic-detached',phase:'ready'}),/Unsupported agent harness/);
  assert.ok(commands.every(([,args])=>args[0]==='integration'));
 });
+test('connection discovery and preflight share the native resolution boundary for an incomplete Windows Codex shim',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'mv-shim-no-native-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const shim=join(dir,'codex.cmd');await writeFile(shim,'synthetic launcher not executed');
+ const calls=[],find=names=>names.includes('codex.cmd')?shim:join(dir,names[0]);
+ const result=await checkConnections({runtime:'codex',platform:'win32',find,
+  run:async(bin,args)=>{calls.push(args);return 'codex: current (v10)';},roster:async()=>({result:{agents:[]}}),
+  catalog:async()=>{throw Error('No model discovery without verified native executable');}});
+ const [p]=result.providers;assert.equal(p.detected,true);assert.equal(p.native,false);assert.equal(p.readiness,'cli_unverified');assert.deepEqual(p.models,[]);
+ const inspect=require('../src/runtimes/native-runtime-discovery.cjs').inspect;
+ assert.deepEqual(inspect('codex',{platform:'win32',arch:'x64',find}),{detected:true,nativePath:null});
+ assert.deepEqual(inspect('copilot',{find:()=>{throw Error('Detection-only runtime cannot resolve');}}),{detected:false,nativePath:null});
+ assert.deepEqual(calls,[['integration','status']]);
+});

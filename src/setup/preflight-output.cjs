@@ -26,12 +26,13 @@ function formatHeading(title,status,section){
  return [singleLine(title),'Status: '+singleLine(status),'',singleLine(section)];
 }
 
+const binaryLabel=runtime=>runtime.binary_present?'found':runtime.launcher_detected?'launcher found, native executable unavailable':'not found';
 function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
  if(report.config_status==='not_initialized')return [
   ...formatHeading(title,'Not initialized','Runtime'),
   ...nodeLines(report,color),
   '  Herdr CLI: '+(report.herdr_binary_present?'found':'not found'),
-  ...report.harness_binaries.map(runtime=>'  '+runtimeName(runtime.harness)+' CLI: '+(runtime.binary_present?'found':'not found')),
+  ...report.harness_binaries.map(runtime=>'  '+runtimeName(runtime.harness)+' CLI: '+binaryLabel(runtime)),
   '  Herdr server: '+serverLabel(report),'',singleLine(report.next_step)
  ].join('\n');
  const passed=report.readiness==='basic_checks_pass';
@@ -51,8 +52,8 @@ function formatPreflight(report,{color=false,title='MultiVision preflight'}={}){
   :'Open Herdr, leave it running, and then run preflight again.');
  for(const runtime of report.harness_binaries){
   const name=runtimeName(runtime.harness);
-  check(runtime.binary_present,name+' CLI: '+(runtime.binary_present?'found':'not found'));
-  if(!runtime.binary_present)issues.push('Check that the '+name+' launcher is on PATH.');
+  check(runtime.binary_present,name+' CLI: '+binaryLabel(runtime));
+  if(!runtime.binary_present)issues.push(runtime.launcher_detected?'Repair the '+name+' CLI installation so its native executable is available.':'Check that the '+name+' launcher is on PATH.');
  }
 
  const missing=report.projects.filter(project=>!project.exists);

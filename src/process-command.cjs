@@ -1,6 +1,7 @@
 'use strict';
 const path=require('node:path');
 const {spawn}=require('node:child_process');
+const {normalizePathEnv}=require('./windows-path-environment.cjs');
 // Avoid including raw argv, stdout or stderr in exceptions: task prompts,
 // project text and capability-shaped values may appear in subprocess output.
 function commandFailureCategory(output){
@@ -28,7 +29,7 @@ function runCommand(command,args,options={}) {
   const maxStdout=options.maxStdoutChars??250000;
   if(!Number.isSafeInteger(maxStdout)||maxStdout<1||maxStdout>16*1024*1024)throw new Error("Invalid process output limit");
   return new Promise((resolve,reject)=>{
-    const child=spawn(command,args,{cwd:options.cwd,env:options.env||process.env,windowsHide:true,stdio:[options.stdinClosedPipe===true?'pipe':'ignore','pipe','pipe']});
+    const child=spawn(command,args,{cwd:options.cwd,env:normalizePathEnv(options.env||process.env),windowsHide:true,stdio:[options.stdinClosedPipe===true?'pipe':'ignore','pipe','pipe']});
     if(options.stdinClosedPipe===true){child.stdin.on('error',()=>{});child.stdin.end();}
     let out='',err='',ended=false,timedOut=false,outputLimited=false;
     const timer=setTimeout(()=>{timedOut=true;child.kill();},timeoutMs);

@@ -107,3 +107,14 @@ test('Node runtime status is read-only and an older supported runtime remains us
  assert.equal(doctor.node_compatibility.status,'required');
  assert.equal(fs.existsSync(process.env.HSO_DATA_DIR),false);
 });
+
+test('preflight distinguishes a detected Windows Codex launcher from a missing usable native binary without starting anything',async()=>{
+ const dir=path.join(temp,'broken-codex-layout');fs.mkdirSync(dir,{recursive:true});const shim=path.join(dir,'codex.cmd');fs.writeFileSync(shim,'not executable fixture');
+ const calls=[],result=await check({platform:'win32',lookup:names=>names.includes('codex.cmd')?shim:path.join(temp,'herdr.exe'),herdr:async args=>{calls.push(args);return {result:{agents:[]}};}});
+ assert.deepEqual(result.harness_binaries,[{harness:'codex',binary_present:false,launcher_detected:true,binary_reason:'native_executable_unresolved'}]);
+ assert.equal(result.codex_binary_present,false);assert.equal(result.readiness,'attention_required');assert.deepEqual(calls,[['agent','list']]);
+ const output=require('../src/setup/preflight-output.cjs').formatPreflight(result);
+ assert.match(output,/Codex CLI: launcher found, native executable unavailable/);
+ assert.match(output,/Repair the Codex CLI installation/);assert.doesNotMatch(output,/Codex CLI: found/);
+ assert.equal(fs.existsSync(process.env.HSO_DATA_DIR),false);
+});

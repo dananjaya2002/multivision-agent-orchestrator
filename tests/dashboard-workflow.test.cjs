@@ -144,3 +144,15 @@ test('the focus helper selects the uniquely pinned client among unrelated Herdr 
  assert.deepEqual(await observe([terminal,otherRunner,other,namedDaemon,defaultDaemon]),{emitted:'unverified',state:'unverified'});
  assert.deepEqual(await observe([terminal]),{emitted:'none',state:'none'});
 });
+
+test('Herdr attach chooses the same current Windows PATH for discovery, verification and native child launch',async()=>{
+ const env={...options.env,PATH:'C:\\New Runtime Path',Path:'C:\\Old Runtime Path'},selected='C:\\New Runtime Path\\herdr.exe',calls=[];
+ const plan=await prepare({...options,env,run:async(bin,args,{env:child})=>{
+  calls.push(args[0]);assert.equal(bin,selected);
+  assert.equal(child.PATH,'C:\\New Runtime Path');assert.equal(Object.keys(child).filter(k=>k.toLowerCase()==='path').length,1);
+  return args[0]==='--version'?'herdr 0.9.5':status();
+ }});
+ assert.equal(plan.session.binary,selected);assert.deepEqual(calls,['status','status','--version']);
+ assert.equal(plan.env.PATH,'C:\\New Runtime Path');assert.equal(Object.keys(plan.env).filter(k=>k.toLowerCase()==='path').length,1);
+ assert.equal(env.Path,'C:\\Old Runtime Path');assert.equal(plan.args.at(-1),socket);
+});
