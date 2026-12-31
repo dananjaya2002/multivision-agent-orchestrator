@@ -1464,7 +1464,11 @@ function openHerdrFrom(feedback) {
       status.textContent = result.action === 'ambiguous' ? 'More than one Herdr client is open. Switch to the right tab in Windows Terminal. No new tab was opened.'
         : result.action === 'unverified' ? 'Could not verify which tab belongs to this session. Open it from Windows Terminal. No new tab was opened.'
         : 'Could not bring the verified Herdr tab forward. Switch to it in Windows Terminal. No new tab was opened.';
-    } catch(error) { status.textContent = error.message; }
+      notify('Could not show Herdr tab','info',status.textContent);
+    } catch(error) {
+      status.textContent = error.message;
+      notify('Could not show Herdr tab','error',error.message);
+    }
   });
 }
 get('open-herdr').addEventListener('click', () => openHerdrFrom('workflow-herdr-feedback'));

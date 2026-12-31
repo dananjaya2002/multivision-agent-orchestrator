@@ -14,7 +14,7 @@ test('crowded history remains readable and task actions retain their review',{sk
  const ui=require('../dashboard/configuration.cjs'),cfg={agents:[]};
  const store={dashboardPreferences:{fixture:{theme:'default',notifications:{attention:true,failed:false,completed:true},presets:[]}}};
  const requests=[];
- let checksFail=false,composing=false;
+ let checksFail=false,composing=false,herdrAction="unverified";
  await page.addInitScript(()=>{
   const interval=window.setInterval;
   window.setInterval=(fn,delay,...args)=>{
@@ -38,6 +38,10 @@ test('crowded history remains readable and task actions retain their review',{sk
    if(checksFail)return route.fulfill({status:503,json:{error:'Offline'}});
    data={providers:['codex','opencode','copilot'].map((id,i)=>({id,cached:true,readiness:'cached',
     lastAvailable:[true,false,undefined][i],checkedAt:'2026-01-02T10:00:00Z',models:[]}))};
+  }
+  if(p==='/api/open-herdr'){
+   assert.equal(req.method(),'POST');assert.deepEqual(req.postDataJSON(),{});
+   data={requested:true,action:herdrAction};
   }
   if(p==='/api/config')data={project:'demo',canOpenHerdr:!composing,historyOnly:!composing,allProjectHistory:true,canSubmit:composing,canArchiveTasks:true,canUseSettings:true,roles:[]};
   if(p==='/api/tasks')data={tasks:url.searchParams.get('archived')==='1'?(archived?[{...tasks[0],archived:true}]:[]):empty?[]:tasks.filter((_,i)=>!(archived&&i===0)),total:url.searchParams.get('archived')==='1'?(archived?1:0):empty?0:125,summary:{started:26,in_progress:6,queued:6,completed:7,failed:6,needs_attention:0},folders:[]};
@@ -118,6 +122,23 @@ test('crowded history remains readable and task actions retain their review',{sk
   assert.deepEqual(await refresh.boundingBox(),beforeRefresh);
   await checkContrast();
   await page.screenshot({path:path.join(require('node:os').tmpdir(),'mv-toast-dark.png')});
+  for(const [pageId,button,feedback] of [
+   ['dashboard','#dashboard-open-herdr','#dashboard-herdr-feedback'],
+   ['workflow','#open-herdr','#workflow-herdr-feedback']
+  ]){
+   await nav(pageId);
+   herdrAction='unverified';
+   await page.locator(button).click();
+   await toast.filter({hasText:'Could not show Herdr tab'}).waitFor();
+   assert.match(await page.locator(feedback).textContent(),/No new tab was opened/);
+   assert.match(await toast.innerText(),/Could not verify which tab belongs to this session/);
+   herdrAction='focused';
+   await page.locator(button).click();
+   await success.filter({hasText:'Selected the existing Herdr tab'}).waitFor();
+   assert.equal(await page.locator(feedback).textContent(),'');
+  }
+  assert.equal(requests.filter(([method,p])=>method==='POST'&&p==='/api/open-herdr').length,4);
+  await nav('dashboard');
   await refresh.click();
   await success.waitFor();
   const shown=Date.now();

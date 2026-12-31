@@ -156,3 +156,14 @@ test('Herdr attach chooses the same current Windows PATH for discovery, verifica
  assert.equal(plan.env.PATH,'C:\\New Runtime Path');assert.equal(Object.keys(plan.env).filter(k=>k.toLowerCase()==='path').length,1);
  assert.equal(env.Path,'C:\\Old Runtime Path');assert.equal(plan.args.at(-1),socket);
 });
+
+test('normal dashboard retries unverified client identification once, never launches a duplicate',async()=>{
+ const plan=await prepare({...options,run:async(_bin,args)=>args[0]==='--version'?'herdr 0.9.5':status()});
+ for(const [second,expected] of [['focused','focused'],['unverified','unverified'],['ambiguous','ambiguous'],['none','unverified'],['switch','switch']]){
+  let calls=0,waits=0;
+  assert.equal(await open(plan,{focus:async()=>++calls===1?'unverified':second,
+   start:async()=>{assert.fail('Unverified client must never launch a duplicate');},
+   pause:async ms=>{assert.ok(ms>0&&ms<=1000);waits++;}}),expected);
+  assert.equal(calls,2);assert.equal(waits,1);
+ }
+});

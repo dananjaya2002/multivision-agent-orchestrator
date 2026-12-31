@@ -103,7 +103,14 @@ if (require.main === module) {
 }
 let lastLaunch=null;
 async function open(plan,{focus=require('./focus-herdr-window.cjs').focusWindowsTerminal,start=launch,now=Date.now,pause=require('node:timers/promises').setTimeout,allowPinnedNewClient=false}={}) {
-  const result=await focus(plan);
+  let result=await focus(plan);
+  // Process discovery can briefly fail to identify a newly attached client.
+  // Retry verification once, never launch if a previously observed client disappears.
+  if(!allowPinnedNewClient&&result==='unverified'){
+    await pause(300);
+    result=await focus(plan);
+    if(result==='none')return 'unverified';
+  }
   if(result==='focused')return 'focused';
   // An explicit named-session View may request a new client pinned to the
   // independently verified socket. Never guess which existing tab is correct.
