@@ -1,4 +1,6 @@
 'use strict';
+// Reconciliation uses mocked state and Herdr; use public example roles, never a user's local setup.
+process.env.HSO_CONFIG=require('node:path').resolve(__dirname,'../examples/organization.example.json');
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const {verifyShell}=require('../src/reconcile-exited-worker.cjs');

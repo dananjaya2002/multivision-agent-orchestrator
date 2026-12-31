@@ -2,7 +2,7 @@
 // Owner-private, synthetic only. No runtime configuration or command execution.
 // The owner API must store reviews server-side and apply each one only once under its lock.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const {createPrivateWindowsDirectory,assertPrivateWindowsAcl}=require('../client-auth.cjs');
+const {createPrivateWindowsDirectory,assertPrivateWindowsAcl}=require('../private-windows-storage.cjs');
 const {createVerifier,openVerified,verifyOpen,directoryIdentity}=require('../verified-file.cjs');
 const DIR='capability-test-workspace',WORK='workspace',RECEIPT='owner-receipt.json',PROBE='probe.txt',CHECK='check-fixture.cjs';
 const DRAFT='Feature status: draft\n',READY='Feature status: ready\n',TTL=120000;
@@ -128,7 +128,7 @@ function status({data,ownerId}={}){
   s={state:'conflict',mode:null};
  }
  const approved=['ready','edited','empty'].includes(s.state);
- return {workspacePath:p.workspacePath,state:s.state,mode:s.mode,approved,...(approved?{revision:s.precondition}:{}),canCreate:s.state==='not-created',canReset:s.state==='edited'&&!require('../tasks/capability-edit-grant.cjs').blocked(data,p.workspacePath),
+ return {workspacePath:p.workspacePath,state:s.state,mode:s.mode,approved,...(approved?{revision:s.precondition}:{}),canCreate:s.state==='not-created',canReset:s.state==='edited'&&!require('../tasks/capability-reservation-lock.cjs').blocked(data,p.workspacePath),
   fixtures:s.mode==='fixture'||s.state==='not-created'?[{path:PROBE,kind:'synthetic-source'},{path:CHECK,kind:'fixed-check'}]:[],
   fixtureFile:PROBE,baseline:DRAFT.trim(),expectedEdit:READY.trim(),qaCommand:'node ./check-fixture.cjs',
   reason:s.state==='conflict'?'Existing contents or ownership could not be verified. They were preserved.':null};
@@ -211,7 +211,7 @@ function apply({data,ownerId,plan,isIdle}={}){
   if(current.state!=='not-created')throw problem('The test workspace already exists.');
   create(p,ownerHash,plan.mode);
  }else{
-  if(current.state!=='edited'||plan.mode!=='fixture'||require('../tasks/capability-edit-grant.cjs').blocked(data,p.workspacePath)||typeof isIdle!=='function'||isIdle(p.workspacePath)!==true)
+  if(current.state!=='edited'||plan.mode!=='fixture'||require('../tasks/capability-reservation-lock.cjs').blocked(data,p.workspacePath)||typeof isIdle!=='function'||isIdle(p.workspacePath)!==true)
    throw problem('The owned test workspace must be verified idle before reset.');
   const file=path.join(p.workspacePath,PROBE),opened=openExact(file,{write:true});
   try{

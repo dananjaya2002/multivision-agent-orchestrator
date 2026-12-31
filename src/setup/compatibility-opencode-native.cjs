@@ -30,7 +30,7 @@ const clean=(env=process.env)=>Object.fromEntries(Object.entries(env).filter(([k
  !/^(?:HSO_|HERDR_|OPENCODE_|XDG_|OPENAI_|ANTHROPIC_|GIT_|CODEX_)|(?:API_KEY|_TOKEN|CREDENTIAL_FILE|_SECRET|PASSWORD)$/i.test(k)));
 function herdrPath(env=process.env){
  const normalized=require('./herdr-path.cjs').managedHerdrExecutable(env);
- const names=[normalized,...String(env.Path||env.PATH||'').split(';').filter(safePath).map(base=>path.join(base,'herdr.exe'))];
+ const names=[normalized,...require('../windows-path-environment.cjs').pathValue(env,'win32').split(';').filter(safePath).map(base=>path.join(base,'herdr.exe'))];
  for(const name of names)try{
   if(!safePath(name))continue;
   const exe=fs.realpathSync.native(name),s=fs.lstatSync(exe);
@@ -87,7 +87,7 @@ function shellSample(b,{pane,agents,proc}={},sameCwd=(p,x)=>ids.equal(ids.direct
     coordinator.terminal!==b.terminal&&coordinator.name!==b.name&&a.name===coordinator.name&&a.agent==='opencode'&&
     a.workspace_id===coordinator.group&&a.pane_id===coordinator.pane&&a.terminal_id===coordinator.terminal&&
     !!a.cwd&&sameCwd(a.cwd,coordinator.cwdIdentity)&&a.interactive_ready===true&&['idle','done'].includes(a.agent_status)&&
-    NATIVE.test(coordinator.id||'')&&require('../runtimes/opencode-v2-managed.cjs').identity(a)===coordinator.id;
+    NATIVE.test(coordinator.id||'')&&require('../runtimes/opencode-v2-session.cjs').herdrSessionIdentity(a)===coordinator.id;
    }catch{return false;}
   };
   const matches=agents.filter(known);
@@ -218,7 +218,7 @@ async function open({input,source,assignmentId,ticket}){
     !source.stable())throw block('runtime_unverified');
  const route=selected[0],url=providerURL(route.baseURL),v2=require('../runtimes/opencode-v2-managed.cjs');
  const reviewedBin=await v2.verifyInstallation(path.dirname(root)),binPin=pin(bin),context=await require('../runtimes/opencode-v2-ceo-context.cjs').ceoContextProfile(route);
- require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+ require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
  const rootIdentity=ids.directory(root);
  const withinRoot=()=>ids.samePath(fs.realpathSync.native(root),root)&&ids.equal(rootIdentity,ids.directory(root));
  const cwd=path.join(root,'workspace'),data=path.join(root,'herdr-data'),herdrConfig=path.join(root,'herdr.toml');

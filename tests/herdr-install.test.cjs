@@ -54,6 +54,7 @@ test('verified install preserves archive sidecars and only adds PATH after check
  assert.equal(result.version,version);
  assert.deepEqual(effects,['extract','verify','PATH']);
  assert.equal(env.PATH,result.directory+path.delimiter+'existing');
+ assert.equal(Object.keys(env).filter(k=>k.toLowerCase()==='path').length,1);
  assert.deepEqual(fs.readdirSync(path.join(root,'Programs')),['MultiVision Herdr']);
 });
 

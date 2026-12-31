@@ -29,7 +29,7 @@ function instructions(op,batchId,id){
 }
 function transcript(record,home){
  try{
-  const found=require('../sessions/saved-role-session.cjs').findTranscript(record.codexSessionId,record.cwd,home);
+  const found=require('../sessions/codex-transcript.cjs').findTranscript(record.codexSessionId,record.cwd,home);
   const exact=found&&check.regular(found,16*1024*1024);
   return exact?exact.bytes.toString('utf8').split(/\r?\n/).filter(x=>x.trim()).map(JSON.parse):null;
  }catch{return null;}

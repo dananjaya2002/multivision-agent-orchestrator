@@ -2,8 +2,8 @@
 // Internal owner-reviewed one-shot fixed check. No owner chat/API can supply
 // this grant. Share the existing fixture lock with Edit/reset to prevent overlap.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const identity=require('../project-identity.cjs'),workspace=require('../setup/capability-test-workspace.cjs');
-const fixed=require('../runtimes/opencode-v2-managed-qa.cjs'),editLock=require('./capability-edit-grant.cjs');
+const identity=require('../project-directory.cjs'),workspace=require('../setup/capability-test-workspace.cjs');
+const fixed=require('../evidence/fixed-qa-contract.cjs'),editLock=require('./capability-reservation-lock.cjs');
 const fingerprint=require('../runtimes/runtime-binding.cjs');
 const heldReviews=new WeakMap(),TTL=240000;
 const TASK=/^[a-f0-9]{10}$/,HASH=/^[a-f0-9]{64}$/;
@@ -39,13 +39,13 @@ function reserve({data,ownerId,taskId,selected,workspaceRevision,now=Date.now()}
  const root=path.join(data,'capability-edit-lock'),lock=path.join(root,'capability-edit-run.lock');
  if(!fs.existsSync(root)){
   try{
-   if(process.platform==='win32')require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+   if(process.platform==='win32')require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
    else fs.mkdirSync(root,{mode:0o700});
   }catch(e){if(!fs.existsSync(root))throw e;}
  }
  const st=fs.lstatSync(root);
  if(!st.isDirectory()||st.isSymbolicLink()||!same(fs.realpathSync.native(root),root))fail();
- if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(root);
+ if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(root);
  else if(st.mode&0o077)fail();
  fs.writeFileSync(lock,JSON.stringify(saved),{flag:'wx',mode:0o600});
  return saved;
@@ -57,7 +57,7 @@ function ready({data,saved,appData,configPath,sessionId,pinnedEndpoint,now=Date.
  if(!held(data,saved,now)||!same(path.dirname(configPath),path.dirname(appData))||
     !same(path.dirname(path.dirname(appData)),data)||path.basename(path.dirname(appData))!=='capability-qa-'+saved.runId||
     path.basename(appData)!=='state'||path.basename(configPath)!=='organization.json'||
-    !require('../client-auth.cjs').reserved(sessionId)||
+    !require('../session-identity.cjs').reservedClientId(sessionId)||
     typeof pinnedEndpoint!=='string'||!path.isAbsolute(pinnedEndpoint)||
     !pinnedEndpoint.toLowerCase().replaceAll('/','\\').endsWith('\\sessions\\mv-qa-'+saved.runId+'\\herdr.sock'))fail();
  const {grant}=saved;
@@ -107,7 +107,7 @@ function allowsOverlay(cfg,file,env=process.env){
      !same(fs.realpathSync.native(root),root)||!same(fs.realpathSync.native(appData),appData)||
      !path.isAbsolute(env.HERDR_SOCKET_PATH||'')||env.HERDR_SESSION!=='mv-qa-'+runId||
      !env.HERDR_SOCKET_PATH.toLowerCase().replaceAll('/','\\').endsWith('\\sessions\\mv-qa-'+runId+'\\herdr.sock'))return false;
-  const saved=activeReservation(data,require('../common.cjs').localOwnerId());
+  const saved=activeReservation(data,require('../local-owner-id.cjs').localOwnerId());
   return saved?.runId===runId&&exact(cfg,overlay({model:saved.grant.model,ceoModel:saved.selected.ceoModel,
    projectKey:projectKey(runId),workspacePath:saved.grant.workspace.path}));
  }catch{return false;}

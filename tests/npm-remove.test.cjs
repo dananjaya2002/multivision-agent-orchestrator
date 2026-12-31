@@ -228,3 +228,29 @@ test('a new Codex connection after an absent review blocks all removal',async t=
  assert.ok(!calls.some(x=>x?.revision==='only-reviewed'));
  assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
 });
+
+
+test('app data cleanup is separate, default keep, and runs only after successful npm removal',async t=>{
+ for(const [replies,remove,review] of [[[''],false,false],[['y'],false,false],[['YES'],false,false],[['DELETE MULTIVISION DATA'],false,false],[['n',''],false,true],[['N','yes'],false,true],[['no','DELETE MULTIVISION DATA'],true,true],[['n','DELETE MULTIVISION DATA'],true,true]]){
+  const {opts,calls,root,saved}=fixture(t,['n','y',...replies]);
+  const app={root:'fixture-app-data',selected:['state.json','setup'],preserved:['worktrees']};
+  opts.reviewApplicationData=async()=>app;
+  opts.cleanupApplicationData=async reviewed=>{
+   assert.equal(reviewed,app);
+   assert.equal(fs.existsSync(path.join(root,'src','cli.cjs')),false);
+   calls.push('data cleaned');
+  };
+  const result=await guidedRemove([],opts);
+  assert.equal(result.dataRemoved===true,remove);
+  assert.equal(calls.includes('data cleaned'),remove);
+  assert.ok(calls.includes('Keep MultiVision application data? [Y/n] '));
+  assert.equal(calls.some(x=>typeof x==='string'&&x.includes('Type DELETE MULTIVISION DATA')),review);
+  assert.equal(fs.readFileSync(saved,'utf8'),'retain');
+ }
+ const {opts,calls}=fixture(t,['n','y','DELETE MULTIVISION DATA']);
+ opts.run=async()=>{throw Error('npm failed');};
+ opts.reviewApplicationData=async()=>assert.fail('must not review cleanup after failed uninstall');
+ opts.cleanupApplicationData=async()=>assert.fail('must not delete data after failed uninstall');
+ await assert.rejects(guidedRemove([],opts),/npm failed/);
+ assert.ok(!calls.includes('data cleaned'));
+});

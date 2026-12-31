@@ -1,7 +1,7 @@
 'use strict';
 // Launch-local fixed fixture registration for the exact private batch only.
 const fs=require('node:fs'),p=require('node:path'),crypto=require('node:crypto');
-const ids=require('../project-identity.cjs');
+const ids=require('../path-comparison.cjs');
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
 const KEY='codex-probe',NAME=/^mv-managed-ceo-([a-f0-9]{24})$/,SECRET=/^[a-f0-9]{32}$/;
 const ROUTINE_SCOPE='synthetic-fixed-tools-v1';

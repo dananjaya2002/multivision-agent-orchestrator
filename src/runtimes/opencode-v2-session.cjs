@@ -1,10 +1,14 @@
 'use strict';
 // OpenCode 2.5 session transfer format. This verifies identity of an explicit
 // standalone export; it never marks a managed role, report or task complete.
-const {directory,equal}=require('../project-identity.cjs');
+const {directory,equal}=require('../project-directory.cjs');
 const {createHash}=require('node:crypto');
 const sessionId=/^ses_[A-Za-z0-9_-]{6,128}$/;
 const messageId=/^msg_[A-Za-z0-9_-]{6,128}$/;
+function herdrSessionIdentity(live){
+ const a=live?.agent_session;
+ return a?.kind==='id'&&a.source==='herdr:opencode'&&sessionId.test(a.value||'')?a.value:null;
+}
 function v2ExportArgs(id){
   if(!sessionId.test(id||''))throw new Error('Expected an explicit OpenCode session ID (ses_...).');
   return ['session','export',id,'--standalone'];
@@ -81,7 +85,7 @@ const fs=require('node:fs'),path=require('node:path');
 const {readVerified}=require('../verified-file.cjs');
 const isHash=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 function approvedFile(cwd,readPath){
- if(!require('../tasks/task-scope.cjs').validRelativeFile(readPath))return null;
+ if(!require('../tasks/task-scope-syntax.cjs').validRelativeFile(readPath))return null;
  try{
   let file=directory(cwd).path;
   for(const segment of readPath.split('/')){
@@ -119,7 +123,7 @@ function verifyV2ReadTurn(raw,id,cwd,{hash,model,agent,readPath,fileHash,notBefo
     state.content[0]?.type!=='text'||typeof state.content[0].text!=='string'||!state.content[0].text.trim())return null;
  const keys=Object.keys(state.input),observed=state.input[keys[0]];
  if(keys.length!==1||!['path','filePath','file'].includes(keys[0])||typeof observed!=='string'||
-    (path.isAbsolute(observed)?!require('../project-identity.cjs').samePath(path.normalize(observed),file.path):observed.replaceAll('\\','/')!==readPath))return null;
+    (path.isAbsolute(observed)?!require('../project-directory.cjs').samePath(path.normalize(observed),file.path):observed.replaceAll('\\','/')!==readPath))return null;
  const times=[user.time?.created,toolTurn.time?.created,call.time?.created,call.time?.ran,
   call.time?.completed,toolTurn.time?.completed,final.time?.created,final.time?.completed,idle.time?.created];
  if(times.some((n,i)=>!Number.isSafeInteger(n)||n<notBefore||(i>0&&n<times[i-1]))||data.info.time?.idle!==times.at(-1))return null;
@@ -176,7 +180,7 @@ function verifyV2EditTurn(raw,id,cwd,{hash,model,agent,editPath,beforeHash,notBe
    if(!['read','edit'].includes(call.name)||typeof call.id!=='string'||!call.id||call.id.length>512||
       state?.status!=='completed'||typeof target!=='string'||!Array.isArray(state.content)||
       !state.content.some(p=>p?.type==='text'&&typeof p.text==='string'&&p.text.trim())||
-      (path.isAbsolute(target)?!require('../project-identity.cjs').samePath(path.normalize(target),file.path):
+      (path.isAbsolute(target)?!require('../project-directory.cjs').samePath(path.normalize(target),file.path):
          target.replaceAll('\\','/')!==editPath))return null;
    if(call.name==='edit'&&(!['oldString','newString'].every(k=>typeof state.input[k]==='string')||
       !state.input.oldString||state.input.oldString===state.input.newString))return null;
@@ -209,10 +213,10 @@ function verifyV2FileChanges(raw,id,cwd,{hash,model,agent,beforeHashes,newFiles,
  let files,manifest;
  if(creating){
   try{
-   files=require('./opencode-v2-managed.cjs').creationFiles(newFiles);
+   files=require('../tasks/task-scope-syntax.cjs').opencodeCreationFiles(newFiles);
    const current=folder.inspect(cwd);folder.verify(current,files,true);manifest=current.manifest;
   }catch{return null;}
- }else files=scope.nativeEditPaths({paths:Object.keys(beforeHashes||{})});
+ }else files=require('../tasks/task-scope-syntax.cjs').nativeEditPaths({paths:Object.keys(beforeHashes||{})});
  if(!files||!expectBaseline()||!isHash(hash)||
     typeof model!=='string'||typeof agent!=='string'||!agent||
     !Number.isSafeInteger(notBefore)||notBefore<0)return null;
@@ -253,7 +257,7 @@ function verifyV2FileChanges(raw,id,cwd,{hash,model,agent,beforeHashes,newFiles,
       state?.status!=='completed'||typeof target!=='string'||!Array.isArray(state.content)||
       !state.content.some(p=>p?.type==='text'&&typeof p.text==='string'&&p.text.trim())||
       !inOrder([started,...cTimes,ended]))return null;
-   const file=path.isAbsolute(target)?files.find(p=>require('../project-identity.cjs').samePath(path.normalize(target),targets.get(p).path)):
+   const file=path.isAbsolute(target)?files.find(p=>require('../project-directory.cjs').samePath(path.normalize(target),targets.get(p).path)):
     target.replaceAll('\\','/');
    if(!targets.has(file))return null;
    if(creating){
@@ -327,7 +331,7 @@ function directoryWriteObservation(turn,cwd,{agent,model,notBefore,user,final,te
    if(!rel||path.isAbsolute(rel)||rel==='..'||rel.startsWith('..'+path.sep)||rel.includes(':')){malformed=true;continue;}
    // If the target still exists, reject aliases that escape the approved root.
    // Absence now does not invalidate an observed earlier successful native tool.
-   try{if(!require('../project-identity.cjs').samePath(fs.realpathSync.native(absolute),absolute)){malformed=true;continue;}}
+   try{if(!require('../project-directory.cjs').samePath(fs.realpathSync.native(absolute),absolute)){malformed=true;continue;}}
    catch(e){if(e.code!=='ENOENT'){malformed=true;continue;}}
    if(call.name==='read'){read=true;continue;}
    if(call.name==='write'?typeof st.input.content!=='string':typeof st.input.oldString!=='string'||!st.input.oldString||typeof st.input.newString!=='string'||st.input.oldString===st.input.newString){malformed=true;continue;}
@@ -372,7 +376,7 @@ function verifyV2DirectoryReport(raw,id,cwd,{hash,model,agent,notBefore,reportTo
 // Directory-level file evidence permits an existing edit and a new write in
 // the same native turn. This does not grant any tool permission or run shell.
 function verifyV2DirectoryEdit(raw,id,cwd,{hash,model,agent,before,notBefore,reportTool=false,role,assignmentId}={}){
- const checkpoint=require('../tasks/directory-checkpoint.cjs'),projects=require('../project-identity.cjs');
+ const checkpoint=require('../tasks/directory-checkpoint.cjs'),projects=require('../project-directory.cjs');
  if(!isHash(hash)||typeof model!=='string'||!agent||!Number.isSafeInteger(notBefore))return null;
  let after,changed;
  try{after=checkpoint.inspect(cwd);changed=checkpoint.verify(before,after);}
@@ -553,4 +557,4 @@ function classifyV2Failure(raw,id,cwd,{hash,model,agent,notBefore,directoryWork=
  return {code,lengths,malformed,duplicate,completedMutations,unknown,compactions,
   evidenceSha256:createHash('sha256').update(JSON.stringify([id,user.id,idle.id,code,lengths,malformed,duplicate,completedMutations,unknown,compactions])).digest('hex')};
 }
-module.exports={verifyV2DirectoryReport,verifyV2DirectoryEdit,verifyV2FileCreations,verifyV2FileEdits,v2ExportArgs,inspectV2Export,verifyV2NoToolTurn,verifyV2ReadTurn,verifyV2EditTurn,approvedFile,classifyV2Failure,classifyV2ReadinessEcho};
+module.exports={herdrSessionIdentity,verifyV2DirectoryReport,verifyV2DirectoryEdit,verifyV2FileCreations,verifyV2FileEdits,v2ExportArgs,inspectV2Export,verifyV2NoToolTurn,verifyV2ReadTurn,verifyV2EditTurn,approvedFile,classifyV2Failure,classifyV2ReadinessEcho};

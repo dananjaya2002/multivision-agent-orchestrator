@@ -178,3 +178,18 @@ test('invalidated QA requires a fresh assignment, not retry, and preserves previ
  assert.equal(task.assignmentAttempts.filter(a=>a.kind==='retry').length,0);
  assert.equal(V.passed(task),false);
 },{implementation:true,exitCode:1}));
+
+test('a native command startup failure with sentinel exit -1 is never a verified test failure',()=>fixture(f=>{
+ const claim=f.claim;assert.equal(claim.exitCodes[0],-1);
+ const rows=structuredClone(f.rows),at=rows.findIndex(r=>r.payload?.type==='function_call'),old=rows[at+1].payload;
+ rows.splice(at,2,{type:'response_item',payload:{type:'custom_tool_call',name:'exec',status:'completed',call_id:'startup-outer',input:'const r = await tools.exec_command(...)'}},F.event('item_completed',{thread_id:f.record.codexSessionId,turn_id:old.turn_id,started_at_ms:100,completed_at_ms:100,item:{type:'CommandExecution',id:'startup-failure',source:'unified_exec_startup',status:'failed',exit_code:-1,command:['pwsh.exe','-Command',command],cwd:f.record.cwd,aggregated_output:'Failed to create unified exec process: app runtime provisioning service is unavailable; refusing helper fallback'}}),{type:'response_item',payload:{type:'custom_tool_call_output',call_id:'startup-outer',output:'Script failed'}});
+ const observed=E.extract(rows,f.record,f.task,f.report);assert.equal(observed.status,'command_not_executed');assert.deepEqual(observed.commands,[]);
+ assert.notEqual(V.compare(claim,[{id:'startup-failure',command,exitCode:-1}]).status,'verified');
+ assert.equal(V.verified(f.task),false);assert.equal(V.passed(f.task),false);
+ assert.deepEqual(E.extract(f.rows,f.record,f.task,f.report).commands,[]);
+ const R=require('../src/assignments/report-tool.cjs');
+ assert.equal(R.projectResult({assignment_id:id,outcome:'failed',requests:[],qa:claim},'qa',id,true),null);
+ assert.equal(R.projectResult({assignment_id:id,outcome:'blocked',requests:[]},'qa',id,true).report.outcome,'blocked');
+ const guidance=A.assignmentInstruction(id,'qa',true,'codex',true,[]);
+ assert.match(guidance,/if the command did not actually execute/i);assert.match(guidance,/outcome blocked, requests: \[\], and omit qa/i);assert.match(guidance,/exit -1/i);
+},{exitCode:-1}));

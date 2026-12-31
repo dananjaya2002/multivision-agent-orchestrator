@@ -11,13 +11,15 @@ const {OWNER_MCP_NAMES,isOwnerMcpServer}=require('../config/owner-mcp.cjs');
 const c = require('../common.cjs');
 const root = c.ROOT;
 const schedulerFile = path.join(root,'windows','setup-task.cjs');
-const schedulerAvailable = () => fs.existsSync(schedulerFile);
+const schedulerAvailable = () => [schedulerFile,path.join(root,'windows','Cleanup.js')].every(file=>{
+  try{return fs.statSync(file).isFile();}catch{return false;}
+});
 const schedulerUnavailable = 'Scheduled cleanup integration is not included in this build. Use multivision setup connect or setup disconnect for Codex.';
 const node = process.execPath;
 const powershell = path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
 const bridge = path.join(root,'src','mcp-server.cjs');
 const events = ['SessionStart','SessionEnd'];
-const {ACTIVE_TASKS} = require('../manager.cjs');
+const {ACTIVE_TASKS} = require('../tasks/task-reservations.cjs');
 const json = value => JSON.stringify(value,null,2)+'\n';
 const samePath = (a,b) => a.toLowerCase() === b.toLowerCase();
 const digest = value => value === null ? null : createHash('sha256').update(value).digest('hex');
@@ -112,7 +114,7 @@ async function prepareProjectlessDashboardConfig() {
   const target=c.LOCAL_CONFIG_PATH;
   return c.withStateLock(()=>{
     if(regularFile(target)===null){
-      const settings=require('./first-run.cjs').configOrUninitialized(c)??defaultOrganization();
+      const settings=require('./config-readiness.cjs').configOrUninitialized(c)??defaultOrganization();
       if(settings.projects.length)return false;
       settings.useModelOverrides=true;
       updateFile(target,null,Buffer.from(json(settings)));
@@ -185,7 +187,7 @@ async function init({key,project}) {
     settings.projects=[{key,label:key,path:project}];
     updateFile(target,before,Buffer.from(json(settings)));
   }else{
-    const settings=require('./first-run.cjs').configOrUninitialized(c)??defaultOrganization();
+    const settings=require('./config-readiness.cjs').configOrUninitialized(c)??defaultOrganization();
     await ensureIdle();
     settings.projects=[{key,label:key,path:project}];
     updateFile(target,null,Buffer.from(json(settings)));
@@ -374,7 +376,7 @@ async function confirm(expected) {
 async function ensureIdle(allowInactiveEnding=false, deps=c) {
   const sessions = Object.values(deps.readState().sessions);
   const ending = sessions.filter(session=>session.status==='ending');
-  const blocked = () => new Error('Finish active MultiVision work before changing the integration.');
+  const blocked = () => new Error('Finish active MultiVision work before changing the integration. Run multivision setup blockers for details.');
   if (sessions.some(session=>session.runnerPid===-1 || deps.runnerActive(session.runnerPid) ||
     session.tasks?.some(task=>ACTIVE_TASKS.has(task.state) || task.state==='awaiting_owner_approval' || task.lifecycleRequest!=null))) {
     throw blocked();
@@ -593,6 +595,12 @@ function formatFolderRegistration({key,path:folder,needed,cancelled,registered},
 }
 
 async function run(op,args,context) {
+  if(op==='setup'&&args.length===1&&args[0]==='blockers'){
+    let state;
+    try{state=c.readState();}catch{}
+    return require('./integration-blockers.cjs').summarize(state,{ownerId:c.localOwnerId(),runnerActive:c.runnerActive,
+      processCount:()=>process.platform==='win32'?require('./package-process-inventory.cjs').packageProcesses(root):null});
+  }
   if(op==='setup'&&args[0]==='register-folder')return registerFolder(args.slice(1),context);
   if (op==='init') {
     if (process.platform!=='win32') throw new Error('MultiVision setup requires Windows.');
@@ -608,12 +616,12 @@ async function run(op,args,context) {
     (args.length===1 || args.length===2 && args[1]==='--apply');
   const applying = connect||disconnect?args.length===2:args.length===1&&args[0]==='--apply';
   if (op==='setup' ? !status&&!connect&&!disconnect : args.length&&!applying)
-    throw new Error('Usage: multivision setup status | setup connect [--apply] | setup disconnect [--apply] | install|repair|uninstall [--apply]');
+    throw new Error('Usage: multivision setup status | setup blockers | setup connect [--apply] | setup disconnect [--apply] | install|repair|uninstall [--apply]');
   if (!context && !schedulerAvailable()) {
     if (['install','repair','uninstall'].includes(op)) throw new Error(schedulerUnavailable);
     if (status) {
       const {summary}=await plan(nativeContext(),'connect');
-      const organization=require('./first-run.cjs').configOrUninitialized(c);
+      const organization=require('./config-readiness.cjs').configOrUninitialized(c);
       return {config:organization?c.CONFIG_PATH:null,projects:(organization?.projects||[]).map(({key,path})=>({key,path})),
         files:summary.files.map(({file,state})=>({file,state})),cleanupTask:'unavailable',cleanupTaskReason:schedulerUnavailable};
     }

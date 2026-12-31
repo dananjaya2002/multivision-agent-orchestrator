@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const saved=require('../sessions/saved-role-session.cjs');
+const saved=require('../sessions/codex-transcript.cjs');
 function qaFinal(record,task,home=process.env.CODEX_HOME||path.join(os.homedir(),'.codex')){
  const root=path.join(home,'sessions');
  const matches=[];

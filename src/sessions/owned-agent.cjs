@@ -1,5 +1,5 @@
 'use strict';
-const c=()=>require('../common.cjs'),adapters=require('../agent-adapters.cjs'),projects=require('../project-identity.cjs');
+const c=()=>require('../common.cjs'),adapters=require('../agent-adapters.cjs'),projects=require('../project-directory.cjs');
 function assertIdentity(r,a){
  if(!r||!a||![r.name,r.paneId,r.workspaceId].every(x=>typeof x==='string'&&x.length>0)||a.name!==r.name||a.pane_id!==r.paneId||a.workspace_id!==r.workspaceId)throw new Error('Live Herdr agent identity differs from stored owner record');
  adapters.assertLive(r,a);

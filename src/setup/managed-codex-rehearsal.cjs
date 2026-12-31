@@ -11,7 +11,7 @@ for(const key of Object.keys(env))if(/^(HERDR_|HSO_|CODEX_THREAD_ID$|OPENAI_API_
 delete env.CODEX_HOME;
 const exe=String(env.PATH||env.Path||'').split(p.delimiter).filter(Boolean).map(d=>p.resolve(d,'herdr.exe')).find(x=>{try{return fs.statSync(x).isFile()}catch{return false}});
 const codex=String(env.PATH||env.Path||'').split(p.delimiter).filter(Boolean).map(d=>p.resolve(d,'codex.exe')).find(x=>{try{return fs.statSync(x).isFile()}catch{return false}});
-const privateDir=require('../client-auth.cjs').createPrivateWindowsDirectory;
+const privateDir=require('../private-windows-storage.cjs').createPrivateWindowsDirectory;
 const equal=(a,b)=>a.toLowerCase()===b.toLowerCase();
 function command(args,cwd,settings=env){const r=spawnSync(exe,args,{cwd,env:settings,encoding:'utf8',windowsHide:true,timeout:9000,maxBuffer:256*1024});return {status:r.status,output:r.stdout||''};}
 const {verifyNative}=require('../evidence/managed-codex-proof.cjs');

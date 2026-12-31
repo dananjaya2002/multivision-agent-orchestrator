@@ -1,24 +1,8 @@
 'use strict';
-const fs = require('node:fs');
 const path = require('node:path');
 const {isOwnerMcpServer}=require('../config/owner-mcp.cjs');
 
-function codexExecutable() {
-  const {findExecutable}=require('../setup/preflight.cjs');
-  const candidate=findExecutable(process.platform==='win32'?['codex.exe','codex.cmd']:['codex']);
-  if (!candidate || process.platform!=='win32' || !candidate.toLowerCase().endsWith('.cmd')) return candidate;
-  const arch=process.arch;
-  const triple={x64:'x86_64-pc-windows-msvc',arm64:'aarch64-pc-windows-msvc'}[arch];
-  if (!triple) return null;
-  const scope=path.join(path.dirname(candidate),'node_modules','@openai');
-  const root=path.join(scope,'codex');
-  // The official npm shim points at one of these native package layouts.
-  for (const pkg of [path.join(root,'node_modules','@openai','codex-win32-'+arch),path.join(scope,'codex-win32-'+arch),root]) {
-    const bin=path.join(pkg,'vendor',triple,'bin','codex.exe');
-    try { if(fs.statSync(bin).isFile()) return bin; } catch {}
-  }
-  return null;
-}
+const {codexExecutable}=require('./codex-executable.cjs');
 
 const validName=value=>typeof value==='string' && /^[A-Za-z0-9_-]{1,160}$/.test(value);
 function parseMcpInventory(raw) {
@@ -31,7 +15,7 @@ function parseMcpInventory(raw) {
   }
   return [...records.values()].sort((a,b)=>a.name.localeCompare(b.name));
 }
-async function listMcpServers(cwd,{run=require('../common.cjs').runCommand,executable=codexExecutable(),launchFlags=[],timeoutMs=7000}={}) {
+async function listMcpServers(cwd,{run=require('../process-command.cjs').runCommand,executable=codexExecutable(),launchFlags=[],timeoutMs=7000}={}) {
   if (!executable || !cwd || !path.isAbsolute(cwd)) throw new Error('Codex MCP inventory unavailable for the selected checkout');
   try { return parseMcpInventory(await run(executable,[...launchFlags,'mcp','list','--json'],{cwd,timeoutMs})); }
   catch { throw new Error('Could not verify Codex MCP inventory for this checkout; check Codex configuration.'); }

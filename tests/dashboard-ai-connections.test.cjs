@@ -143,3 +143,36 @@ test('sync current managed route metadata is canonical and rejects ambiguous loc
  assert.equal(create([cfg(8080),cfg(8081)]),null);assert.equal(create([cfg(8080),cfg(8080,4096)]),null);
  assert.equal(create([{...cfg(8080),disabled_providers:['local']}]),null);
 });
+
+test('historical successful probe plus Copilot discovery and missing native registration cannot grant directory execution',async()=>{
+ const commands=[],connection=await checkConnections({runtime:'copilot',platform:'win32',
+  find:names=>join(tmpdir(),names[0]),run:async(bin,args)=>{commands.push([bin,args]);return 'copilot: current (v4)';},
+  roster:async()=>({result:{agents:[]}})});
+ const [provider]=connection.providers;
+ assert.equal(provider.detected,true);assert.equal(provider.integration,'Installed');assert.equal(provider.readiness,'managed_unavailable');
+ // Simulate a stale optimistic direct/read-only result, not real Copilot output.
+ const model='copilot-synthetic-read',optimistic={...provider,readiness:'ready',models:[{id:model}],capabilityBindings:{[model]:'d'.repeat(64)},directReadPassed:true};
+ const diagnostics=require('../dashboard/connections/capability-compatibility.cjs');
+ assert.equal(diagnostics.targetCapability({runtime:'copilot',model,capability:'read',executionPath:'direct',runtimeFingerprint:'d'.repeat(64)}),null);
+ assert.ok(diagnostics.describeCapabilityCompatibility(optimistic,true).models[0].checks.every(r=>!r.runnable));
+ const role={role:'external-reader',harness:'copilot',capability:'read',model,effort:'low'},config={useModelOverrides:true,agents:[{role:'ceo',harness:'codex',model:'lead'},{role:'engineer',harness:'codex',model:'writer'},role]};
+ const directory=require('../src/tasks/directory-team-policy.cjs'),runtime=require('../src/runtimes/agent-adapters.cjs');
+ assert.ok(directory.directoryPlan(config).excluded_roles.includes(role.role));
+ assert.throws(()=>directory.directoryPlan(config,[role.role]),/unavailable/);
+ assert.throws(()=>runtime.resolve('copilot'),/Unsupported agent harness/);
+ assert.throws(()=>runtime.forRecord({harness:'copilot',name:'synthetic-detached',phase:'ready'}),/Unsupported agent harness/);
+ assert.ok(commands.every(([,args])=>args[0]==='integration'));
+});
+test('connection discovery and preflight share the native resolution boundary for an incomplete Windows Codex shim',async t=>{
+ const dir=await mkdtemp(join(tmpdir(),'mv-shim-no-native-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const shim=join(dir,'codex.cmd');await writeFile(shim,'synthetic launcher not executed');
+ const calls=[],find=names=>names.includes('codex.cmd')?shim:join(dir,names[0]);
+ const result=await checkConnections({runtime:'codex',platform:'win32',find,
+  run:async(bin,args)=>{calls.push(args);return 'codex: current (v10)';},roster:async()=>({result:{agents:[]}}),
+  catalog:async()=>{throw Error('No model discovery without verified native executable');}});
+ const [p]=result.providers;assert.equal(p.detected,true);assert.equal(p.native,false);assert.equal(p.readiness,'cli_unverified');assert.deepEqual(p.models,[]);
+ const inspect=require('../src/runtimes/native-runtime-discovery.cjs').inspect;
+ assert.deepEqual(inspect('codex',{platform:'win32',arch:'x64',find}),{detected:true,nativePath:null});
+ assert.deepEqual(inspect('copilot',{find:()=>{throw Error('Detection-only runtime cannot resolve');}}),{detected:false,nativePath:null});
+ assert.deepEqual(calls,[['integration','status']]);
+});

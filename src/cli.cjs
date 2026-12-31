@@ -21,6 +21,7 @@ Connections and diagnostics
   ceo-rehearsal --run                Run the local OpenCode coordination check
   compatibility codex prepare        Prepare a separate managed Codex test login
   setup status                        Show integration status
+  setup blockers                      Explain recorded setup/removal blockers
   setup connect [--apply]             Review or connect only MultiVision in Codex
   setup disconnect [--apply]          Review or remove only MultiVision in Codex
   setup register-folder KEY [--apply] Register the current empty folder without Git
@@ -75,7 +76,7 @@ async function reconcileCeo(args,{stdin,stdout,env}=process) {
  if(review.already_exited)return {session_tag:tag,role:'ceo',already_exited:true};
  stdout.write(JSON.stringify({
   session_tag:tag,status:'ending',workspace_id:review.workspace_id,pane_id:review.pane_id,
-  action:'Record the verified CEO exit and close the session if all managed roles have exited. Retain the workspace and reports.'
+  action:review.action==='finalize_verified_closure'?'Finalize the already verified team closure. Retain the workspace and reports.':'Record the verified CEO exit and close the session if all managed roles have exited. Retain the workspace and reports.'
  },null,2)+'\n');
  const expected='RECONCILE '+suppliedTag;
  const answer=await confirmReconciliation(stdin,stdout,expected);
@@ -98,7 +99,7 @@ async function main(){
  const readOnlyInit=(op==='init'&&['--check','--help'].includes(id))||
   (op==='setup'&&id==='wizard'&&['--check','--help'].includes(rest[0]));
  const recovery=['remove','update','uninstall','doctor','preflight','help','--help','-h'].includes(op)||
-  (op==='setup'&&['status','disconnect'].includes(id))||readOnlyInit;
+  (op==='setup'&&['status','blockers','disconnect'].includes(id))||readOnlyInit;
  if(!compatibility.can_continue&&!recovery){
   const interactive=require('./setup/dashboard-owner.cjs').isOwnerTerminal();
   await nodePolicy.reviewNodeVersion({ask:interactive?nodePolicy.ownerUpdatePrompt():undefined});

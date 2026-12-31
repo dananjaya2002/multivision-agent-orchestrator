@@ -1,7 +1,7 @@
 'use strict';
-const crypto=require('node:crypto'),readline=require('node:readline'),path=require('node:path');
+const readline=require('node:readline'),path=require('node:path');
 const c=require('./common.cjs'),broker=require('./worker-bridge.cjs');
-const NAME='multivision_ceo';
+const {NAME,digest}=require('./ceo-broker-contract.cjs');
 const claimedBindings=new WeakSet();
 const isBound=value=>claimedBindings.has(value);
 const GRANT=/^mvceo_[a-f0-9]{64}$/, HASH=/^[a-f0-9]{64}$/, OPENCODE_ID=/^ses_[A-Za-z0-9_-]{6,128}$/;
@@ -22,10 +22,11 @@ const definitions=[
   request_id:{type:'string',pattern:'^[a-f0-9]{24}$'},decision:{type:'string',enum:['accept','reject','defer']},target_agent_id:{type:'string',pattern:'^[a-f0-9]{16}$',description:'When accepting a capability recommendation or linking completed work, select the eligible pinned member ID.'},completed_assignment_id:{type:'string',pattern:'^[a-f0-9]{24}$',description:'Only when accepting work already done: exact completed assignment ID from its report.'}
  }]
 ];
-const tools=definitions.map(([name,,description,properties])=>({
+const {workflowDefinitions}=require('./tasks/workflow-broker-contract.cjs');
+const toTools=definitions=>definitions.map(([name,,description,properties])=>({
  name,description,inputSchema:{type:'object',properties,required:Object.keys(properties).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)),additionalProperties:false}
 }));
-const digest=grant=>crypto.createHash('sha256').update(grant).digest('hex');
+const tools=toTools(definitions),workflowTools=toTools(workflowDefinitions);
 
 function createSession(env,grant){
  const caller={HERDR_ENV:env.HERDR_ENV,HERDR_PANE_ID:env.HERDR_PANE_ID,HERDR_WORKSPACE_ID:env.HERDR_WORKSPACE_ID};
@@ -58,8 +59,10 @@ function createSession(env,grant){
      native&&task.background&&(!Number.isFinite(Date.parse(task.deadlineAt))||Date.now()>=Date.parse(task.deadlineAt)))
     throw new Error('CEO stdio broker grant is invalid, consumed, or stale');
    require('./project-identity.cjs').assertWorker(task,rec);
+   const workflowFingerprint=task.workflow?.ledger?.plan?.fingerprint;
+   if(Object.hasOwn(task,'workflow')&&(native||!HASH.test(workflowFingerprint||'')))throw Error('Reviewed workflow requires its exact Codex broker');
    if(consume)task.ceoBrokerClaim=hashed;
-   return {taskId:task.id,digest:hashed,terminalId:rec.allocationTerminalId,ordinaryWait:!native&&require("./tasks/task-scope.cjs").coordinatorReports(task),
+   return {taskId:task.id,digest:hashed,terminalId:rec.allocationTerminalId,ordinaryWait:!native&&!workflowFingerprint&&require("./tasks/task-scope.cjs").coordinatorReports(task),...(workflowFingerprint?{workflowFingerprint}:{}),
     ...(native?{runtime:OPEN_CODE_V2,nativeSessionId:rec.opencodeSessionId,model:rec.model,
       profileIdentity:rec.permissionProfileIdentity,approvalProfile:expectedProfile,reportHome}:{})};
   });
@@ -98,12 +101,12 @@ function createSession(env,grant){
     }finally{busy=false;}
     return {...response,result:{protocolVersion:'2025-06-18',
      capabilities:{tools:{listChanged:false}},serverInfo:{name:'multivision-ceo-broker',version:'1'},
-     instructions:'This host-owned stdio broker applies to your assigned task and selected team only. Call list_workers first; request only listed members marked can_request. The tools cannot run shell commands. Worker execution remains in the native runtime under owner-approved scope.'}};
+     instructions:binding?.workflowFingerprint?'This owner-reviewed workflow broker permits only exact graph steps and existing native worker permissions. Call workflow_summary first. Reserve and dispatch one ready attempt at a time, collect exact evidence, never resend an uncertain attempt, and release only verified finished workers. No free-form delegation or shell commands.':'This host-owned stdio broker applies to your assigned task and selected team only. Call list_workers first; request only listed members marked can_request. The tools cannot run shell commands. Worker execution remains in the native runtime under owner-approved scope.'}};
    }catch(e){return {...response,error:{code:-32000,message:e.message}};}
   }
   if(!initialized)return {...response,error:{code:-32000,message:'CEO stdio broker is not authenticated'}};
   if(q.method==='ping')return {...response,result:{}};
-  if(q.method==='tools/list')return {...response,result:{tools:tools.filter(t=>available.some(([name])=>t.name===name)&&(t.name!=='wait_for_worker'||binding?.ordinaryWait===true))}};
+  if(q.method==='tools/list')return {...response,result:{tools:binding?.workflowFingerprint?workflowTools:tools.filter(t=>available.some(([name])=>t.name===name)&&(t.name!=='wait_for_worker'||binding?.ordinaryWait===true))}};
   if(q.method!=='tools/call')return {...response,error:{code:-32601,message:'Unknown method'}};
   const result=(text,isError=false)=>({...response,result:{...(isError?{isError:true}:{}),content:[{type:'text',text}]}});
   const isWait=q.params?.name==='wait_for_worker';
@@ -111,7 +114,7 @@ function createSession(env,grant){
   const wait=isWait?{id:q.id,controller:new AbortController()}:null;
   if(wait)waiting=wait;else busy=true;
   try{
-   const definition=available.find(([name])=>name===q.params?.name),args=q.params?.arguments??{};
+   const definition=(binding?.workflowFingerprint?workflowDefinitions:available).find(([name])=>name===q.params?.name),args=q.params?.arguments??{};
    if(!definition||!args||typeof args!=='object'||Array.isArray(args))throw new Error('Unknown tool or invalid arguments');
    const [,action,,schema]=definition,keys=Object.keys(schema).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)||Object.hasOwn(args,k));
    if(Object.hasOwn(args,'completed_assignment_id')&&!Object.hasOwn(args,'target_agent_id'))throw Error('Provide target_agent_id with completed_assignment_id');
@@ -120,7 +123,8 @@ function createSession(env,grant){
      schema[k].enum&&!schema[k].enum.includes(args[k])||
      args[k].length<(schema[k].minLength??0)||args[k].length>(schema[k].maxLength??Infinity))))
     throw new Error('Invalid scoped tool arguments');
-   if(!listed&&action!=='list')throw new Error('Verify list_workers before dispatching specialists');
+   if(!listed&&action!=='list'&&action!=='summary')throw new Error(binding?.workflowFingerprint?'Verify workflow_summary before dispatching specialists':'Verify list_workers before dispatching specialists');
+   if(binding?.workflowFingerprint){const output=await broker.workflowCommand(action,args,{...caller,ceoMcpBinding:binding});if(action==='summary')listed=true;return result(output);}
    if(native){
     const id=q.params?._meta?.['ai.opencode/sessionID'];
     if(!OPENCODE_ID.test(id||'')||binding&&id!==binding.nativeSessionId)
@@ -130,7 +134,7 @@ function createSession(env,grant){
    let selectedArgs=args;
    if(Object.hasOwn(args,'role')){const st=c.readState(),{task}=broker.assertCeoCaller(st,{...caller,ceoMcpBinding:binding}),scope=require('./tasks/task-scope.cjs');
     if(scope.coordinatorReports(task)&&task.directoryAgentPlan&&!/^[a-f0-9]{16}$/.test(args.role))throw Error('Select the exact agent_id from list_workers, not its display name or role token.');
-    if(/^[a-f0-9]{16}$/.test(args.role))selectedArgs={...args,role:require('./tasks/task-team.cjs').resolveBrokerAgent(task,args.role,role=>scope.allowed(task,role))};
+    if(/^[a-f0-9]{16}$/.test(args.role))selectedArgs={...args,role:require('./tasks/team-review-policy.cjs').resolveBrokerAgent(task,args.role,role=>scope.allowed(task,role))};
    }
    const scopedEnv={...caller,ceoMcpBinding:binding};
    if(action==='wait'&&!binding?.ordinaryWait)throw Error('Worker waiting is available only for the ordinary scoped directory task.');

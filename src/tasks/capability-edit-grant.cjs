@@ -2,36 +2,13 @@
 // Internal owner-dashboard grant for one synthetic OpenCode Edit. Never
 // accepts arbitrary projects, file lists, goals, CLI flags, or agent settings.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const identities=require('../project-identity.cjs');
+const identities=require('../project-directory.cjs');
 const workspace=require('../setup/capability-test-workspace.cjs');
-const planner=require('../../dashboard/connections/test-workspace-managed-edit.cjs');
+const planner=require('./managed-edit-plan.cjs');
 const bindings=require('../runtimes/runtime-binding.cjs');
-const drafts=new WeakMap(),KEY='capability-edit-run.lock',FILE='probe.txt',TTL=295000;
-const hex=(x,n)=>typeof x==='string'&&x.length===n&&/^[a-f0-9]+$/.test(x);
-const fail=()=>{throw Object.assign(Error('The exact synthetic Edit approval expired or changed. Review again.'),{status:409});};
-const lockRoot=data=>path.join(data,'capability-edit-lock');
-const lockFile=data=>path.join(lockRoot(data),KEY);
-function ensurePrivate(data,create=false){
- const dir=lockRoot(data);
- if(create&&!fs.existsSync(dir)){
-  if(process.platform==='win32')require('../client-auth.cjs').createPrivateWindowsDirectory(dir);
-  else fs.mkdirSync(dir,{mode:0o700});
- }
- const stat=fs.lstatSync(dir);
- if(!stat.isDirectory()||stat.isSymbolicLink()||!same(fs.realpathSync.native(dir),dir))fail();
- if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(dir);
- else if(stat.mode&0o077)fail();
-}
-const pathFor=data=>path.join(data,'capability-test-workspace','workspace');
+const {hex,fail,lockFile,pathFor,ensurePrivate,held,activeReservation,release,blocked}=require('./capability-reservation-lock.cjs');
 const same=identities.samePath;
-function readLock(data){
- try{
-  const f=lockFile(data),st=fs.lstatSync(f);
-  ensurePrivate(data);
-  if(!st.isFile()||st.isSymbolicLink()||st.nlink!==1||st.size>2048||!same(fs.realpathSync.native(f),f))return {invalid:true};
-  return JSON.parse(fs.readFileSync(f,'utf8'));
- }catch(e){return e.code==='ENOENT'?null:{invalid:true};}
-}
+const drafts=new WeakMap(),FILE='probe.txt',TTL=295000;
 function reserve({data,ownerId,runId,candidate,workspaceRevision,now=Date.now()}){
  if(!hex(runId,10)||!bindings.validFingerprint(candidate?.fingerprint)||candidate.runtime!=='opencode')fail();
  const ws=workspace.status({data,ownerId});
@@ -42,24 +19,6 @@ function reserve({data,ownerId,runId,candidate,workspaceRevision,now=Date.now()}
  ensurePrivate(data,true);
  fs.writeFileSync(lockFile(data),JSON.stringify(saved),{flag:'wx',mode:0o600});
  return saved;
-}
-function held(data,saved,now=Date.now()){
- const current=readLock(data);
- return !!current&&!current.invalid&&hex(saved?.nonce,48)&&JSON.stringify(current)===JSON.stringify(saved)&&now<saved.expires;
-}
-function activeReservation(data,ownerId,now=Date.now()){
- const saved=readLock(data);
- if(!saved||saved.invalid||saved.schema!==1||!hex(saved.runId,10)||!hex(saved.nonce,48)||saved.ownerId!==ownerId||
-    saved.plan?.ownerId!==ownerId||!same(saved.plan?.workspace?.path,pathFor(data))||
-    !Number.isSafeInteger(saved.expires)||now>=saved.expires)return null;
- return saved;
-}
-function release(data,saved){
- if(!held(data,saved,0))return false;
- fs.unlinkSync(lockFile(data));return true;
-}
-function blocked(data,dir){
- return same(dir,pathFor(data))&&!!readLock(data);
 }
 function overlay({model,ceoModel,projectKey,workspacePath}){
  return {ceoFirst:true,maxActiveSpecialists:2,idleWorkerMinutes:30,useModelOverrides:true,agentStartupTimeoutMs:60000,autoStartHerdrServer:false,
@@ -80,7 +39,7 @@ function ready({data,saved,appData,configPath,sessionId,pinnedEndpoint,now=Date.
  if(!held(data,saved,now)||!same(path.dirname(configPath),path.dirname(appData))||
     !same(path.dirname(path.dirname(appData)),data)||path.basename(path.dirname(appData))!=='capability-edit-'+saved.runId||
     path.basename(appData)!=='state'||path.basename(configPath)!=='organization.json'||
-    !require('../client-auth.cjs').reserved(sessionId)||
+    !require('../session-identity.cjs').reservedClientId(sessionId)||
     typeof pinnedEndpoint!=='string'||!path.isAbsolute(pinnedEndpoint)||
     !pinnedEndpoint.toLowerCase().replaceAll('/','\\').endsWith('\\sessions\\mv-edit-'+saved.runId+'\\herdr.sock'))
    fail();

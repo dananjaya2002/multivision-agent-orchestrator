@@ -3,8 +3,10 @@
 // The ledger is a read model, not an authority: cached status cannot pass a gate.
 // Do not infer owner exclusions or grant permissions from a free-text goal.
 const scope=require('./task-scope.cjs');
+const {latestReleased}=require('../lifecycle/resource-release-records.cjs');
+const {sameWorker}=require('../lifecycle/worker-record-binding.cjs');
 const assignments=require('../assignments/assignment-evidence.cjs');
-const verification=require('../evidence/execution-verification.cjs'),attempts=require('../assignments/assignment-attempts.cjs');
+const verification=require('../evidence/execution-receipts.cjs'),attempts=require('../assignments/assignment-attempts.cjs');
 const SCHEMA=1;
 const SETTLED=new Set(['idle','done']);
 const ROLE=/^[a-z][a-z0-9_-]{0,23}$/;
@@ -32,10 +34,10 @@ function completionGaps(task){
   }
   const pilot=scope.nativeV2(task);
   if(pilot&&(!pilot.directory||scope.requiredRoles(task).includes(pilot.role))){
-   const roles=require('../lifecycle/resource-lifecycle.cjs'),bound=task.assignmentWorkers?.[pilot.role];
-   const released=roles.latestReleased(task,pilot.role);
+   const bound=task.assignmentWorkers?.[pilot.role];
+   const released=latestReleased(task,pilot.role);
    if(!bound||!released||released.assignmentId!==task.assignmentIds?.[pilot.role]||!released.exitVerifiedAt||
-      !roles.sameWorker(bound,released))gaps.push(pilot.role+' verified OpenCode 2.5 worker exit');
+      !sameWorker(bound,released))gaps.push(pilot.role+' verified OpenCode 2.5 worker exit');
   }
   if(scope.coordinatorReports(task)){if(!scope.requiredRoles(task).some(role=>roleRead(task,role)))gaps.push('at least one collected specialist report');}
   else if(editTask(task)&&!handoffReady(task))gaps.push((task.plainFolderEdit||task.directoryWork)?'verified implementation file handoff':'verified Engineer Git handoff');
@@ -48,6 +50,7 @@ function completionGaps(task){
   if(!qaValid(task))gaps.push('passing QA execution evidence for current handoff');
  }
  if(task.scopeViolation)gaps.push('unexpected checkout changes require owner inspection');
+ if(Object.hasOwn(task,'workflow')&&!require('./workflow-completion.cjs').valid(task))gaps.push(task.workflow?.completionFailure||'reviewed workflow native evidence and worker release gate pending');
  return [...new Set(gaps)];
 }
 function row(id,label,role,dependencies,status,reason,evidence=[],observedAt=null,gate=false){
@@ -133,9 +136,9 @@ function deriveScoped(task){
  if(fixed){
   const proof=task.assignmentResults?.qa?.nativeQaEvidence;
   const verified=assignments.completed(task,'qa')&&assignments.hasFixedQa(task,'qa',proof);
-  const exit=require('../lifecycle/resource-lifecycle.cjs').latestReleased(task,'qa');
+  const exit=latestReleased(task,'qa');
   const bound=task.assignmentWorkers?.qa;
-  const exited=!!(exit&&bound&&exit.assignmentId===task.assignmentIds?.qa&&exit.exitVerifiedAt&&require('../lifecycle/resource-lifecycle.cjs').sameWorker(bound,exit));
+  const exited=!!(exit&&bound&&exit.assignmentId===task.assignmentIds?.qa&&exit.exitVerifiedAt&&sameWorker(bound,exit));
   const final=verified&&exited;
   rows.push(row('fixed_qa','Fixed synthetic QA check','qa',['role_report:qa'],final?proof.outcome:TERMINAL.has(task.state)?'blocked':'pending',
    final?'Verified fixed fixture check and owned worker exit. No shell command ran.':'Await the native fixture receipt and verified exit of the same QA worker.',
@@ -152,6 +155,7 @@ function deriveScoped(task){
  }
  if(task.lifecycleRequest)rows.push(row('lifecycle_request','Pending specialist lifecycle request','orchestrator',[],'running','A broker allocation, replacement or release is still pending',[],task.lifecycleRequest.at,true));
  if(task.scopeViolation)rows.push(row('scope_integrity','Checkout integrity','orchestrator',[],'blocked','Unexpected checkout changes require owner inspection',[],null,true));
+ if(task.workflow){const sealed=require('./workflow-completion.cjs').valid(task);rows.push(row('workflow_verified','Reviewed workflow evidence and releases','orchestrator',[],sealed?'passed':TERMINAL.has(task.state)?'blocked':'pending',sealed?'Exact native step receipts, final checkout and verified worker exits recorded at settlement; not proof of correctness':task.workflow.completionFailure||'Await final workflow evidence and verified exits',sealed?[{kind:'workflow_completion',ref:'workflow.completion',fingerprint:task.workflow.completion.fingerprint,assurance:'native_receipts_and_final_checkout'}]:[],task.workflow.completion?.verifiedAt,true));}
  const gaps=completionGaps(task);
  rows.push(row('report_recorded','Persistent report recorded','orchestrator',[],task.reportPath?'passed':TERMINAL.has(task.state)?'blocked':'pending',task.reportPath?'Report path recorded; claims still require review':'No persistent report path recorded',task.reportPath?[{kind:'report_reference',ref:'reportPath',assurance:'path_recorded'}]:[],task.settledAt));
  const ready=task.state==='needs_review'&&SETTLED.has(task.ceoStatus)&&!gaps.length&&!!task.reportPath;
@@ -190,6 +194,7 @@ function materialize(task,now=null){
 function syncTrackedTasks(state,now=new Date().toISOString()){
  for(const s of Object.values(state.sessions||{}))for(const t of s.tasks||[]){
   if(t.milestoneSchema!==SCHEMA)continue; // leave old historical records untouched
+  if(t.workflow)require('./workflow-status.cjs').reconcileCancellation(t,now);
   const v=materialize(t,now);
   t.milestoneLedger={schema:SCHEMA,rows:v.rows};
  }

@@ -1,0 +1,81 @@
+'use strict';
+// Durable report artifact I/O has no dependency on task projection or runtime policy.
+const fs=require('node:fs'),path=require('node:path');
+const {readVerified}=require('../verified-file.cjs');
+const {DATA_DIR}=require('../data-paths.cjs');
+const {sessionTag}=require('../session-identity.cjs');
+const {samePath}=require('../path-comparison.cjs');
+const ROOT=path.join(DATA_DIR,'reports');
+function directory(task){
+ if(!task||!(/^[a-z0-9-]{2,40}$/).test(task.projectKey)||!(/^[a-f0-9]{10}$/).test(task.id))
+  throw new Error('Invalid task identity for report storage');
+ const d=new Date(task.createdAt);
+ if(!Number.isFinite(d.getTime()))throw new Error('Invalid task creation date');
+ const yyyy=String(d.getUTCFullYear()),mm=String(d.getUTCMonth()+1).padStart(2,'0'),dd=String(d.getUTCDate()).padStart(2,'0');
+ const hhmmss=[d.getUTCHours(),d.getUTCMinutes(),d.getUTCSeconds()].map(v=>String(v).padStart(2,'0')).join('');
+ return path.join(ROOT,task.projectKey,yyyy,mm,dd,hhmmss+'Z-'+task.id);
+}
+function safeDirectory(dir,create=false){
+ const base=path.resolve(DATA_DIR),target=path.resolve(dir),relative=path.relative(base,target);
+ if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw new Error('Report directory is outside owned storage');
+ if(create)fs.mkdirSync(base,{recursive:true,mode:0o700});
+ const canonicalBase=fs.realpathSync.native(base);let current=base,expected=canonicalBase;
+ for(const segment of relative.split(path.sep)){
+  current=path.join(current,segment);expected=path.join(expected,segment);
+  if(create){try{fs.mkdirSync(current,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}}
+  const st=fs.lstatSync(current);
+  if(!st.isDirectory()||st.isSymbolicLink()||!samePath(fs.realpathSync.native(current),expected))throw new Error('Report directory is not owned regular storage');
+ }
+ return {target,canonical:expected};
+}
+function ensure(task){return safeDirectory(directory(task),true).target;}
+function readFile(dir,file,validName,max=8*1024*1024){
+ if(typeof file!=='string'||!path.isAbsolute(file)||!validName(path.basename(file))||!samePath(path.dirname(file),dir))throw new Error('Report path is not owned by this task');
+ try{
+  // The configured data base can itself use a Windows short path or junction.
+  // Verify every descendant before resolving the exact canonical file name;
+  // never canonicalize an untrusted report path or accept a linked leaf.
+  const owned=safeDirectory(dir);
+  try{return readVerified(path.join(owned.canonical,path.basename(file)),{maxBytes:max}).bytes.toString('utf8');}
+  catch(error){if(error.code)throw error;throw new Error('Owned report file identity changed or could not be verified',{cause:error});}
+ }catch(e){if(e.code==='ENOENT')return null;throw e;}
+}
+function readFinal(task,session){
+ if(!task.reportPath)return '';
+ let dir=directory(task);
+ if(!task.projectIdentity&&session&&session.tag===sessionTag(session.id)&&!samePath(path.dirname(task.reportPath),dir))dir=path.join(ROOT,session.tag,task.id);
+ return readFile(dir,task.reportPath,n=>n==='REPORT.md')||'';
+}
+function readWorker(task,role,file){
+ if(!/^[a-z][a-z0-9_-]{0,23}$/.test(role))throw new Error('Invalid owned report role');
+ const result=readFile(directory(task),file,n=>n.startsWith(role+'-read-')&&/^\d+\.txt$/.test(n.slice(role.length+6)),2*1024*1024);
+ if(result===null)throw new Error('Owned worker report unavailable');return result;
+}
+function writeOwned(task,name,content){
+ if(typeof content==='string')content=content.replace(/mvceo_[a-f0-9]{64}/g,'[redacted broker grant]');
+ if(!/^(?:REPORT\.md|[a-z][a-z0-9_-]{0,23}\.txt)$/.test(name))throw new Error('Invalid owned report name');
+ const dir=ensure(task),file=path.join(dir,name),temp=path.join(dir,'.capture-'+require('node:crypto').randomBytes(12).toString('hex'));
+ if(Buffer.byteLength(content)>8*1024*1024)throw new Error('Owned report exceeds size bound');
+ try{fs.writeFileSync(temp,content,{encoding:'utf8',mode:0o600,flag:'wx'});fs.renameSync(temp,file);}finally{fs.rmSync(temp,{force:true});}
+ return file;
+}
+function workerCapture(task,role,content){
+ if(!/^[a-z][a-z0-9_-]{0,23}$/.test(role))throw new Error('Invalid report role');
+ const dir=ensure(task),stamp=Date.now();
+ // Never overwrite an earlier attempt's captured evidence, even if two reads
+ // complete in the same millisecond.
+ for(let i=0;i<100;i++){
+  const file=path.join(dir,role+'-read-'+(stamp+i)+'.txt');
+  try{fs.writeFileSync(file,content,{encoding:'utf8',mode:0o600,flag:'wx'});return file;}catch(e){if(e.code!=='EEXIST')throw e;}
+ }
+ throw new Error('Report capture name collision limit reached');
+}
+function gitState(task,checkpoint){
+ if(!checkpoint)return null;
+ const dir=ensure(task),file=path.join(dir,'git-state.json');
+ const safe={branch:checkpoint.branch||null,head:checkpoint.head||null,dirty:!!checkpoint.dirty,
+  tracked_changes:checkpoint.trackedChanges??null,untracked_files:checkpoint.untrackedFiles??null,
+  fingerprint:checkpoint.fingerprint||null,recorded_at:checkpoint.recordedAt||null};
+ fs.writeFileSync(file,JSON.stringify(safe,null,2)+'\n',{encoding:'utf8',mode:0o600});return file;
+}
+module.exports={ROOT,directory,ensure,workerCapture,gitState,readFinal,readWorker,writeOwned};

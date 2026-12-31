@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path');
-const c=require('../common.cjs');
+const transport=require('./herdr-transport.cjs');
 function launchEvidence(rec){
  if(!rec.startupDiagnosticsDir)return null;
  const files=fs.readdirSync(rec.startupDiagnosticsDir).filter(n=>n.startsWith(rec.role+'-startup-')&&n.endsWith('.jsonl')).sort((a,b)=>Number(b.match(/-(\d+)\.jsonl$/)?.[1])-Number(a.match(/-(\d+)\.jsonl$/)?.[1]));
@@ -27,17 +27,17 @@ function verifyExitTarget(rec,evidence,all,pane,info,explanation,screen){
  if(!['codex.exe','codex','node.exe','node'].includes(executable)||
   executable.startsWith('node')&&!argv.some(arg=>/(?:^|[\\/])codex\.js$/i.test(arg)))return false;
  if(explanation?.state!=='idle'||explanation.visible_blocker!==false||explanation.visible_working!==false)return false;
- if(!/[›>]\s*Ask Codex to do anything/i.test(screen)||/Waiting for startup|keep & next/i.test(screen)||c.interactiveBlocker(screen))return false;
+ if(!/[›>]\s*Ask Codex to do anything/i.test(screen)||/Waiting for startup|keep & next/i.test(screen)||transport.interactiveBlocker(screen))return false;
  return true;
 }
-async function inspect(rec){
+async function inspect(rec,{herdr=transport.herdr,readHerdrPane=transport.readHerdrPane}={}){
  const evidence=launchEvidence(rec);if(!evidence)return false;
- const all=(await c.herdr(['agent','list'],{timeoutMs:3000})).result?.agents;
- const pane=(await c.herdr(['pane','get',rec.paneId],{timeoutMs:3000})).result?.pane;
- const info=(await c.herdr(['pane','process-info','--pane',rec.paneId],{timeoutMs:3000})).result?.process_info;
- const response=await c.herdr(['agent','explain',rec.paneId,'--json'],{timeoutMs:3000});
+ const all=(await herdr(['agent','list'],{timeoutMs:3000})).result?.agents;
+ const pane=(await herdr(['pane','get',rec.paneId],{timeoutMs:3000})).result?.pane;
+ const info=(await herdr(['pane','process-info','--pane',rec.paneId],{timeoutMs:3000})).result?.process_info;
+ const response=await herdr(['agent','explain',rec.paneId,'--json'],{timeoutMs:3000});
  const explanation=response.result?.explain||response.result||response;
- const screen=await c.readHerdrPane(rec.paneId,'visible',50,{timeoutMs:3000});
+ const screen=await readHerdrPane(rec.paneId,'visible',50,{timeoutMs:3000});
  return verifyExitTarget(rec,evidence,all,pane,info,explanation,screen);
 }
 module.exports={launchEvidence,verifyExitTarget,inspect};

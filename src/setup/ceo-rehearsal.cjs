@@ -5,7 +5,7 @@ const {spawn,spawnSync}=require('node:child_process'),{setTimeout:sleep}=require
 const source=p.resolve(__dirname,'../..');
 function herdrCommand(exe,env,cwd,args){
  const r=spawnSync(exe,args,{cwd,env,encoding:'utf8',windowsHide:true,timeout:8500,maxBuffer:256*1024});
- if(r.error)throw Error('Herdr command could not finish.');
+ if(r.error)throw Object.assign(Error('Herdr command could not finish.'),{code:r.error.code});
  return {status:r.status,output:r.stdout||''};
 }
 function cleanEnvironment(){
@@ -84,11 +84,19 @@ function verifyStoredProof(result,marker,readWorker){
    crypto.createHash('sha256').update(ceo).digest('hex')===proof.reportSha256;
  }catch{return false;}
 }
-async function waitForOwnedStop(status,owned,pause=sleep){
- for(const delay of [0,200,400,600,1000,1600,2000]){
+async function waitForOwnedStop(status,owned,pause=sleep,now=()=>performance.now()){
+ // A stop receipt and actual process exit may be separated by a slow native
+ // shutdown. Retry only read-only observation of the original named endpoint.
+ const deadline=now()+18000;
+ for(const delay of [0,200,400,600,1000,1600,2000,3000,4000,5000]){
+  if(now()+delay>=deadline)break;
   if(delay)await pause(delay);
-  const view=status();
+  if(now()>=deadline)break;
+  let view;
+  try{view=status();}
+  catch(error){if(error?.code!=='ETIMEDOUT')throw error;continue;}
   if(!owned(view))throw Error('The test Herdr endpoint changed during cleanup.');
+  if(now()>deadline)break;
   if(/status: not running/.test(view))return;
  }
  throw Error('Separate Herdr cleanup was not verified.');
@@ -116,7 +124,7 @@ async function main(args,{dashboard=false,isCancelled=()=>false}={}){
  const conf=p.join(root,'herdr.toml'),session='mv-ceo-check-'+crypto.randomBytes(5).toString('hex');
  const marker='MV-'+crypto.randomBytes(4).toString('hex').toUpperCase();
  const env={...cleanEnvironment(),HSO_HERDR_BIN:exe,HERDR_SESSION:session,HERDR_CONFIG_PATH:conf,HSO_CONFIG:config,HSO_DATA_DIR:stateDir};
- require('../client-auth.cjs').createPrivateWindowsDirectory(root);
+ require('../private-windows-storage.cjs').createPrivateWindowsDirectory(root);
  fs.mkdirSync(stateDir);fs.mkdirSync(project);
  const defaults=herdrCommand(exe,cleanEnvironment(),root,['--default-config']);
  if(defaults.status!==0||!defaults.output.trim())throw Error('Cannot load the Herdr default for this separate test.');

@@ -37,3 +37,21 @@ test('larger native exports are opt-in, with explicit fail-closed output bounds'
  await assert.rejects(runCommand(process.execPath,args,{maxStdoutChars:1000}),/output limit exceeded/);
  assert.throws(()=>runCommand(process.execPath,args,{maxStdoutChars:2**30}),/Invalid process output limit/);
 });
+
+test('Windows PATH values have deterministic precedence and child normalization does not mutate other environment data',()=>{
+ const p=require('../src/windows-path-environment.cjs'),env={PATH:'',Path:'C:\\Preferred Path',pAtH:'C:\\Stale Path',SystemRoot:'C:\\Windows',KEEP:'synthetic'};
+ assert.equal(p.pathValue(env,'win32'),'C:\\Preferred Path');
+ const normalized=p.normalizePathEnv(env,'win32');
+ assert.deepEqual(normalized,{SystemRoot:'C:\\Windows',KEEP:'synthetic',PATH:'C:\\Preferred Path'});
+ assert.equal(env.Path,'C:\\Preferred Path');assert.equal(env.PATH,'');
+ assert.equal(p.normalizePathEnv(env,'linux'),env);
+ const mutable={...env};p.writePath(mutable,'C:\\New Path','win32');
+ assert.deepEqual(mutable,{SystemRoot:'C:\\Windows',KEEP:'synthetic',PATH:'C:\\New Path'});
+});
+test('actual Windows child process receives only the effective PATH when supplied duplicate spellings',{skip:process.platform!=='win32'},async()=>{
+ const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toLowerCase()!=='path'));
+ Object.assign(env,{PATH:'',Path:'C:\\Synthetic Local Path'});
+ const result=JSON.parse(await runCommand(process.execPath,['-e',"console.log(JSON.stringify({value:process.env.PATH,keys:Object.keys(process.env).filter(k=>k.toLowerCase()==='path')}))"],{env}));
+ assert.equal(result.value,'C:\\Synthetic Local Path');assert.equal(result.keys.length,1);
+ assert.equal(env.PATH,'');assert.equal(env.Path,'C:\\Synthetic Local Path');
+});

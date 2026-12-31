@@ -1,16 +1,9 @@
 'use strict';
-const fs=require('node:fs'),path=require('node:path');
+const fs=require('node:fs');
 const c=require('../common.cjs');
-const {configOrUninitialized,nextStep}=require('./first-run.cjs');
+const {configOrUninitialized,nextStep}=require('./config-readiness.cjs');
 const {assessNodeVersion}=require('./node-version-policy.cjs');
-function findExecutable(names,env=process.env) {
- const parts=String(env.PATH||env.Path||'').split(path.delimiter).filter(Boolean);
- for(const directory of parts)for(const name of names){
-  const candidate=path.join(directory,name);
-  try{if(fs.statSync(candidate).isFile())return candidate;}catch{}
- }
- return null;
-}
+const {findExecutable,findNativeExecutable}=require('../executable-discovery.cjs');
 // The runtime is independent of project initialization. An empty roster still
 // proves the selected local Herdr endpoint answered.
 async function inspectHerdr(herdr=c.herdr){
@@ -27,13 +20,16 @@ async function inspectHerdr(herdr=c.herdr){
 // or agents, asks for elevated access, or reads capability keys.
 async function check(options={}) {
  const cfg=configOrUninitialized(c);
- const lookup=options.lookup||findExecutable,adapters=require('../agent-adapters.cjs');
- const {findOpenCode}=require('../runtimes/opencode-executable.cjs');
+ const lookup=options.lookup||findNativeExecutable,platform=options.platform||process.platform,adapters=require('../agent-adapters.cjs');
+ const {inspect}=require('../runtimes/native-runtime-discovery.cjs');
  const capabilities=cfg?adapters.list():[];
  const harnesses=cfg?capabilities.map(info=>info.harness):['codex','opencode'];
- const installed=harnesses.map(harness=>({harness,binary_present:harness==='opencode'?!!findOpenCode({find:lookup}):!!lookup(adapters.resolve(harness).executableNames())}));
+ const installed=harnesses.map(harness=>{
+  const binary=inspect(harness,{platform,find:lookup});
+  return {harness,binary_present:!!binary.nativePath,...(binary.detected&&!binary.nativePath?{launcher_detected:true,binary_reason:'native_executable_unresolved'}:{})};
+ });
  const codex=installed.find(x=>x.harness==='codex')?.binary_present;
- const herdr=process.env.HSO_HERDR_BIN||lookup(process.platform==='win32'?['herdr.exe','herdr.cmd']:['herdr']);
+ const herdr=process.env.HSO_HERDR_BIN||lookup(platform==='win32'?['herdr.exe','herdr.cmd']:['herdr']);
  const connection=await inspectHerdr(options.herdr);
  const node=options.nodeVersion||process.version,nodeCompatibility=assessNodeVersion(node);
  const runtime={node,node_compatibility:nodeCompatibility,harness_binaries:installed,codex_binary_present:!!codex,herdr_binary_present:!!herdr,...connection};

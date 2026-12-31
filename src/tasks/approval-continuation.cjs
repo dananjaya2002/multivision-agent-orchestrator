@@ -1,5 +1,5 @@
 'use strict';
-const c=require('../common.cjs');
+const {sleep:defaultSleep}=require('../time.cjs');
 // Observe a paused CEO without sending input or answering its approval dialog.
 async function follow(initial,options){
  if(initial?.agent?.agent_status!=='blocked')return initial;
@@ -7,7 +7,7 @@ async function follow(initial,options){
  await options.update('blocked');
  while(Date.now()<deadline){
   if(!await options.active())throw new Error('Owner ended the session during approval; no prompt was resent');
-  await (options.sleep||c.sleep)(options.intervalMs??1000);
+  await (options.sleep||defaultSleep)(options.intervalMs??1000);
   const live=await options.observe();
   const r=options.record;
   if(!live||live.name!==r.name||live.pane_id!==r.paneId||live.workspace_id!==r.workspaceId)
@@ -28,7 +28,7 @@ function pendingWorkers(task){
 // A coordinator may finish its turn while an owned specialist is still
 // waiting for a native permission. Observe the same assignment; never resend.
 async function followWorker(options){
- const now=options.now||Date.now,sleep=options.sleep||c.sleep;
+ const now=options.now||Date.now,sleep=options.sleep||defaultSleep;
  let previous;
  while(now()<options.deadline){
   if(!await options.active())throw new Error('Owner cancelled while specialist approval was pending');

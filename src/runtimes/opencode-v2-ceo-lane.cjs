@@ -2,8 +2,8 @@
 
 // Scoped OpenCode CEO lane: one read-only task and one Codex reader.
 // The dashboard must not present this as an assignable capability without E2E proof.
-const {validManagedModel}=require('./opencode-model.cjs');
-const profiles=require('../config/permission-profiles.cjs');
+const {configuredOpenCodeCoordinator:configured}=require('./runtime-policy.cjs');
+const profiles=require('../config/capability-policy.cjs');
 const OPEN_CODE_V2='opencode-v2';
 const path=require('node:path'),os=require('node:os');
 const actions=Object.freeze(['list_workers','request_worker','delegate_worker','worker_status','read_worker_report']);
@@ -24,13 +24,6 @@ function matchesApprovalProfile(record,task,expected){
   (expected===undefined||expected===profile);
 }
 
-function configured(agent){
- return agent?.role==='ceo'&&profiles.supportsLegacyLane(agent)&&profiles.capabilitiesFor(agent).includes('delegate')&&agent.harness==='opencode'&&agent.ceoBrokerMcp===true&&
-  agent.opencodeReviewed===true&&agent.appsEnabled===false&&agent.ceoBrokerRoutineApprovals!==true&&
-  !Object.hasOwn(agent,'permissionProfile')&&!agent.mcpSelectionOnly&&
-  !Object.values(agent.mcpServers||{}).some(Boolean)&&validManagedModel(agent.model);
-}
-
 function scoped(config,scope){
  const ceo=config.agents.find(a=>a.role==='ceo');
  if(!configured(ceo)||!scope||scope.implementation!==false||scope.testing!==false||scope.opencode_read||scope.opencode_edit||
@@ -44,7 +37,7 @@ function scoped(config,scope){
 }
 
 function brokerProfile(record,task,grant,configPath,dataDir,env=process.env){
- const {digest}=require('../ceo-broker-mcp.cjs');
+ const {digest}=require('../ceo-broker-contract.cjs');
  if(!task||record.role!=='ceo'||record.harness!=='opencode'||record.opencodeV2?.ceo!==true||
     record.opencodeV2.taskId!==task.id||record.brokerMcp?.taskId!==task.id||record.brokerMcp.runtime!==OPEN_CODE_V2||
     !matchesApprovalProfile(record,task)||!/^mvceo_[a-f0-9]{64}$/.test(grant||'')||

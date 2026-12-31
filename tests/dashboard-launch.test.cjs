@@ -18,9 +18,12 @@ test('first owner dashboard launch keeps every configured project and never chan
  fs.writeFileSync(source,bytes);
  // Neither a scoped task nor a running server is necessary to open the dashboard.
  fs.writeFileSync(path.join(data,'state.json'),JSON.stringify({version:4,sessions:{retained:{id:'retained-session',status:'ending',tasks:[]}}}));
- fs.writeFileSync(preload,'Object.defineProperty(process.stdin,"isTTY",{value:true});Object.defineProperty(process.stdout,"isTTY",{value:true});'+
-  'require('+JSON.stringify(path.join(root,'src','common.cjs'))+').runCommand=async()=>JSON.stringify({status:"stopped",running:false});');
- const env={...process.env,HSO_DATA_DIR:data,HSO_TEST_MODE:'1',HSO_CLIENT_CREDENTIAL_FILE:''};
+  fs.writeFileSync(preload,'Object.defineProperty(process.stdin,"isTTY",{value:true});Object.defineProperty(process.stdout,"isTTY",{value:true});');
+  // Pin the test-only Herdr executable seam; the old common export no longer
+  // reaches taskEnvironment after runtime discovery was extracted.
+  const mockHerdr=path.join(dir,'stopped-herdr.cjs');
+  fs.writeFileSync(mockHerdr,'console.log(JSON.stringify({status:"stopped",running:false}));');
+  const env={...process.env,HSO_DATA_DIR:data,HSO_TEST_MODE:'1',HSO_MOCK_HERDR:mockHerdr,HSO_CLIENT_CREDENTIAL_FILE:''};
  for(const k of ['HSO_CONFIG','HERDR_ENV','HERDR_PANE_ID','HERDR_WORKSPACE_ID','HERDR_TAB_ID','HERDR_SESSION','HERDR_SOCKET_PATH'])delete env[k];
  const cli=path.join(root,'src','cli.cjs'),common=path.join(root,'src','common.cjs');
  const local=spawnSync(process.execPath,['-e','console.log(require('+JSON.stringify(common)+').LOCAL_CONFIG_PATH)'],{cwd:dir,env,encoding:'utf8'}).stdout.trim();

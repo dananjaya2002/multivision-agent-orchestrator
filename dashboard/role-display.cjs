@@ -1,6 +1,6 @@
 'use strict';
 const {config, roleInstructionParts, ownerGuidanceText} = require('../src/common.cjs');
-const profiles = require('../src/config/permission-profiles.cjs');
+const profiles = require('../src/config/capability-policy.cjs');
 
 function describeRoles() {
   const {agents, useModelOverrides} = config();

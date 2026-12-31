@@ -1,7 +1,7 @@
 'use strict';
 // Owner-approved global vocabulary: each entry is one exact literal invocation.
 // The list is not a shell execution permit. Native runtimes remain authoritative.
-const {CAPABILITIES,capabilitiesFor}=require('./permission-profiles.cjs');
+const {CAPABILITIES,capabilitiesFor}=require('./capability-policy.cjs');
 const DIRECTORY_FILE_POLICY='owner-approved-capability-v1';
 const own=(o,k)=>!!o&&Object.hasOwn(o,k);
 const exact=(o,k)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===[...k].sort().join(',');

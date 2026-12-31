@@ -2,14 +2,13 @@
 // Observe only the native-owner-authorized one-file OpenCode handoff from
 // this exact test plan. Never submit jobs or change harness/agent settings.
 const crypto=require('node:crypto');
-const identity=require('../../src/project-identity.cjs');
+const identity=require('../../src/project-directory.cjs');
 const scope=require('../../src/tasks/task-scope.cjs');
 const assignment=require('../../src/assignments/assignment-evidence.cjs');
 const resources=require('../../src/lifecycle/resource-lifecycle.cjs');
-const {validFingerprint}=require('./runtime-binding.cjs');
+const {target,matchesTarget,prepare,prompt}=require('../../src/tasks/managed-edit-plan.cjs');
 const sha=value=>crypto.createHash('sha256').update(value).digest('hex');
 const role='engineer', file='probe.txt', qa='check-fixture.cjs';
-const WAIT=10*60*1000;
 const completed=new Set(['reported','completed']);
 const settled=new Set([...completed,'needs_review','needs_attention','incomplete','failed','cancelled']);
 const unavailable={
@@ -17,27 +16,6 @@ const unavailable={
  test:'Managed Run checks is unavailable: the normal QA handoff cannot limit native execution to the approved fixed check with an assignment-bound exit receipt. A direct or manual check is not a managed pass.',
  opencode:'Select the already assigned, reviewed OpenCode Engineer model and refresh AI Connections. This route also needs the existing scoped Codex coordinator; it does not change either role.'
 };
-function target({cfg,runtime,model,fingerprint}={}){
- if(runtime!=='opencode'||!validFingerprint(fingerprint)||cfg?.useModelOverrides!==true||
-    !require('../../src/runtimes/opencode-v2-managed.cjs').eligibleEngineer(cfg))return null;
- const eng=cfg.agents.find(a=>a.role===role),ceo=cfg.agents.find(a=>a.role==='ceo');
- if(eng?.model!==model||ceo?.harness!=='codex'||!ceo.model||ceo.ceoBrokerMcp!==true||
-    ceo.appsEnabled!==false||ceo.mcpSelectionOnly!==true||Object.values(ceo.mcpServers||{}).some(Boolean))return null;
- return {runtime,model,fingerprint,ceoModel:ceo.model,
-  settings:sha(JSON.stringify([ceo,eng,cfg.useModelOverrides]))};
-}
-const matchesTarget=(a,b)=>!!a&&!!b&&['runtime','model','fingerprint','ceoModel','settings'].every(k=>a[k]===b[k]);
-function prepare(ownerId,ws,selected,now=Date.now(),ids=identity){
- if(!ws?.approved||ws.state!=='ready'||ws.mode!=='fixture'||ws.fixtureFile!==file||!selected)return null;
- const nonce=crypto.randomBytes(12).toString('hex');
- const goal='MultiVision managed edit check '+nonce+': Change only probe.txt from "'+ws.baseline+'" to "'+ws.expectedEdit+
-  '". Preserve the final newline. Do not edit the check script, create files, or run any commands or tests. The coordinator must collect the Engineer report and verify that this exact worker exited.';
- return Object.freeze({ownerId,workspace:ids.directory(ws.workspacePath),selected,goal,
-  before:sha(ws.baseline+'\n'),after:sha(ws.expectedEdit+'\n'),issued:now,deadline:now+WAIT});
-}
-function prompt(plan){
- return 'Hand this task to MultiVision, not a direct Codex edit. Call multivision_edit_here with existing_files exactly ["probe.txt"] and the goal below verbatim. Use only the current chat’s native authorization flow; do not ask for or expose session credentials. If the approval does not name the dedicated test folder, stop.\n\n'+plan.goal;
-}
 function verify(plan,ws,selected,state,now=Date.now(),deps={}){
  const ids=deps.identity||identity,readArchive=deps.readArchive||resources.readArchive;
  const answer=(status,reason,taskId)=>({status,reason,...(taskId?{taskId}:{})});

@@ -37,7 +37,7 @@ async function inspect(layout) {
  for(const rec of layout.panes){
   const pane=(await c.herdr(['pane','get',rec.paneId],{timeoutMs:3000})).result?.pane;
   const info=(await c.herdr(['pane','process-info','--pane',rec.paneId],{timeoutMs:3000})).result?.process_info;
-  require('../reconcile-exited-worker.cjs').verifyShell({...rec,workspaceId:layout.workspaceId},relevant,pane,info);
+  require('./worker-exit-proof.cjs').verifyShell({...rec,workspaceId:layout.workspaceId},relevant,pane,info);
   if(rec.terminalId&&pane.terminal_id!==rec.terminalId)throw new Error('Pane terminal changed during inspection');
   if(rec.cwd&&(!pane.cwd||path.resolve(rec.cwd).toLowerCase()!==path.resolve(pane.cwd).toLowerCase()))throw new Error('Pane launch directory changed during inspection');
   if(!rec.shellPid||!rec.shellOutputHash||info.shell_pid!==rec.shellPid)throw new Error('Original idle shell was not recorded or has changed');
@@ -199,7 +199,7 @@ async function currentIdleTopology(record,{allowRelocated=false}={}){
    continue;
   }
   if(pane.restore_error)throw new Error('Restored pane process state is inconsistent; inspect it manually.');
-  const pid=require('../reconcile-exited-worker.cjs').observeIdleShell({...rec,workspaceId:layout.workspaceId},agents,pane,info);
+  const pid=require('./worker-exit-proof.cjs').observeIdleShell({...rec,workspaceId:layout.workspaceId},agents,pane,info);
   const output=await c.readHerdrPane(rec.paneId,'recent-unwrapped',220,{timeoutMs:5000});
   evidence.push([rec.paneId,pane.terminal_id,pid,normalize(pane.cwd),outputHash(output)]);
  }

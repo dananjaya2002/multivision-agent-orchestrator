@@ -76,7 +76,7 @@ async function verify({operation,model,coordinator,session,task,workspace,ownerI
     d.evidence.parseReport(text,id,role)?.outcome!=='completed'||sha(text)!==attempt[0].reportSha256||text!==d.resources.readArchive(task,release)||
     !d.store.readFinal(task,session))return false;
  if(deps)return d.ceoProof(task,marker);
- const transcript=require('../sessions/saved-role-session.cjs').findTranscript(ceo.codexSessionId||ceo.nativeSessionId,workspace,process.env.CODEX_HOME);
+ const transcript=require('../sessions/codex-transcript.cjs').findTranscript(ceo.codexSessionId||ceo.nativeSessionId,workspace,process.env.CODEX_HOME);
  return !!transcript&&d.ceoProof(transcript,task.id,marker);
 }
 module.exports={verify,roleFor,file,projectKey,capturedCeo};

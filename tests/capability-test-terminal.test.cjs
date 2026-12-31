@@ -201,3 +201,10 @@ test('expired or multiple task pins never derive a context',async()=>{
  f.context.state.sessions[other]={...f.session,id:other,tasks:[t],ceo:role};
  assert.equal(await mod.findWorkspaceContext(f.input,f.deps),null);assert.equal(f.calls.length,0);
 });
+
+test('runner allocation binding has no terminal-control or owned-agent dependency',()=>{
+ const {spawnSync}=require('node:child_process'),path=require('node:path');
+ const script="const assert=require('node:assert/strict');const pins=require('./src/setup/capability-terminal-binding.cjs');for(const name of ['./src/common.cjs','./src/runner.cjs','./src/sessions/owned-agent.cjs','./src/setup/capability-test-terminal.cjs','./dashboard/open-herdr.cjs'])assert.equal(!!require.cache[require.resolve(name)],false,name);const terminal=require('./src/setup/capability-test-terminal.cjs');assert.equal(terminal.pinWorkspaceEndpoint,pins.pinWorkspaceEndpoint);assert.equal(terminal.pinWorkspaceAllocation,pins.pinWorkspaceAllocation);";
+ const r=spawnSync(process.execPath,['-e',script],{cwd:path.resolve(__dirname,'..'),encoding:'utf8'});
+ assert.equal(r.status,0,r.stderr);
+});

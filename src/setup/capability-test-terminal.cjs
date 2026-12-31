@@ -3,10 +3,7 @@
 // owned terminal. The binding comes from private approved test state; never
 // construct one from an HTTP request, CLI text, or a path supplied by the model.
 const fs=require('node:fs'),path=require('node:path'),win=path.win32;
-const ID=/^[a-z0-9][a-z0-9:._-]{0,127}$/i,TASK=/^[a-f0-9]{10}$/;
-const hasId=x=>typeof x==='string'&&ID.test(x);
-const validSocket=x=>typeof x==='string'&&x.length<=512&&/^[A-Z]:[\\/]/i.test(x)&&/\.sock$/i.test(x)&&!/[\x00-\x1f";]/.test(x);
-const sameSocket=(x,y)=>validSocket(x)&&validSocket(y)&&win.normalize(x).toLowerCase()===win.normalize(y).toLowerCase();
+const {TASK,hasId,validSocket,sameSocket,bindingDeps,approvedWorkspace,paneMatches,pinWorkspaceEndpoint,pinWorkspaceAllocation}=require('./capability-terminal-binding.cjs');
 const phase=new Set(['workspace_created','started','initializing','ready']);
 const active=new Set(['starting','running','awaiting_report']);
 const failure=new Set(['failed','incomplete','needs_attention','needs_review']);
@@ -32,13 +29,11 @@ const messages={
  native_approval:'The native runtime is waiting for your decision in its existing test terminal.'
 };
 function depsFor(options){
- const common=()=>require('../common.cjs');
- return {owner:()=>common().localOwnerId(), sessionTag:id=>common().sessionTag(id),
-  run:(...args)=>common().runCommand(...args), projects:require('../project-identity.cjs'),
+ return {...bindingDeps(),sessionTag:require('../session-identity.cjs').sessionTag,
+  run:require('../process-command.cjs').runCommand,
   assertAgent:(...args)=>require('../sessions/owned-agent.cjs').assertIdentity(...args),
   prepare:options=>require('../../dashboard/open-herdr.cjs').prepare(options),
   focus:(...args)=>require('../../dashboard/focus-herdr-window.cjs').focusWindowsTerminal(...args),
-  workspace:input=>require('./capability-test-workspace.cjs').status(input),
   startupEvidence,env:process.env,...options};
 }
 function readTarget(context,d){
@@ -75,42 +70,6 @@ function readTarget(context,d){
  d.projects.assertDirectory(b.workspaceIdentity,r.cwd);
  return {b,s,t,r,key:JSON.stringify([b.ownerId,b.sessionId,b.taskId,b.role,b.workspaceId,b.tabId,b.paneId,b.terminalId,
   r.name,r.phase,r.harness,r.opencodeSessionId||r.nativeSessionId||r.codexSessionId||null,t.state,b.workspaceIdentity,b.endpoint])};
-}
-// Private owner receipt + canonical directory identity; not a project guess.
-function approvedWorkspace({dataDir,ownerId,workspaceIdentity},d){
- if(typeof dataDir!=='string'||!path.isAbsolute(dataDir)||typeof ownerId!=='string'||ownerId!==d.owner()||
-  !d.projects.samePath(workspaceIdentity?.path,path.join(dataDir,'capability-test-workspace','workspace')))return false;
- const receipt=d.workspace({data:dataDir,ownerId});
- return receipt?.approved===true&&d.projects.equal(workspaceIdentity,d.projects.directory(receipt.workspacePath));
-}
-function socketFromStatus(value){
- return value?.status==='running'&&value.running===true&&value.compatible===true&&value.endpoint_compatible===true&&
-  value.restart_needed!==true&&validSocket(value.socket)?value.socket:null;
-}
-// Probe the exact endpoint used by the runner that is about to allocate a new
-// role. The caller uses the same native transport for the allocation and post-check.
-async function pinWorkspaceEndpoint(input,{herdr,platform=process.platform,...options}={}){
- try{
-  const d=depsFor(options);
-  if(platform!=='win32'||!input?.task||input.task.ownerId!==input.ownerId||!TASK.test(input.task.id)||
-     !d.projects.equal(input.workspaceIdentity,input.task.checkoutIdentity)||!approvedWorkspace(input,d))return null;
-  const endpoint=socketFromStatus(await herdr(['status','server','--json'],{timeoutMs:2500}));
-  return endpoint?Object.freeze({endpoint,taskId:input.task.id,ownership:input}):null;
- }catch{return null;}
-}
-async function pinWorkspaceAllocation(pin,r,{herdr,...options}={}){
- if(!pin)return null;
- try{
-  const d=depsFor(options),scope=pin.ownership;
-  if(!d.projects.equal(r.checkoutIdentity,scope.workspaceIdentity)||!['codex','opencode'].includes(r.harness)||
-     ![r.workspaceId,r.tabId,r.paneId].every(hasId)||!approvedWorkspace(scope,d))return null;
-  const pane=(await herdr(['pane','get',r.paneId],{timeoutMs:2500}))?.result?.pane;
-  const terminalId=pane?.terminal_id;
-  if(!hasId(terminalId)||r.allocationTerminalId&&r.allocationTerminalId!==terminalId||
-     !paneMatches(pane,{...r,terminalId,workspaceIdentity:scope.workspaceIdentity},d))return null;
-  if(!sameSocket(socketFromStatus(await herdr(['status','server','--json'],{timeoutMs:2500})),pin.endpoint))return null;
-  return {schema:1,taskId:pin.taskId,endpoint:pin.endpoint,terminalId};
- }catch{return null;}
 }
 // Derive only from allocations explicitly pinned by the runner. No live
 // endpoint scan, legacy pane adoption, shell launch, or browser inputs.
@@ -174,10 +133,6 @@ function startupEvidence(context,{s,t,r,b},d){
  if(!attached||exact?.shell_pid!==r.recoveryOwnership?.shellPid||pid===exact?.shell_pid||
     !Number.isSafeInteger(pid)||pid<=0||!exact.foreground_processes?.some(proc=>proc.pid===pid&&proc.name?.toLowerCase()==='codex.exe'))return null;
  return {originalShell:exact.shell_pid,pid};
-}
-function paneMatches(p,b,d){
- if(!p||p.pane_id!==b.paneId||p.workspace_id!==b.workspaceId||p.tab_id!==b.tabId||p.terminal_id!==b.terminalId)return false;
- try{d.projects.assertDirectory(b.workspaceIdentity,p.cwd);return true;}catch{return false;}
 }
 async function observe(context,d){
  const target=readTarget(context,d);if(!target)return null;
@@ -248,12 +203,13 @@ async function openTerminal(context,options={}){
 const windowsPath=x=>typeof x==='string'&&x.length<=1024&&/^[A-Z]:[\\/]/i.test(x)&&!/[\x00-\x1f";%]/.test(x);
 const psQuote=x=>"'"+x.replaceAll("'","''")+"'";
 function findNativeRuntime(runtime,env){
- const {findExecutable}=require('./preflight.cjs');
- if(runtime==='codex')return require('../runtimes/codex-cli.cjs').codexExecutable();
- return require('../runtimes/opencode-executable.cjs').findOpenCode({find:names=>findExecutable(names,env),localAppData:env.LOCALAPPDATA})?.path;
+ const {findNativeExecutable}=require('../executable-discovery.cjs');
+ if(runtime==='codex')return require('../runtimes/codex-cli.cjs').codexExecutable({find:names=>findNativeExecutable(names,env)});
+ if(runtime==='opencode')return require('../runtimes/opencode-executable.cjs').findOpenCode({find:names=>findNativeExecutable(names,env),localAppData:env.LOCALAPPDATA})?.path;
+ return null;
 }
 async function openNativeReview(input={},{
- platform=process.platform,env=process.env,projects=require('../project-identity.cjs'),
+ platform=process.platform,env=process.env,projects=require('../project-directory.cjs'),
  findRuntime=findNativeRuntime,realpath=fs.realpathSync.native,lstat=fs.lstatSync,
  launch=plan=>require('../../dashboard/open-herdr.cjs').launch(plan)
 }={}){

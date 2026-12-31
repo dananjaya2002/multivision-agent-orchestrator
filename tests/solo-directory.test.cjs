@@ -86,3 +86,10 @@ test('legacy solo record is retained without promotion and an opted-in editor ne
  const selected=here.selectDirectoryTeam({},'owner',single,undefined,id);
  assert.deepEqual(here.directoryPlan(single,[],selected).required_roles,['writer']);
 });
+
+test('directory policy can resolve selection and binding without loading submission or recovery',()=>{
+ const {spawnSync}=require('node:child_process'),path=require('node:path');
+ const script="const assert=require('node:assert/strict');const p=require('./src/tasks/directory-team-policy.cjs');for(const name of ['./src/common.cjs','./src/manager.cjs','./src/runner.cjs','./src/team-recovery.cjs','./src/tasks/current-folder-task.cjs'])assert.equal(!!require.cache[require.resolve(name)],false,name);const h=require('./src/tasks/current-folder-task.cjs');for(const name of Object.keys(p))assert.equal(p[name],h[name]);";
+ const r=spawnSync(process.execPath,['-e',script],{cwd:path.resolve(__dirname,'..'),encoding:'utf8'});
+ assert.equal(r.status,0,r.stderr);
+});

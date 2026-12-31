@@ -1,59 +1,14 @@
 'use strict';
 
 const {createHash}=require('node:crypto');
-const CAPABILITIES=Object.freeze(['read','edit','test','delegate']);
-const PATHS=Object.freeze(['direct','managed-worker','managed-coordinator']);
+const probes=require('../../src/setup/capability-probe-registry.cjs'),{CAPABILITIES,pathsFor}=probes;
 const CONTRACT='capability-check-v2';
 const {validFingerprint}=require('./runtime-binding.cjs');
 const labels={read:'Read and report',edit:'Edit',test:'Run checks',delegate:'Delegate and collect'};
 const pathLabels={direct:'Direct runtime','managed-worker':'Managed worker','managed-coordinator':'Managed coordinator'};
-function pathsFor(capability){return capability==='delegate'?['direct','managed-coordinator']:['direct','managed-worker'];}
 function targetCapability({runtime,capability,executionPath,model,runtimeFingerprint}={}){
- if(!CAPABILITIES.includes(capability)||!pathsFor(capability).includes(executionPath)||!['codex','opencode'].includes(runtime))return null;
- let selected=null;
- if(runtime==='codex'){
-  const text=require('../../src/runtimes/codex-direct-text.cjs'),work=require('../../src/runtimes/codex-direct-work.cjs');
-  if(!text.validModel(model))return null;
-  if(executionPath!=='direct'){
-   if(process.platform==='win32'&&((capability==='read'&&executionPath==='managed-worker')||(capability==='delegate'&&executionPath==='managed-coordinator'))){
-    const rehearsal=require('../../src/setup/managed-codex-rehearsal.cjs');
-    selected={version:rehearsal.VERSION,run:({data})=>rehearsal.runDashboardProbe({model,data}),profile:'isolated-codex-routine-fixed-read-delegate',requiresCodexProfile:true};
-   }else if(process.platform==='win32'&&executionPath==='managed-worker'&&['edit','test'].includes(capability)){
-    const work=require('../../src/setup/managed-codex-work.cjs');
-    if(work.supports(capability,model))
-     selected={version:work.VERSION,run:({data})=>work.runDashboardProbe({operation:capability,model,data}),profile:'isolated-codex-managed-'+capability,requiresCodexProfile:true};
-   }
-  }else{
-  if(capability==='read')selected={fixture:'codex-read',version:work.VERSION,run:work.runDirectCodexRead,profile:'codex-read-only-fixed-native-mcp'};
-  if(capability==='edit')selected={fixture:'codex-edit',version:work.VERSION,run:work.runDirectCodexEdit,profile:'codex-workspace-native-patch'};
-  if(capability==='test')selected={fixture:'codex-test',version:work.VERSION,run:work.runDirectCodexQa,profile:'codex-read-only-fixed-mcp'};
-  }
- }else{
-  const runtimeModule=require('../../src/runtimes/opencode-v2-managed.cjs');
-  if(!require('../../src/runtimes/opencode-model.cjs').validManagedModel(model))return null;
-  const specs={read:['runDirectReadProbe','native-read-one-file'],edit:['runDirectEditProbe','native-edit-one-file'],
-   test:['runDirectQaProbe','native-fixed-mcp-check']};
-  if(executionPath==='direct'&&specs[capability]){
-   const [runner,profile]=specs[capability];
-   selected={fixture:capability,version:runtimeModule.VERSION,run:runtimeModule[runner],profile};
-  }
-  if(executionPath==='managed-worker'&&process.platform==='win32'&&['read','edit','test'].includes(capability)){
-   const work=require('../../src/setup/managed-opencode-rehearsal.cjs');
-   const edit=require('../../src/setup/managed-opencode-edit.cjs'),qa=require('../../src/setup/managed-opencode-qa.cjs');
-   if(qa.supports(capability,model))
-    selected={version:qa.VERSION,run:qa.runDashboardProbe,profile:'owner-reviewed-opencode-managed-fixed-qa',requiresApprovedWorkspace:true,workspacePurpose:'fixed-qa'};
-   else if(edit.supports(capability,model))
-    selected={version:edit.VERSION,run:edit.runDashboardProbe,profile:'owner-reviewed-opencode-managed-edit',requiresApprovedWorkspace:true};
-   else if(work.supports(capability,model))
-    selected={version:work.VERSION,run:({data})=>work.runDashboardProbe({operation:capability,model,data}),profile:'isolated-opencode-managed-'+capability+'-codex-coordinator',requiresCodexProfile:true};
-  }
-  if(executionPath==='managed-coordinator'&&capability==='delegate'&&process.platform==='win32'&&model===runtimeModule.MODEL){
-   const rehearsal=require('../../src/setup/ceo-rehearsal.cjs');
-   if(typeof rehearsal.runDashboardProbe==='function')
-    selected={version:rehearsal.VERSION||'ceo-rehearsal-v1',run:rehearsal.runDashboardProbe,profile:'isolated-opencode-routine-codex-notetaker'};
-  }
- }
- if(typeof selected?.run!=='function')return null;
+ const selected=probes.select({runtime,capability,executionPath,model});
+ if(!selected)return null;
  const bound={runtime,model,capability,executionPath,runtimeFingerprint,version:CONTRACT+':'+selected.version,
   profileIdentity:createHash('sha256').update(JSON.stringify([runtime,executionPath,selected.profile])).digest('hex')};
  return {...selected,...bound};
@@ -71,9 +26,7 @@ function describeCapabilityCompatibility(provider,allow=false){
    const runtimeFingerprint=validFingerprint(candidate)?candidate:null;
    const bound=targetCapability({runtime:provider.id,model:m.id,capability,executionPath,runtimeFingerprint});
    const needsProfile=bound?.requiresCodexProfile===true&&!provider.managedCodexProfileReady;
-   const unavailableReason=!bound&&executionPath==='managed-worker'?
-    provider.id==='codex'&&['edit','test'].includes(capability)?require('../../src/setup/managed-codex-work.cjs').unavailableReason?.(capability,m.id):
-    provider.id==='opencode'?require('../../src/setup/managed-opencode-rehearsal.cjs').unavailableReason?.(capability,m.id):null:null;
+   const unavailableReason=!bound?probes.unavailableReason({runtime:provider.id,capability,executionPath,model:m.id}):null;
    const runnable=!!bound&&ready&&!!runtimeFingerprint&&!needsProfile;
    const reason=runnable?bound.workspacePurpose==='fixed-qa'?'Run one fixed check in the approved synthetic workspace. No shell command or file edit is authorized.':bound.requiresApprovedWorkspace===true?'Review and run one managed edit in the approved synthetic workspace. The current agent assignments are not changed.':'Run this isolated check to verify the selected capability.':
     needsProfile?'Prepare the separate Codex compatibility profile and sign in using multivision compatibility codex prepare.':

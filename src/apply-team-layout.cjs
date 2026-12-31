@@ -1,18 +1,18 @@
 'use strict';
 const c=require('./common.cjs');
-const m=require('./manager.cjs');
+const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
 const {labelAgent}=require('./layout/team-presentation.cjs');
 
 function verifyTeam(s,all){
  if(!Array.isArray(all))throw new Error('Roster unavailable');
  if(s.tag!==c.sessionTag(s.id)||s.status!=='active'||s.endRequestedAt)throw new Error('Owner session is not active');
- if((s.tasks||[]).some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner has pending work; layout unchanged');
+ if((s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))throw new Error('Owner has pending work; layout unchanged');
 
  const records=[s.ceo,...Object.values(s.workers||{})].filter(r=>r&&r.phase!=='exited');
  if(!s.ceo||!records.includes(s.ceo))throw new Error('No owned CEO');
  return records.map(rec=>{
   const hits=all.filter(a=>a.name===rec.name||a.pane_id===rec.paneId),live=hits[0];
-  if(rec.name!==require('./runner.cjs').agentName(s,rec.role)||rec.phase!=='ready'||!rec.initialized||
+  if(rec.name!==require('./session-identity.cjs').agentName(s,rec.role)||rec.phase!=='ready'||!rec.initialized||
    hits.length!==1||live.name!==rec.name||live.pane_id!==rec.paneId||live.workspace_id!==rec.workspaceId||
    live.workspace_id!==s.ceo.workspaceId||!live.tab_id||!live.terminal_id||live.agent!=='codex'||
    !['idle','done'].includes(live.agent_status)||live.interactive_ready!==true)

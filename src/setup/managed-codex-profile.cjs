@@ -10,13 +10,13 @@ function regularDirectory(file){
 }
 function safeHome(data,home){
  if(typeof home!=='string'||!path.isAbsolute(home)||!validName.test(path.basename(home))||!regularDirectory(home))return false;
- try{if(process.platform==='win32')require('../client-auth.cjs').assertPrivateWindowsAcl(home);else if(fs.statSync(home).mode&0o077)return false;}catch{return false;}
+ try{if(process.platform==='win32')require('../private-windows-storage.cjs').assertPrivateWindowsAcl(home);else if(fs.statSync(home).mode&0o077)return false;}catch{return false;}
  const parent=path.dirname(home);
  return same(parent,entry(data))||same(parent,fs.realpathSync.native(os.tmpdir()));
 }
 function privateDir(dir){
  if(regularDirectory(dir))return dir;
- if(process.platform==='win32')return require('../client-auth.cjs').createPrivateWindowsDirectory(dir);
+ if(process.platform==='win32')return require('../private-windows-storage.cjs').createPrivateWindowsDirectory(dir);
  fs.mkdirSync(dir,{mode:0o700});return dir;
 }
 function fileHash(file){

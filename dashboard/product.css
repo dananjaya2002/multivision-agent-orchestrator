@@ -709,3 +709,32 @@ dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px
 #workspace-troubleshooting { border-top:1px solid var(--line); padding-top:.75rem; }
 #workspace-troubleshooting summary { color:var(--accent); font-weight:600; }
 @media(max-width:600px) { #view-live-test { width:100%; } }
+
+#reviewed-workflow {
+  min-width:0;
+  margin:12px 0;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+  overflow-wrap:anywhere;
+}
+#reviewed-workflow[hidden] { display:none; }
+#reviewed-workflow h3 { margin:0 0 6px; font-size:1rem; }
+#reviewed-workflow p { margin:4px 0; line-height:1.45; }
+.reviewed-workflow-steps { margin:8px 0 0; padding:0 0 0 1.4rem; }
+.reviewed-workflow-steps li {
+  min-width:0;
+  padding:7px 0;
+  border-top:1px solid var(--line);
+}
+.reviewed-workflow-steps li > .task-state {
+  display:table;
+  margin-top:4px;
+  max-width:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.reviewed-workflow-steps li > p,
+.reviewed-workflow-progress { color:var(--muted); font-size:.85rem; }
+.reviewed-workflow-progress { display:block; overflow-wrap:anywhere; }

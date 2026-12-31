@@ -23,7 +23,7 @@ function runDashboardProbe({data,ownerId,taskId,reservation,candidate,timeoutMs=
  if(!candidate||!supports('edit',candidate.model))return Promise.resolve(failed('dependencies'));
  const saved=reservation;
  if(!saved||saved.runId!==taskId||saved.ownerId!==ownerId||!grants.held(data,saved)||
-    !require('../../dashboard/connections/test-workspace-managed-edit.cjs').matchesTarget(saved.plan.selected,candidate))
+    !require('../tasks/managed-edit-plan.cjs').matchesTarget(saved.plan.selected,candidate))
   return Promise.resolve(failed('fixture'));
  return new Promise(resolve=>{
   let child,finished=false,timedOut=false,invalid=false,msg,timer,backup;

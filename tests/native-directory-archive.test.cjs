@@ -5,7 +5,7 @@ const scope=require('../src/tasks/task-scope.cjs'),A=require('../src/assignments
 const now='2026-12-27T07:18:00Z',role='notetaker',id='a'.repeat(24),release='b'.repeat(24),agentId='c'.repeat(16);
 const hash=text=>crypto.createHash('sha256').update(text).digest('hex');
 let root;
-const reportStore=require.resolve('../src/tasks/report-store.cjs');
+const reportStore=require.resolve('../src/tasks/report-files.cjs');
 require.cache[reportStore]={id:reportStore,filename:reportStore,loaded:true,exports:{directory:()=>root}};
 function fixture(t,{marker=true}={}){
  root=fs.mkdtempSync(path.join(os.tmpdir(),'mv-native-directory-archive-'));t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

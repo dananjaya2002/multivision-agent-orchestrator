@@ -5,7 +5,7 @@ const os=require('node:os');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
 const {runCommand}=require('../process-command.cjs');
-const {findExecutable}=require('./preflight.cjs');
+const {findExecutable}=require('../executable-discovery.cjs');
 
 const manifestUrl='https://herdr.dev/latest.json', target='windows-x86_64';
 const redirectHosts=new Set(['release-assets.githubusercontent.com','objects.githubusercontent.com']);
@@ -179,8 +179,8 @@ async function installHerdr(release,{localAppData=process.env.LOCALAPPDATA,find=
   writeHerdrReceipt(stage);
   fs.renameSync(stage,destination);
   try{await updatePath(destination);}catch(e){removeOwnChild(programs,destination);throw e;}
-  const oldPath=env.PATH||env.Path||'';
-  env.PATH=destination+(oldPath?path.delimiter+oldPath:'');
+  const {pathValue,writePath}=require('../windows-path-environment.cjs'),oldPath=pathValue(env,'win32');
+  writePath(env,destination+(oldPath?path.delimiter+oldPath:''),'win32');
   return {version,directory:destination};
  }finally{removeOwnChild(programs,temp);}
 }

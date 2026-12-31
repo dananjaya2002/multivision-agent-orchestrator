@@ -2,7 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path').win32;
 const { spawn } = require('node:child_process');
-const { runCommand } = require('../src/common.cjs');
+const { runCommand } = require('../src/process-command.cjs');
+const {pathValue,normalizePathEnv}=require('../src/windows-path-environment.cjs');
 
 const localPath = value => typeof value === 'string' && value.length <= 1024 &&
   /^[a-z]:[\\/]/i.test(value) && !/[\x00-\x1f";]/.test(value);
@@ -11,7 +12,7 @@ const samePath = (a, b) => localPath(a) && localPath(b) && path.normalize(a).toL
 function findHerdr(env, exists) {
   const bin = env.HSO_HERDR_BIN || 'herdr';
   const candidates = localPath(bin) ? [bin] :
-    /^herdr(?:\.exe)?$/i.test(bin) ? String(env.Path || env.PATH || '').split(';')
+    /^herdr(?:\.exe)?$/i.test(bin) ? pathValue(env,'win32').split(';')
       .map(dir => dir.replace(/^"(.*)"$/, '$1')).filter(localPath).map(dir => path.join(dir, 'herdr.exe')) : [];
   return candidates.find(file => /\.exe$/i.test(file) && exists(file));
 }
@@ -25,6 +26,7 @@ async function prepare({ env = process.env, platform = process.platform, run = r
     } catch { return false; }
   } } = {}) {
   if (platform !== 'win32') throw new Error('Open your Herdr session from a local terminal on this computer.');
+  env=normalizePathEnv(env,platform);
   const terminal = localPath(env.LOCALAPPDATA) && path.join(env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'wt.exe');
   if (!terminal || !exists(terminal, true)) throw new Error('Windows Terminal was not found. Open your existing Herdr terminal instead.');
   const herdr = findHerdr(env, exists);
@@ -74,7 +76,7 @@ async function prepare({ env = process.env, platform = process.platform, run = r
 
 function launch(plan, start = spawn) {
   return new Promise((resolve, reject) => {
-    const child = start(plan.terminal, plan.args, { env: plan.env, shell: false, stdio: 'ignore', windowsHide: false });
+    const child = start(plan.terminal, plan.args, { env: normalizePathEnv(plan.env,'win32'), shell: false, stdio: 'ignore', windowsHide: false });
     child.once('error', reject);
     child.once('spawn', () => { child.unref(); resolve(); });
   });
@@ -86,7 +88,7 @@ function attach(herdr, socket, {env=process.env, start=spawn}={}) {
   const attachEnv = Object.fromEntries(Object.entries(env).filter(([key]) =>
     !/^(?:HSO_|HERDR_(?:SOCKET_PATH|CLIENT_SOCKET_PATH|SESSION|ENV|PANE_ID|TAB_ID|WORKSPACE_ID)$)/i.test(key)));
   attachEnv.HERDR_SOCKET_PATH = socket;
-  return start(herdr, ['client'], {stdio:'inherit',shell:false,env:attachEnv});
+  return start(herdr, ['client'], {stdio:'inherit',shell:false,env:normalizePathEnv(attachEnv,'win32')});
 }
 
 if (require.main === module) {
@@ -100,8 +102,15 @@ if (require.main === module) {
   }
 }
 let lastLaunch=null;
-async function open(plan,{focus=require('./focus-herdr-window.cjs').focusWindowsTerminal,start=launch,now=Date.now,pause=require('../src/common.cjs').sleep,allowPinnedNewClient=false}={}) {
-  const result=await focus(plan);
+async function open(plan,{focus=require('./focus-herdr-window.cjs').focusWindowsTerminal,start=launch,now=Date.now,pause=require('node:timers/promises').setTimeout,allowPinnedNewClient=false}={}) {
+  let result=await focus(plan);
+  // Process discovery can briefly fail to identify a newly attached client.
+  // Retry verification once, never launch if a previously observed client disappears.
+  if(!allowPinnedNewClient&&result==='unverified'){
+    await pause(300);
+    result=await focus(plan);
+    if(result==='none')return 'unverified';
+  }
   if(result==='focused')return 'focused';
   // An explicit named-session View may request a new client pinned to the
   // independently verified socket. Never guess which existing tab is correct.

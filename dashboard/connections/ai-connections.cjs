@@ -1,8 +1,8 @@
 'use strict';
-const {codexExecutable}=require('../../src/runtimes/codex-cli.cjs');
+const {inspect:inspectNativeRuntime}=require('../../src/runtimes/native-runtime-discovery.cjs');
 const openCode=require('../../src/runtimes/opencode.cjs');
-const {findOpenCode,parseOpenCodeVersion}=require('../../src/runtimes/opencode-executable.cjs');
-const {findExecutable}=require('../../src/setup/preflight.cjs');
+const {parseOpenCodeVersion}=require('../../src/runtimes/opencode-executable.cjs');
+const {findNativeExecutable}=require('../../src/executable-discovery.cjs');
 const common=require('../../src/common.cjs');
 const {listCodexModels}=require('./model-catalog.cjs');
 const {listOpenCodeModels,listManagedOpenCodeModels}=require('./connection-models.cjs');
@@ -34,16 +34,16 @@ function readiness({id,detected,native,version,integration,models},herdrReachabl
   return 'ready';
 }
 
-async function checkConnections({runtime,projectDir,codex=codexExecutable,find=findExecutable,run=common.runCommand,
+async function checkConnections({runtime,projectDir,codex,find=findNativeExecutable,run=common.runCommand,
   roster=common.herdr,catalog=listCodexModels,openCodeCatalog=listOpenCodeModels,platform=process.platform,
   verifyOpenCodeV2=pilot.verifyInstallation,verifyDirectOpenCodeV2=pilot.verifyBinary,directProbeDirectory,managedCatalog=listManagedOpenCodeModels,opencodeReadRoles=[],opencodeRoleModels,opencodeEngineerModel,canRunOpenCodeRead=false,canRunOpenCodeEdit=false,contextProbe=require('../../src/runtimes/opencode-v2-context.cjs').contextProfile}={}) {
   if(runtime!==undefined&&!runtimeIds.includes(runtime))throw new Error('Unknown connection runtime');
   const want=id=>runtime===undefined||runtime===id;
   const windows=platform==='win32';
-  const codexBin=want('codex')?codex():null;
-  const codexDetected=want('codex')&&(!!codexBin||!!find(windows?['codex.cmd','codex.exe']:['codex']));
-  const openCodeBin=want('opencode')?findOpenCode({platform,find})?.path:null;
-  const openCodeDetected=!!openCodeBin||(want('opencode')&&windows&&!!find(['opencode.cmd']));
+  const codexDiscovery=want('codex')?inspectNativeRuntime('codex',{platform,find,codex}):{nativePath:null,detected:false};
+  const openCodeDiscovery=want('opencode')?inspectNativeRuntime('opencode',{platform,find}):{nativePath:null,detected:false};
+  const codexBin=codexDiscovery.nativePath,codexDetected=codexDiscovery.detected;
+  const openCodeBin=openCodeDiscovery.nativePath,openCodeDetected=openCodeDiscovery.detected;
   const copilotDetected=want('copilot')&&!!find(windows?['copilot.exe','copilot.cmd']:['copilot']);
   const herdrBin=process.env.HSO_HERDR_BIN||find(windows?['herdr.exe']:['herdr']);
   const attempt=fn=>Promise.resolve().then(fn).catch(()=>null);

@@ -2,7 +2,7 @@
 // A directory approval is not a filename allowlist. This checkpoint records
 // changes for task evidence; the native runtime controls actual file access.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const projects=require('../project-identity.cjs');
+const projects=require('../project-directory.cjs');
 const KIND='directory-work-v1';
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');
 const MAX_ENTRIES=16000,MAX_BYTES=512*1024*1024;

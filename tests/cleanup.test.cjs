@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),vm=r
 const {spawnSync,spawn}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'hso cleanup spaces '));
-process.env.HSO_TEST_MODE='1';process.env.HSO_DATA_DIR=path.join(tmp,'data');
+process.env.HSO_TEST_MODE='1';process.env.HSO_DATA_DIR=path.join(tmp,'data');process.env.HSO_CONFIG=path.join(tmp,'organization.json');fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify({...require('../examples/organization.example.json'),projects:[]}));
 process.env.HSO_MOCK_HERDR=path.join(__dirname,'mock-herdr.cjs');
 process.env.HSO_MOCK_HERDR_STATE=path.join(tmp,'mock.json');
 const c=require('../src/common.cjs'),r=require('../src/runner.cjs'),m=require('../src/manager.cjs');
@@ -155,12 +155,26 @@ test('dead process lock is reclaimed; malformed state fails with nonzero result'
  assert.equal((await r.sweep()).outcome,'no_work');fs.writeFileSync(c.STATE_PATH,'invalid');
  assert.equal((await r.sweep()).exit_code,1);fs.writeFileSync(c.STATE_PATH,'{"version":4,"sessions":{}}');
 });
-test('launcher quotes spaces, waits, hides child and propagates exit code',()=>{
+test('partial source distribution does not advertise or allow scheduled cleanup setup',async()=>{
+ const lifecycle=require('../src/setup/setup-lifecycle.cjs');
+ const launcher=path.join(root,'windows','Cleanup.js');
+ const adapter=path.join(root,'windows','setup-task.cjs');
+ const complete=[launcher,adapter].every(file=>{try{return fs.statSync(file).isFile();}catch{return false;}});
+ assert.equal(lifecycle.schedulerAvailable(),complete);
+ if(!complete){
+  for(const op of ['install','repair','uninstall'])
+   await assert.rejects(lifecycle.run(op,['--apply']),/Scheduled cleanup integration is not included/);
+ }
+});
+// The release checklist deliberately excludes this licensed legacy launcher.
+// Preserve its behavioral tests for any future complete source distribution.
+const missingLegacyLauncher=fs.existsSync(path.join(root,'windows','Cleanup.js'))?false:'Legacy WSH launcher deliberately omitted; covered by the unavailable-scheduler contract above.';
+test('launcher quotes spaces, waits, hides child and propagates exit code',{skip:missingLegacyLauncher},()=>{
  let invocation,exit;const script=fs.readFileSync(path.join(root,'windows/Cleanup.js'),'utf8');
  vm.runInNewContext(script,{ActiveXObject:function(name){return name==='WScript.Shell'?{Run(...args){invocation=args;return 7;}}:{FileExists(){return true;},GetParentFolderName(){return 'C:\\path spaces';}};},WScript:{Arguments:{length:2,Item(i){return ['C:\\Node Space\\node.exe','C:\\App Space\\src\\cli.cjs'][i];}},Quit(code){exit=code;}}});
  assert.deepEqual(Array.from(invocation),['"C:\\Node Space\\node.exe" "C:\\App Space\\src\\cli.cjs" sweep',0,true]);assert.equal(exit,7);
 });
-for(const missing of [0,1])test('launcher reports missing '+(missing?'installation':'Node')+' without popup',()=>{
+for(const missing of [0,1])test('launcher reports missing '+(missing?'installation':'Node')+' without popup',{skip:missingLegacyLauncher},()=>{
  let exit,written=false;vm.runInNewContext(fs.readFileSync(path.join(root,'windows/Cleanup.js'),'utf8'),{ActiveXObject:function(name){return name==='WScript.Shell'?{ExpandEnvironmentStrings(){return tmp;}}:{FileExists(p){return !p.includes(missing?'cli':'node');},FolderExists(){return true;},OpenTextFile(){return {WriteLine(){written=true;},Close(){}};}};},WScript:{Arguments:{length:2,Item(i){return ['C:\\node.exe','C:\\src\\cli.cjs'][i];}},Quit(code){exit=code;}}});assert.equal(exit,1);assert.ok(written);
 });
 test('installer cannot recreate direct-node task and requires explicit approval',()=>{

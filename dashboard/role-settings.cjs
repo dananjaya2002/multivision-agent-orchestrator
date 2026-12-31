@@ -39,7 +39,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     throw failure(409,'This role must have model overrides enabled.');
   if(harness==='opencode'){
     const pilot=require('../src/runtimes/opencode-v2-managed.cjs');
-    if(!(pilot.eligibleReadRoles(config).includes(role.role)||pilot.eligibleDirectoryEditor(config,role.role)||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(role))||
+    if(!(pilot.eligibleReadRoles(config).includes(role.role)||pilot.eligibleDirectoryEditor(config,role.role)||require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(role))||
        role.opencodeReviewed!==true||role.appsEnabled!==false||Object.values(role.mcpServers||{}).some(Boolean))
       throw failure(409,'Only reviewed OpenCode roles support model changes.');
     if(!validManagedModel(body.model)||body.effort!==role.effort||['permissionProfile','selectedMcpServers','mcpOverrides','capabilities'].some(key=>Object.hasOwn(body,key)))
@@ -57,14 +57,14 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     throw failure(409,'Finish or resolve active Herdr tasks before applying role settings.');
   let profileChanged=false;
   if(Object.hasOwn(body,'permissionProfile')){
-    const profiles=require('../src/config/permission-profiles.cjs');
+    const profiles=require('../src/config/capability-policy.cjs');
     try {
       const profile=profiles.resolve({...role,permissionProfile:body.permissionProfile});
       if(profile!==profiles.resolve(role)){role.permissionProfile=profile;profileChanged=true;}
     }catch(error){throw failure(422,error.message);}
   }
   if(Object.hasOwn(body,'capabilities')){
-    const profiles=require('../src/config/permission-profiles.cjs');
+    const profiles=require('../src/config/capability-policy.cjs');
     try{
       if(!Array.isArray(body.capabilities)||!body.capabilities.length)throw Error('Select at least one supported capability.');
       const next=profiles.capabilitiesFor({...role,capabilities:body.capabilities});
@@ -76,7 +76,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
       }
     }catch(error){throw failure(422,error.message);}
   }
-  try{require('../src/config/permission-profiles.cjs').capabilitiesFor(role);}catch(error){throw failure(422,error.message);}
+  try{require('../src/config/capability-policy.cjs').capabilitiesFor(role);}catch(error){throw failure(422,error.message);}
   let mcpChanged=false;
   if(Object.hasOwn(body,'mcpOverrides')){
     const overrides=body.mcpOverrides;
@@ -127,7 +127,7 @@ function capacityView(cfg,revision,state,canChange){
  const policy=require('../src/config/specialist-capacity.cjs');
  const limit=policy.configuredLimit(cfg);
  if(!state?.sessions)throw failure(409,'Cannot verify the current owner state.');
- const reserved=require('../src/manager.cjs').occupiedKeys(state).size;
+ const reserved=require('../src/tasks/task-reservations.cjs').occupiedKeys(state).size;
  return {limit,min:policy.MIN_SPECIALISTS,max:policy.MAX_SPECIALISTS,reserved,canChange:canChange===true,revision};
 }
 function specialistCapacityStatus(file,state,canChange){
@@ -220,7 +220,7 @@ function applyCeoBrokerApprovals(file,body,state){
 }
 const canApply=(ownerOptIn,session)=>ownerOptIn===true&&session?.clientProfile?.access==='edit';
 const snapshotFields=['harness','appsEnabled','mcpServers','mcpSelectionOnly','permissionProfile','capability','capabilities','effort','ceoBrokerMcp','ceoBrokerRoutineApprovals'];
-const profiles=require('../src/config/permission-profiles.cjs');
+const profiles=require('../src/config/capability-policy.cjs');
 const isCap=(a,cap)=>!!a&&profiles.capabilitiesFor(a).includes(cap)&&profiles.supportsLegacyLane(a);
 function codexSettings(role){
  return Object.fromEntries(snapshotFields.filter(k=>Object.hasOwn(role,k)).map(k=>[k,structuredClone(role[k])]));
@@ -273,7 +273,7 @@ function configureNewAgent(config,agent,options){
   capabilities,instructions:profile==='note-taker'?'notetaker.md':profile+'.md'});
  profiles.capabilitiesFor(agent);
  if(solo){
-  const reason=require('../src/tasks/current-folder-task.cjs').soloReason(config,agent);
+  const reason=require('../src/tasks/directory-team-policy.cjs').soloReason(config,agent);
   if(reason)fail(reason);
  }
 }
@@ -310,7 +310,7 @@ function applyRoster(file,body,{models=[],openCodeModels=[],state}){
   if(!role||typeof body.enabled!=='boolean'||role.role==='ceo')throw failure(400,'Choose a configured specialist.');
   role.soloEnabled=body.enabled;
   if(body.enabled){
-   const reason=require('../src/tasks/current-folder-task.cjs').soloReason(config,role);
+   const reason=require('../src/tasks/directory-team-policy.cjs').soloReason(config,role);
    if(reason)throw failure(400,reason);
   }
  }else if(body.action==='remove'){
@@ -384,7 +384,7 @@ function modelAvailability(config,connection,{state,owner}={}){
    if(established.includes(a.role))modelsByRole[a.role]=offered;
    else if((pilot.eligibleDirectoryEditor(config,a.role)||canUseLocalEditor(config,a))&&verifiedEditors.length)modelsByRole[a.role]=verifiedEditors;
    else if(canUseLocalReader(config,a)&&verified.length)modelsByRole[a.role]=verified;
-   else if((canUseLocalCoordinator(config,a)||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(a)&&hasCodexReader(config))&&delegates.length)modelsByRole[a.role]=delegates;
+   else if((canUseLocalCoordinator(config,a)||require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a)&&hasCodexReader(config))&&delegates.length)modelsByRole[a.role]=delegates;
   }
   roles=Object.keys(modelsByRole).filter(id=>modelsByRole[id].length);
   models=offered.filter(m=>roles.some(id=>modelsByRole[id].some(x=>x.id===m.id))||creationModels.some(x=>x.id===m.id));

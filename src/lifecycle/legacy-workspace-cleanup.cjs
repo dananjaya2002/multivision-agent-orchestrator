@@ -25,7 +25,7 @@ async function snapshot(workspace,session) {
   const pane=(await c.herdr(['pane','get',p.pane_id],{timeoutMs:3000})).result?.pane;
   const info=(await c.herdr(['pane','process-info','--pane',p.pane_id],{timeoutMs:3000})).result?.process_info;
   const rec={paneId:p.pane_id,workspaceId:workspace.workspace_id,name:'legacy-inspection'};
-  require('../reconcile-exited-worker.cjs').verifyShell(rec,agents,pane,info);
+  require('./worker-exit-proof.cjs').verifyShell(rec,agents,pane,info);
   if(typeof pane.cwd!=='string'||!pane.cwd)throw new Error(`Pane ${p.pane_id} launch directory is unavailable`);
   if(!allowed.has(normalize(pane.cwd)))throw new Error(`Pane ${p.pane_id} directory does not match its owner's project or approved worktrees`);
   const output=await c.readHerdrPane(p.pane_id,'recent-unwrapped',220,{timeoutMs:5000});

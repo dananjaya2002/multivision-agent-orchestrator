@@ -454,6 +454,7 @@ function clearWorkflowTask() {
   get('workflow-attention').hidden = true;
   get('workflow-task-header').hidden = true;
   get('task-overview').hidden = true;
+  renderReviewedWorkflow(null);
   get('summary').textContent = 'Select a task to see its progress.';
   get('output').replaceChildren();
   get('conversation-empty').hidden = false;
@@ -679,6 +680,7 @@ async function readSelectedTask(id) {
   setTaskText(status, taskStateLabel(task));
   status.dataset.tone = taskTone(task);
   renderTaskOverview(task);
+  renderReviewedWorkflow(task.workflow);
   const attention = task.dashboard?.attention;
   const notice = get('workflow-attention');
   const terminalInput = attention?.kind === 'terminal_input' || Boolean(task.monitoring?.active && (
@@ -703,6 +705,8 @@ async function readSelectedTask(id) {
       state.textContent = taskBadgeLabel(task);
       button.setAttribute('aria-label',taskAccessibleName(goal,task));
       state.dataset.tone = taskTone(task);
+      const workflowProgressLabel = button.querySelector('.reviewed-workflow-progress');
+      if (workflowProgressLabel && task.workflow) setTaskText(workflowProgressLabel, workflowProgress(task.workflow));
     }
   }
   renderTaskActivity(task);
@@ -725,6 +729,90 @@ async function readSelectedTask(id) {
   return true;
 }
 
+let reviewedWorkflowKey;
+
+function workflowProgress(workflow) {
+  return Number.isInteger(workflow?.completed_steps) && Number.isInteger(workflow?.total_steps)
+    ? workflow.completed_steps + ' of ' + workflow.total_steps + ' steps'
+    : 'Step count unavailable';
+}
+
+function renderReviewedWorkflow(workflow) {
+  const card = get('reviewed-workflow');
+  if (!workflow) {
+    card.hidden = true;
+    card.replaceChildren();
+    reviewedWorkflowKey = undefined;
+    return;
+  }
+
+  const key = JSON.stringify(workflow);
+  card.hidden = false;
+  if (key === reviewedWorkflowKey) return;
+  reviewedWorkflowKey = key;
+
+  const heading = document.createElement('h3');
+  heading.textContent = 'Reviewed workflow';
+
+  const progress = document.createElement('p');
+  let status = phaseName(workflow.status);
+  if (workflow.completion_verified === true) {
+    status = 'Verified';
+  } else if (workflow.status === 'awaiting_final_verification' ||
+      (workflow.graph_status === 'completed' && workflow.status === 'completed')) {
+    status = 'Awaiting final verification';
+  }
+  progress.textContent = [
+    workflowProgress(workflow),
+    status,
+    workflow.cleanup_pending && 'Cleanup pending',
+    workflow.requires_owner_review && 'Owner review required',
+    workflow.recovery_status && 'Recovery: ' + phaseName(workflow.recovery_status)
+  ].filter(Boolean).join(' · ');
+
+  const parts = [heading, progress];
+  if (workflow.notice) {
+    const notice = document.createElement('p');
+    notice.textContent = workflow.notice;
+    parts.push(notice);
+  }
+
+  const list = document.createElement('ol');
+  list.className = 'reviewed-workflow-steps';
+  for (const step of workflow.steps || []) {
+    const item = document.createElement('li');
+    const title = document.createElement('strong');
+    title.textContent = (step.goal || step.id || 'Step') +
+      (step.goal && step.id ? ' (' + step.id + ')' : '');
+
+    const state = document.createElement('span');
+    state.className = 'task-state';
+    state.dataset.tone = step.status === 'succeeded' ? 'complete' :
+      ['uncertain', 'failed', 'blocked'].includes(step.status) ? 'attention' :
+      'neutral';
+    state.textContent = phaseName(step.status);
+
+    const detail = document.createElement('p');
+    const names = (step.eligible_agents || [])
+      .map(agent => agent.name || agent.id).filter(Boolean);
+    detail.textContent = [
+      step.capability && 'Capability: ' + step.capability,
+      step.agent_name || step.agent_id
+        ? 'Assigned: ' + (step.agent_name || step.agent_id)
+        : names.length ? 'Eligible: ' + names.join(', ') : '',
+      step.depends_on?.length
+        ? 'Depends on: ' + step.depends_on.join(', ')
+        : 'No dependencies',
+      step.reason
+    ].filter(Boolean).join(' · ');
+
+    item.append(title, state, detail);
+    list.append(item);
+  }
+  parts.push(list);
+  card.replaceChildren(...parts);
+}
+
 function setTaskText(node, text) {
   if (node.textContent !== text) node.textContent = text;
 }
@@ -736,7 +824,9 @@ function renderTaskOverview(task) {
   setTaskText(get('task-overview-reason'), reason.length > 145 ? reason.slice(0,142).trimEnd()+'…' : reason);
   get('task-overview-reason').hidden = !reason;
   get('task-review-reservation').hidden = !reserved || !canShowHerdr();
-  const next = reserved ? 'Check the reservation before retrying.' :
+  const next = task.workflow?.recovery_status || task.workflow?.cleanup_pending
+    ? 'Inspect the saved workflow and its existing resources.'
+    : reserved ? 'Check the reservation before retrying.' :
     task.dashboard?.attention?.kind === 'terminal_input' ? 'Review the pending prompt in Herdr.' :
     task.owner_action_required || task.dashboard?.attention?.kind === 'owner_review' ? 'Review the saved evidence and required checks.' :
     ['failed','blocked','needs_attention'].includes(state) ? 'Check the task message before trying again.' :
@@ -778,7 +868,12 @@ function taskBadgeLabel(task) {
   return taskStateLabel(task);
 }
 function taskAccessibleName(goal,task) {
-  return [goal||'Untitled task',taskBadgeLabel(task),taskAttentionText(task.dashboard?.attention??task.attention)].filter(Boolean).join(', ');
+  return [
+    goal || 'Untitled task',
+    taskBadgeLabel(task),
+    taskAttentionText(task.dashboard?.attention ?? task.attention),
+    (task.workflow_summary || task.workflow) && workflowProgress(task.workflow_summary || task.workflow)
+  ].filter(Boolean).join(', ');
 }
 function taskStateLabel(task) {
   if (task.waiting_for_response) return 'Waiting for agent response';
@@ -790,6 +885,7 @@ function taskStateLabel(task) {
 }
 
 async function selectTask(id) {
+  if (id !== selected) renderReviewedWorkflow(null);
   if (!await openTask(id)) return;
   get('task-workspace').dataset.view = 'detail';
   get('workflow-task-id').focus();
@@ -1015,6 +1111,12 @@ function renderTaskList() {
     if (task.project_label) meta.append(taskProjectLabel(task));
     meta.append(stamp);
     button.append(title, state, meta);
+    if (task.workflow_summary) {
+      const progress = document.createElement('span');
+      progress.className = 'reviewed-workflow-progress';
+      progress.textContent = workflowProgress(task.workflow_summary);
+      button.append(progress);
+    }
     button.setAttribute('aria-current', String(task.task_id === selected));
     button.addEventListener('click', () => run(() => selectTask(task.task_id)));
     row.append(button);
@@ -1362,7 +1464,11 @@ function openHerdrFrom(feedback) {
       status.textContent = result.action === 'ambiguous' ? 'More than one Herdr client is open. Switch to the right tab in Windows Terminal. No new tab was opened.'
         : result.action === 'unverified' ? 'Could not verify which tab belongs to this session. Open it from Windows Terminal. No new tab was opened.'
         : 'Could not bring the verified Herdr tab forward. Switch to it in Windows Terminal. No new tab was opened.';
-    } catch(error) { status.textContent = error.message; }
+      notify('Could not show Herdr tab','info',status.textContent);
+    } catch(error) {
+      status.textContent = error.message;
+      notify('Could not show Herdr tab','error',error.message);
+    }
   });
 }
 get('open-herdr').addEventListener('click', () => openHerdrFrom('workflow-herdr-feedback'));

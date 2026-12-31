@@ -128,3 +128,85 @@ test('acknowledgment rejects changed pane, workspace and owner shutdown',async()
   await assert.rejects(adapter.waitForAcknowledgment(record,token,{...options,get:async()=>({result:{agent:{...live,...changes}}})}),/identity mismatch/);
  await assert.rejects(adapter.waitForAcknowledgment(record,token,{...options,active:()=>false}),/shutdown/);
 });
+
+test('built-in runtime adapters declare exact versioned life-cycle contracts and cannot inherit or omit required hooks',()=>{
+ const policy=require('../src/runtimes/runtime-policy.cjs'),runtime=require('../src/runtimes/runtime-contract.cjs');
+ for(const id of ['codex','opencode']){
+  const a=R.resolve(id),d=runtime.descriptor(id);
+  assert.equal(a.contractVersion,1);assert.equal(d.version,a.contractVersion);assert.equal(d.id,id);assert.equal(d.herdrKind,a.herdrKind);assert.equal(d.transport,'herdr');
+  assert.ok(Object.isFrozen(d)&&Object.isFrozen(d.requiredMethods));assert.ok(d.requiredMethods.includes('assertSession'));
+  assert.equal(policy.assertAdapterContract(a,id),a);assert.equal(runtime.assertAdapterContract(a,id),a);
+  assert.equal(Object.hasOwn(a.getCapabilities(),'contractVersion'),false);
+  for(const change of [{contractVersion:undefined},{contractVersion:2},{herdrKind:'foreign'},{assertSession:undefined},{id:'foreign'}])
+   assert.throws(()=>policy.assertAdapterContract({...a,...change},id),/Invalid built-in harness adapter contract/);
+  assert.throws(()=>policy.assertAdapterContract(Object.create(a),id),/Invalid built-in harness adapter contract/);
+ }
+ const codex=R.resolve('codex'),open=R.resolve('opencode');
+ for(const name of ['needsBroker','teamLaunchArgs'])assert.throws(()=>policy.assertAdapterContract({...codex,[name]:undefined},'codex'),/Invalid built-in harness adapter contract/);
+ for(const name of ['validateRole','validateFixedQaOverlay','assignmentFailure','nativeFinal','nativeCeoFinal','promptDigest'])assert.throws(()=>policy.assertAdapterContract({...open,[name]:undefined},'opencode'),/Invalid built-in harness adapter contract/);
+ assert.equal(runtime.descriptor(undefined),runtime.descriptor('codex'));
+ for(const bad of ['constructor','__proto__','../opencode',null,'',{},['codex']]){
+  assert.equal(runtime.isBuiltIn(bad),false);assert.throws(()=>runtime.descriptor(bad),/Unsupported agent harness/);
+ }
+ assert.throws(()=>runtime.assertAdapterContract(codex,undefined),/Invalid built-in harness adapter contract/);
+ assert.equal(runtime.isBuiltIn(undefined),false);assert.equal(runtime.isBuiltIn('codex'),true);
+});
+test('runtime contract metadata loads without native runtime, configuration or process dependencies',()=>{
+ const result=require('node:child_process').spawnSync(process.execPath,['-e',
+  "const assert=require('node:assert/strict');const file=require.resolve('./src/runtimes/runtime-contract.cjs');const c=require(file);assert.equal(c.descriptor('codex').transport,'herdr');assert.deepEqual(Object.keys(require.cache),[file]);",
+ ],{cwd:path.resolve(__dirname,'..'),encoding:'utf8'});
+ assert.equal(result.status,0,result.stderr);
+});
+test('versioned adapter metadata does not alter existing approved native binding fingerprints',()=>{
+ const {fingerprint}=require('../src/runtimes/runtime-binding.cjs'),hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ const stamp=['synthetic-file','0','1','2','3','4'],codex={id:'choose-with-codex'},open={id:'local/sample',provider:'local',nativeId:'sample',context:4096,baseURL:'http://127.0.0.1:18084/v1'};
+ assert.equal(fingerprint('codex',stamp,codex),hash(['codex',codex.id,['official-openai'],stamp]));
+ assert.equal(fingerprint('opencode',stamp,open),hash(['opencode',open.id,[open.provider,open.nativeId,'http://127.0.0.1:18084',open.context],stamp]));
+ assert.equal(fingerprint(undefined,stamp,codex),null);assert.equal(fingerprint('constructor',stamp,codex),null);
+ assert.equal(fingerprint('opencode',stamp,{...open,baseURL:'https://example.com/v1'}),null);
+});
+test('current model binding uses only the exact reviewed runtime discovery strategy, never a fallback',t=>{
+ const binding=require('../src/runtimes/runtime-binding.cjs'),codex=require('../src/runtimes/codex-cli.cjs'),open=require('../src/runtimes/opencode-executable.cjs'),discovery=require('../src/runtimes/opencode-discovery.cjs'),calls=[];
+ const model={id:'localtrial/qwen3-instruct-4b',provider:'localtrial',nativeId:'qwen3-instruct-4b',context:8192,baseURL:'http://127.0.0.1:18084/v1'};
+ t.mock.method(codex,'codexExecutable',()=>{calls.push('codex-executable');return process.execPath;});
+ t.mock.method(open,'findOpenCode',()=>{calls.push('opencode-executable');return {path:process.execPath};});
+ t.mock.method(discovery,'configuredManagedOpenCodeModel',id=>{calls.push('opencode-model:'+id);return id===model.id?model:null;});
+ assert.equal(binding.fingerprintCurrent('codex',{id:'choose-with-codex'}),binding.fingerprint('codex',binding.nativeStamp(process.execPath),{id:'choose-with-codex'}));
+ assert.deepEqual(calls,['codex-executable']);calls.length=0;
+ assert.equal(binding.fingerprintCurrent('opencode',{id:model.id}),binding.fingerprint('opencode',binding.nativeStamp(process.execPath),model));
+ assert.deepEqual(calls,['opencode-executable','opencode-model:'+model.id]);calls.length=0;
+ for(const bad of [undefined,'copilot','constructor','unknown','../codex',null,{},['codex']])assert.equal(binding.fingerprintCurrent(bad,{id:model.id}),null);
+ assert.deepEqual(calls,[]);
+ assert.equal(binding.fingerprintCurrent('opencode',{id:'not-reviewed'}),null);
+});
+test('owned native record compatibility pins reject incompatible versions before adapter use and retain historical v1',()=>{
+ for(const harness of ['codex','opencode']){
+  const adapter=R.resolve(harness);
+  assert.equal(R.forRecord({harness}),adapter);
+  assert.equal(R.forRecord({harness,runtimeContractVersion:1}),adapter);
+  for(const runtimeContractVersion of [2,0,-1,null,undefined,'1',1.5,{},[]]){
+   assert.throws(()=>R.forRecord({harness,runtimeContractVersion}),/runtime contract version/i);
+  }
+ }
+ assert.equal(R.forRecord({}),R.resolve('codex'));
+});
+test('owner task runtime contract plan is exact per role while old v1 tasks retain compatibility',()=>{
+ const contract=require('../src/runtimes/runtime-contract.cjs');
+ const plan=contract.taskPlan({ceo:'codex',engineer:'opencode',qa:'codex'});
+ assert.deepEqual(plan,{ceo:{runtime:'codex',version:1},engineer:{runtime:'opencode',version:1},qa:{runtime:'codex',version:1}});
+ assert.doesNotThrow(()=>R.assertTaskRole({},'qa','codex'));
+ assert.doesNotThrow(()=>R.assertTaskRole({harnessPlan:{engineer:'opencode'}},'engineer','opencode'));
+ assert.doesNotThrow(()=>R.assertTaskRole({runtimeContractPlan:plan},'qa','codex'));
+ for(const invalid of [null,{}, {qa:{runtime:'codex',version:2}},{qa:{runtime:'opencode',version:1}},{qa:{runtime:'codex',version:'1'}},{qa:{runtime:'codex',version:1,extra:true}},{qa:null}]){
+  assert.throws(()=>R.assertTaskRole({runtimeContractPlan:invalid},'qa','codex'),/runtime contract version/i);
+ }
+ assert.throws(()=>contract.taskPlan({qa:'copilot'}),/Unsupported agent harness/);
+});
+test('a future runtime contract epoch changes native approval identity but v1 keeps exact historical fingerprints',()=>{
+ const contract=require('../src/runtimes/runtime-contract.cjs'),binding=require('../src/runtimes/runtime-binding.cjs'),hash=value=>require('node:crypto').createHash('sha256').update(JSON.stringify(value)).digest('hex');
+ const stamp=['synthetic-file','0','1','2','3','4'],model={id:'choose-with-codex'},tuple=['codex',model.id,['official-openai'],stamp];
+ assert.deepEqual(contract.approvalEpoch(1),[]);assert.deepEqual(contract.approvalEpoch(2),[['runtime-contract-version',2]]);
+ assert.equal(binding.fingerprint('codex',stamp,model),hash([...tuple,...contract.approvalEpoch(1)]));
+ assert.notEqual(hash([...tuple,...contract.approvalEpoch(2)]),hash(tuple));
+ for(const invalid of [undefined,null,0,'1',1.5])assert.throws(()=>contract.approvalEpoch(invalid),/runtime contract version/i);
+});

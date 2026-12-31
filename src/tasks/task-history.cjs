@@ -3,8 +3,8 @@
 // The task ID alone is not a bearer credential.
 const c=require('../common.cjs'),fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 const ACTIVE=new Set(['queued','starting','running','awaiting_report']);
-const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-lifecycle.cjs');
-const clients=require('../client-auth.cjs');
+const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-release-records.cjs');
+const clients=require('../client-auth.cjs'),admission=require('./task-admission.cjs');
 function assertCaller(id,state=c.readState()){
  c.assertSessionId(id);
  const session=state.sessions[id];
@@ -49,7 +49,7 @@ function locateForCaller(callerId,taskId,state=c.readState(),mutate=false){
  const ownerId=assertCaller(callerId,state),found=locate(taskId,ownerId,state);
  if(clients.reserved(callerId)){
   const caller=state.sessions[callerId];
-  if(found.task.projectKey!==caller.projectKey||!require('../project-identity.cjs').equal(caller.projectIdentity,found.task.projectIdentity)||mutate&&found.session.id!==callerId)throw new Error('Task is outside this client profile');
+  if(found.task.projectKey!==caller.projectKey||!require('../project-identity-comparison.cjs').equal(caller.projectIdentity,found.task.projectIdentity)||mutate&&found.session.id!==callerId)throw new Error('Task is outside this client profile');
   if(mutate)clients.requireMutation(caller);
  }
  return found;
@@ -65,7 +65,7 @@ function list(callerId,options={},dashboard=null){
  if(options.project_key!==undefined)c.projectForKey(options.project_key);
  const identity=clients.reserved(callerId)&&!ownerView?state.sessions[callerId].projectIdentity:undefined;
  const needIdentity=clients.reserved(callerId)&&!ownerView;
- return taskList(state,ownerId,options,dashboard,ownerView?c.config().projects:null,needIdentity?task=>require('../project-identity.cjs').equal(identity,task.projectIdentity):()=>true);
+ return taskList(state,ownerId,options,dashboard,ownerView?c.config().projects:null,needIdentity?task=>require('../project-identity-comparison.cjs').equal(identity,task.projectIdentity):()=>true);
 }
 
 // Only the authenticated local owner dashboard may call this no-project view.
@@ -84,16 +84,31 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  if(!Number.isInteger(limit)||limit<1||limit>100)throw new Error('History limit must be 1 to 100');
  const labels=projects&&new Map(projects.map(p=>[p.key,p.label||p.key]));
  const registered=projects&&new Map(projects.map(p=>[p.key,p]));
- const folders=new Map(),folderFor=new Map();
+ // Local to this projection: repeated exact paths need only one normalization/hash.
+ // No cached owner, task, or permission data crosses requests.
+ const folders=new Map(),folderFor=new Map(),folderIds=new Map();
+ // A synchronous authorized history snapshot may project the same workflow
+ // for a row, its attention badge and the aggregate counts. Reuse its
+ // validated read model only within this request, never across state changes.
+ const workflowViews=new WeakMap();
+ const summaryFor=task=>{
+  if(!task.workflow)return null;
+  if(!workflowViews.has(task))workflowViews.set(task,workflowSummary(task));
+  return workflowViews.get(task);
+ };
  const addFolder=(directory,label)=>{
-  const id=folderId(directory);
+  if(!folderIds.has(directory))folderIds.set(directory,folderId(directory));
+  const id=folderIds.get(directory);
   if(id&&!folders.has(id))folders.set(id,{id,label:String(label||path.basename(directory)||directory).slice(0,120),directory});
   return id;
  };
  if(projects)for(const project of projects)addFolder(project.path,project.label||project.key);
- const taskSessions=new Map(Object.values(state.sessions).flatMap(s=>(s.tasks||[]).map(t=>[t,s])));
- const tasks=Object.values(state.sessions).flatMap(s=>(s.tasks||[]).filter(t=>
-  t.ownerId===ownerId&&permitted(t)&&(!options.project_key||t.projectKey===options.project_key)&&(!options.status||t.state===options.status)));
+ const taskSessions=new Map(),tasks=[];
+ for(const s of Object.values(state.sessions))for(const t of s.tasks||[]){
+  if(t.ownerId!==ownerId||!permitted(t)||(options.project_key&&t.projectKey!==options.project_key)||(options.status&&t.state!==options.status))continue;
+  tasks.push(t);
+  if(dashboard&&projects)taskSessions.set(t,s);
+ }
  if(projects)for(const t of tasks){
   const directory=t.projectIdentity?.path||(!t.oneTimeFolder?registered.get(t.projectKey)?.path:null);
   folderFor.set(t,addFolder(directory,dashboardLabel(t,labels)));
@@ -101,21 +116,21 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  const visible=dashboard?tasks.filter(t=>Boolean(t.dashboardArchivedAt)===dashboard.archived&&
    (!projects||!dashboard.folder||folderFor.get(t)===dashboard.folder)):tasks;
  const entries=visible.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id)).slice(0,limit)
-  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t),
+  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t,summaryFor),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
-   parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),
-   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null),attention:dashboardAttention(t),
+   parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:summaryFor(t)}:{}),
+   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null,summaryFor),attention:dashboardAttention(t,summaryFor),
      goal_preview:typeof t.goal==='string'?t.goal.trim().replace(/\s+/g,' ').slice(0,140):null}:{}),
    ...(projects?{project_label:dashboardLabel(t,labels),one_off:t.oneTimeFolder===true,folder_id:folderFor.get(t)||null}:{})}));
- return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt))}:{}),
+ return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt),summaryFor)}:{}),
   ...(projects?{folders:[...folders.values()].sort((a,b)=>a.label.localeCompare(b.label)||a.directory.localeCompare(b.directory))}:{})};
 }
-function dashboardCounts(tasks){
+function dashboardCounts(tasks,summaryFor){
  const counts={started:0,in_progress:0,queued:0,needs_attention:0,completed:0,failed:0};
  for(const task of tasks){
   if(task.startedAt)counts.started++;
   if(task.state==='failed')counts.failed++;
-  else if(['needs_attention','needs_review','blocked'].includes(task.state)||dashboardAttention(task)||milestones.requiresOwnerReview(task))counts.needs_attention++;
+  else if(['needs_attention','needs_review','blocked'].includes(task.state)||dashboardAttention(task,summaryFor)||milestones.requiresOwnerReview(task)||admission.blocked(task))counts.needs_attention++;
   else if(task.state==='queued')counts.queued++;
   else if(ACTIVE.has(task.state))counts.in_progress++;
   else if(['completed','reported'].includes(task.state))counts.completed++;
@@ -126,16 +141,22 @@ function deliveryStatus(task){
  return task.state==='awaiting_report'&&task.ceoStatus==='waiting_for_response'&&!task.cancelRequestedAt?
   {waiting_for_response:true}:{};
 }
-function dashboardAttention(task) {
+function workflowSummary(task){return task.workflow?require('./workflow-status.cjs').view(task,{summary:true}):null;}
+function workflowRequiresReview(task,summaryFor=workflowSummary){return summaryFor(task)?.requires_owner_review===true;}
+function dashboardAttention(task,summaryFor=workflowSummary) {
  if(task.state==='awaiting_owner_approval')return {kind:'owner_review',roles:[]};
+ if(task.state==='cancelled'&&task.workflow&&summaryFor(task)?.cleanup_pending)return {kind:'owner_review',roles:[]};
  if(!ACTIVE.has(task.state)||task.cancelRequestedAt)return null;
  const roles = [...new Set([
   ...(task.ceoStatus==='blocked'?['ceo']:[]),
   ...Object.entries(task.delegations||{}).filter(([role,state])=>/^[a-z][a-z0-9_-]{0,23}$/.test(role)&&state==='blocked').map(([role])=>role)
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
- return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:null;
+ return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
 }
-function canArchive(task,session=null){
+function canArchive(task,session=null,summaryFor=workflowSummary){
+ // A terminal task can retain a native attempt or invalid workflow proof.
+ // Hiding its record must not make unresolved work disappear from history.
+ if(task.workflow){const workflow=summaryFor(task);if(!workflow||workflow.cleanup_pending||workflow.graph_status==='unverified'||workflow.status==='awaiting_final_verification')return false;}
  if(task.lifecycleRequest!=null||milestones.requiresOwnerReview(task))return false;
  if(['completed','failed','cancelled','reported'].includes(task.state))return true;
  // A closed historical task can be hidden without accepting its report or
@@ -189,7 +210,7 @@ function dashboardOwnerRead(callerId,taskId,state,{overview=false,reportOnly=fal
  if(owner!==c.localOwnerId())throw new Error('Local dashboard owner does not match task history');
  const caller=state.sessions[callerId],entry=locate(taskId,owner,state);
  const inProject=!overview&&entry.task.projectKey===caller.projectKey&&
-  require('../project-identity.cjs').equal(entry.task.projectIdentity,caller.projectIdentity);
+  require('../project-identity-comparison.cjs').equal(entry.task.projectIdentity,caller.projectIdentity);
  return ownerTaskView(entry,c.config().projects,inProject,reportOnly);
 }
 function dashboardLocalRead(taskId,state,projects,reportOnly=false){
@@ -197,26 +218,26 @@ function dashboardLocalRead(taskId,state,projects,reportOnly=false){
 }
 function ownerTaskView({session,task},projects,inProject,reportOnly){
  const labels=new Map(projects.map(p=>[p.key,p.label||p.key]));
- const view=statusView(session,task),dashboard={project_label:dashboardLabel(task,labels),one_off:task.oneTimeFolder===true,
+ const view=statusView(session,task),summaryFor=()=>view.workflow,dashboard={project_label:dashboardLabel(task,labels),one_off:task.oneTimeFolder===true,
   working_directory:task.checkoutIdentity?.path||task.worktreePath||task.projectIdentity?.path||null,
   ceo_dispatched:!!task.ceoDispatched,ceo_runtime:task.harnessPlan?.ceo||null,
   folder_edit:task.oneTimeFolder===true&&(task.plainFolderEdit===true||task.directoryWork===true),
-  in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session),
-  attention:dashboardAttention(task),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
+  in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session,summaryFor),
+  attention:dashboardAttention(task,summaryFor),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
  if(!reportOnly)return {view:{...view,dashboard},inProject};
- const content=require('./report-store.cjs').readFinal(task,session);
+ const content=require('./report-files.cjs').readFinal(task,session);
  return {...view,report_excerpt:content.slice(-16000),report_available:!!content};
 }
 function dashboardDetails(callerId,taskId,state){
- const {task}=locateForCaller(callerId,taskId,state);
- return {archived:!!task.dashboardArchivedAt,can_archive:canArchive(task),attention:dashboardAttention(task),
+ const {task}=locateForCaller(callerId,taskId,state),workflow=workflowSummary(task),summaryFor=()=>workflow;
+ return {archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,null,summaryFor),attention:dashboardAttention(task,summaryFor),
   goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
 }
 function statusView(session,task){
- const view=milestones.view(task);
- return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task),
+ const view=milestones.view(task),workflow=task.workflow?require('./workflow-status.cjs').view(task):null;
+ return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task)||workflow?.requires_owner_review===true,...admission.view(task),
   background:!!task.background,created_at:task.createdAt,deadline_at:task.deadlineAt||null,
-  cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
+  cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,...(task.workflow?{workflow}:{}),monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
 }
 function status(callerId,taskId){
  const {session,task}=locateForCaller(callerId,taskId);return statusView(session,task);
@@ -239,12 +260,12 @@ async function monitor(callerId,taskId,options={},binding=null,acceptedReceipt=n
  const result=statusView(fresh.session,fresh.task);
  if(fresh.teamRetired)return result;
  result.monitoring.live=key===M.identityKey(fresh.session,fresh.task)?live:{status:'state_changed',observed_at:c.ISO(),agents:[],note:'Task or agent identity changed during observation; request a fresh status if needed.'};
- result.monitoring.global_specialist_capacity={reserved:require('../manager.cjs').occupiedKeys(fresh.state).size,limit:require('../manager.cjs').specialistLimit()};
+ result.monitoring.global_specialist_capacity={reserved:require('./task-reservations.cjs').occupiedKeys(fresh.state).size,limit:require('../config/specialist-capacity.cjs').configuredLimit(c.config())};
  return result;
 }
 function report(callerId,taskId,acceptedReceipt=null){
  const {session,task}=locateForRead(callerId,taskId,c.readState(),acceptedReceipt);
- const content=require('./report-store.cjs').readFinal(task,session);
+ const content=require('./report-files.cjs').readFinal(task,session);
  return {...statusView(session,task),report_excerpt:content.slice(-16000),
   report_available:!!content,notice:'Saved reports can outlive their agents. Verify claimed test results before merging.'};
 }
@@ -252,7 +273,7 @@ async function cancel(callerId,taskId,clientBinding=null){
  const state=c.readState();
  if(clients.reserved(callerId))clients.assertBinding(state.sessions[callerId],clientBinding,state);
  const {task}=locateForCaller(callerId,taskId,state,true);
- if(!ACTIVE.has(task.state))return {task_id:taskId,state:task.state,owner_action_required:milestones.requiresOwnerReview(task),already_settled:true};
+ if(!ACTIVE.has(task.state))return {task_id:taskId,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task)||workflowRequiresReview(task),...admission.view(task),already_settled:true};
  await c.withState(st=>{
   if(clients.reserved(callerId))clients.assertBinding(st.sessions[callerId],clientBinding,st);
   const {task:current}=locateForCaller(callerId,taskId,st,true);
@@ -265,6 +286,7 @@ async function cancel(callerId,taskId,clientBinding=null){
 async function resume(callerId,taskId){
  if(clients.reserved(callerId))throw new Error('Cross-conversation resume requires the owner Codex workflow; submit a fresh explicit scoped task instead');
  const {session,task}=locateForCaller(callerId,taskId);
+ if(Object.hasOwn(task,'workflow'))throw new Error('Reviewed workflow recovery requires its exact saved plan; legacy resubmission is unavailable.');
  if(task.checkoutMode==='plain_folder')throw new Error('Inspect partial files before retrying a plain-folder task; it cannot be resumed automatically.');
  if(!['incomplete','needs_attention','failed'].includes(task.state))throw new Error('Only interrupted, failed or attention-required tasks can be resumed');
  if(session.runnerPid===-1||(session.runnerPid&&c.runnerActive(session.runnerPid)))throw new Error('Old task runner still active; inspect before resuming');

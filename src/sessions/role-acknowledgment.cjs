@@ -1,6 +1,6 @@
 'use strict';
 const c=require('../common.cjs');
-const {MAX_TRANSCRIPT_HEADER_BYTES}=require('./saved-role-session.cjs');
+const {MAX_TRANSCRIPT_HEADER_BYTES}=require('./codex-transcript.cjs');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 function acknowledged(screen,token){
  if(!/^ROLE_READY_[a-f0-9]{12}$/.test(token))return false;
@@ -57,7 +57,7 @@ async function waitForAcknowledgment(rec,token,options={}){
    const all=(await c.herdr(['agent','list'],{timeoutMs:3000})).result?.agents;
    const pane=(await c.herdr(['pane','get',rec.paneId],{timeoutMs:3000})).result?.pane;
    const info=(await c.herdr(['pane','process-info','--pane',rec.paneId],{timeoutMs:3000})).result?.process_info;
-   require('../reconcile-exited-worker.cjs').verifyShell(rec,all,pane,info);return true;
+   require('../lifecycle/worker-exit-proof.cjs').verifyShell(rec,all,pane,info);return true;
   }catch{return false;}
  });
  const deadline=Date.now()+(options.timeoutMs??180000);

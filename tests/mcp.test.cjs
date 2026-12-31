@@ -37,6 +37,15 @@ test('mock MCP ignores a conflicting inherited client credential path',async()=>
   else process.env[key]=previous;
  }
 });
+test('malformed reserved client IDs cannot register or end through ordinary Codex hooks',async()=>{
+ const id='hso_client_malformed',data=path.join(tmp,'data');
+ await assert.rejects(hook('start',id),/reserved for explicit owner enrollment/);
+ assert.equal(fs.existsSync(path.join(data,'capability.key')),false);
+ assert.equal(fs.existsSync(path.join(data,'state.json')),false);
+ await assert.rejects(hook('end',id),/cannot end an enrolled local MCP client/);
+ assert.equal(fs.existsSync(path.join(data,'state.json')),false);
+ assert.equal(fs.readdirSync(data).some(name=>name.endsWith('.pending')),false);
+});
 test('SessionStart injects a per-conversation capability token but launches no agents',async()=>{
  const s=await hook('start',sid);const info=JSON.parse(s);const ctx=info.hookSpecificOutput.additionalContext;
  assert.match(ctx,/MultiVision is available/);
@@ -56,7 +65,7 @@ test('MCP initialize / list and reject wrong token; allow exact owner token',asy
  assert.equal(results[0].result.serverInfo.title,'MultiVision');
  assert.equal(results[1].result.tools.find(t=>t.name==='multivision')?.title,'MultiVision');
  assert.equal(results[1].result.tools.some(t=>t.name==='herdr_orchestrate'),false);
- assert.equal(results[1].result.tools.length,18);assert.ok(results[1].result.tools.some(t=>t.name==='multivision_list_teams'));assert.ok(results[1].result.tools.some(t=>t.name==='multivision_work_here'));assert.equal(results[2].result.isError,true);
+ assert.equal(results[1].result.tools.length,19);assert.ok(results[1].result.tools.some(t=>t.name==='multivision_workflow_here'));assert.ok(results[1].result.tools.some(t=>t.name==='multivision_list_teams'));assert.ok(results[1].result.tools.some(t=>t.name==='multivision_work_here'));assert.equal(results[2].result.isError,true);
  assert.ok(results[1].result.tools.some(t=>t.name==='herdr_orchestration_resume'));
  assert.ok(results[1].result.tools.some(t=>t.name==='herdr_orchestration_wait'));
  assert.match(results[2].result.content[0].text,/does not match/);
@@ -1025,3 +1034,25 @@ async function currentFolderCases(soloOnly){
   assert.equal(count(replacement.session_id),0);
  }finally{fs.writeFileSync(file,permanent);}
 }
+
+test('explicit workflow MCP submission requires the local owner token and native elicitation of the exact complete graph',async()=>{
+ const folder=path.join(tmp,'owner-workflow-stdio');fs.mkdirSync(folder);const id='thr_MCP_explicit_workflow_review',raw=JSON.parse(await hook('start',id,folder)).hookSpecificOutput.additionalContext,auth={session_id:id,session_token:raw.match(/PRIVATE session_token is ([a-f0-9]{64})/)[1]},roster=require('../src/config/team-catalog.cjs');
+ const graph={schema:1,steps:[{id:'read',goal:'Read fixture requirements',capability:'read',dependsOn:[],agentId:roster.rosterId('cto')},{id:'edit',goal:'Implement fixture changes',capability:'edit',dependsOn:['read'],agentId:roster.rosterId('engineer')},{id:'test',goal:'Run independent fixture checks',capability:'test',dependsOn:['edit'],agentId:roster.rosterId('qa')}]};
+ const args={...auth,goal:'Implement and verify the fixture website.',required_roles:['engineer','qa'],workflow_plan:graph},modelMock=path.join(tmp,'workflow-catalog.cjs'),mockFile=path.join(tmp,'mock.json'),beforeMock=fs.readFileSync(mockFile,'utf8'),stateFile=path.join(tmp,'data','state.json');
+ fs.writeFileSync(modelMock,`require(${JSON.stringify(require.resolve('../dashboard/connections/model-catalog.cjs'))}).listCodexModels=async()=>({account:'connected',models:[{id:'gpt-6.1-sol'}]});`);
+ const requests=[];
+ const call=(decision,input=args)=>new Promise((resolve,reject)=>{
+  const ch=cp.spawn(process.execPath,['--require',modelMock,path.join(__dirname,'..','src','mcp-server.cjs')],{env:fixtureEnv(),stdio:['pipe','pipe','pipe']});let carry='',err='',final;const timer=setTimeout(()=>{ch.kill();reject(Error('Synthetic workflow approval timed out'));},15000);
+  const send=x=>ch.stdin.write(JSON.stringify({jsonrpc:'2.0',...x})+'\n');ch.stderr.on('data',d=>err+=d);ch.on('error',e=>{clearTimeout(timer);reject(e);});ch.on('exit',code=>{clearTimeout(timer);code===0&&final?resolve(final):reject(Error(err||'No MCP result'));});
+  ch.stdout.on('data',chunk=>{carry+=String(chunk);let idx;try{while((idx=carry.indexOf('\n'))>=0){const line=carry.slice(0,idx);carry=carry.slice(idx+1);if(!line.trim())continue;const q=JSON.parse(line);if(q.id===1)send({id:2,method:'tools/call',params:{name:'multivision_workflow_here',arguments:input}});else if(q.method==='elicitation/create'){requests.push(q.params.message);assert.equal(JSON.parse(fs.readFileSync(stateFile,'utf8')).sessions[id].tasks.length,0);send({id:q.id,result:{action:decision,content:{}}});}else if(q.id===2){final=q.result;ch.stdin.end();}}}catch(e){ch.kill();clearTimeout(timer);reject(e);}});
+  send({id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{elicitation:{}}}});
+ });
+ try{
+  fs.writeFileSync(mockFile,JSON.stringify({...JSON.parse(beforeMock),fixtureEndpointReady:true}));
+  assert.equal((await call('accept',{...args,session_token:'a'.repeat(64)})).isError,true);assert.equal(requests.length,0);
+  assert.equal((await call('accept',{...args,project_key:'demo'})).isError,true);assert.equal(requests.length,0);
+  const decline=await call('decline');assert.equal(JSON.parse(decline.content[0].text).state,'not_submitted');assert.equal(requests.length,1);
+  const result=await call('accept');assert.equal(result.isError,undefined,result.content[0].text);const accepted=JSON.parse(result.content[0].text),s=JSON.parse(fs.readFileSync(stateFile,'utf8')).sessions[id];
+  assert.equal(requests.length,2);assert.match(requests[1],/Workflow review/);assert.match(requests[1],/Implement fixture changes/);assert.ok(requests[1].includes(folder));assert.equal(s.tasks.length,1);assert.equal(s.tasks[0].workflow.ledger.plan.fingerprint,accepted.workflow.plan_fingerprint);assert.equal(s.tasks[0].workflow.ledger.events.length,0);assert.equal(s.runnerPid,null);
+ }finally{fs.writeFileSync(mockFile,beforeMock);}
+});

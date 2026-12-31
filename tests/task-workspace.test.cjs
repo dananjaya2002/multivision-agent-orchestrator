@@ -39,6 +39,10 @@ test('only the approved linked worktree receives implementation edits', async t=
  }),/worktree parent is redirected/i);
  assert.equal(git(everyday,'branch','--list','redirected-task'),'');
  assert.equal(fs.existsSync(path.join(clone,'unused')),false);
+ const parent=path.join(root,'occupied-parent');fs.mkdirSync(parent);const never=path.join(parent,'new-worktree');
+ const owner='fixture-owner';const state={sessions:{new:{id:'new',ownerId:owner,tasks:[],workers:{}},old:{id:'old',ownerId:owner,tag:'1234567890',tasks:[{state:'running',allowFileEdits:true,checkoutIdentity:projects.directory(parent)}],workers:{}}}};
+ await assert.rejects(workspace.bind(project,'abcdef0123',true,{path:never,baseline:head,create_branch:'overlap-rejected'},true,null,{assertAvailable:identity=>require('../src/manager.cjs').assertCheckoutAvailable(state,'new',true,identity)}),/checkout is already in use/);
+ assert.equal(git(everyday,'branch','--list','overlap-rejected'),'');assert.equal(fs.existsSync(never),false);
  const record=await workspace.bind(project,'abcdef0123',true,{...approve,create_branch:'task'});
  const reused=await workspace.bind(project,'fedcba9876',true,approve);
  assert.equal(reused.worktreePath,record.worktreePath);

@@ -3,13 +3,14 @@
 // This is OpenCode native tool policy, not OS sandboxing or a v1 fallback.
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {createHash,randomBytes}=require('node:crypto');
-const projects=require('../project-identity.cjs');
+const projects=require('../project-directory.cjs');
 const evidence=require('./opencode-v2-session.cjs');
+const {herdrSessionIdentity:identity}=evidence;
 const {validManagedModel}=require('./opencode-model.cjs');
-const profiles=require('../config/permission-profiles.cjs');
+const {VERSION,eligibleReadRoles,eligibleEngineer,eligibleDirectoryEditor}=require('./opencode-v2-eligibility.cjs');
 const {listManagedOpenCodeModels}=require('./opencode-discovery.cjs');
 const c=()=>require('../common.cjs');
-const VERSION='2.5.0',AGENT='build',MODEL_ID='qwen3-instruct-4b',MODEL='localtrial/'+MODEL_ID;
+const AGENT='build',MODEL_ID='qwen3-instruct-4b',MODEL='localtrial/'+MODEL_ID;
 const MODEL_BASE_URL='http://127.0.0.1:18084/v1';
 const ID=/^ses_[A-Za-z0-9_-]{6,128}$/,PROFILE=/^reader-[a-zA-Z0-9]{6}$/;
 const BINARY_SHA='cc55342df33b5e1c855768466957a87e3b295105bce8818079a9145886d91b98';
@@ -42,19 +43,6 @@ function assertNoProjectOverlay(cwd){
  }
  const system=process.env.ProgramData||process.env.PROGRAMDATA;
  if(system&&fs.existsSync(path.join(system,'opencode')))throw new Error('Machine-wide OpenCode configuration needs separate review for this pilot');
-}
-function eligibleReadRoles(config){
- if((config.agents.find(a=>a.role==='ceo')?.harness||'codex')!=='codex')return [];
- return config.agents.filter(a=>a.harness==='opencode'&&validManagedModel(a.model)&&
-  profiles.supportsLegacyLane(a)&&profiles.capabilitiesFor(a).includes('read')&&!Object.hasOwn(a,'permissionProfile')).map(a=>a.role);
-}
-function eligibleDirectoryEditor(config,role){const a=config.agents.find(x=>x.role===role);return config.agents.some(x=>x.role==='ceo'&&(x.harness||'codex')==='codex')&&profiles.supportsOpenCodeDirectoryEdit(a)&&validManagedModel(a.model);}
-function eligibleEngineer(config){
- const a=config.agents.find(a=>a.role==='engineer');
- return config.agents.some(x=>x.role==='ceo'&&(x.harness||'codex')==='codex')&&
-  a?.harness==='opencode'&&profiles.supportsLegacyLane(a)&&profiles.resolve(a)==='engineer'&&a.opencodeReviewed===true&&a.appsEnabled===false&&
-  validManagedModel(a.model)&&!Object.hasOwn(a,'permissionProfile')&&
-  !Object.values(a.mcpServers||{}).some(Boolean);
 }
 function validateSelection(config,scope){
  if(scope?.opencode_edit&&(!eligibleEngineer(config)||config.agents.find(a=>a.role==='engineer').model!==scope.opencode_edit.model))
@@ -122,13 +110,7 @@ async function verifyInstallation(cwd,selectedExe){
  });
  return {exe,stamp,plugins};
 }
-function folderFiles(input,existing=false){
- const files=require('../tasks/folder-checkpoint.cjs').files(input,{existing});
- if(files.some(name=>/^(?:opencode\.jsonc?|cli\.json|agents\.md)$/i.test(name)))
-  throw new Error('OpenCode settings and instruction files are excluded from folder tasks.');
- return files;
-}
-const creationFiles=input=>folderFiles(input);
+const {opencodeFolderFiles:folderFiles,opencodeCreationFiles:creationFiles}=require('../tasks/task-scope-syntax.cjs');
 function existingFolderPrompt(task,assignmentId){
  const targets=folderFiles(task.plainFolderFiles,true);
  return [
@@ -156,6 +138,7 @@ function directoryPrompt(task,role,detail,reportInstruction){
   'NEW ASSIGNMENT: your startup acknowledgment is finished. Do not repeat ROLE_READY or any previous readiness text. Use native file tools now to complete this objective.',
   'Work only inside the approved current directory. Create or edit as many files and subdirectories as the objective needs using native file tools. Preserve unrelated work; prefer targeted edits for existing files. Follow native approval prompts; never approve them yourself. No shell, external directories, other agents, or writes to report files.',
   'Objective: '+detail,
+  task.workflow?'For this reviewed Edit step, a needed file change requires a native edit or write tool call and a successful result. Reading or describing a change is not a completed edit. If the tool cannot make the approved change, report Status: blocked. Do not retry or pretend it happened.':null,
   c().ownerGuidanceText(task.directoryAgentPlan?.[role]?.guidance),
   reportInstruction
  ].filter(Boolean).join('\n');
@@ -188,7 +171,7 @@ async function createProfile(record,{direct=false,qaFixture=null,ceoLaunch=null,
  if(!record.opencodeV2||!validManagedModel(record.model)||!record.checkoutIdentity)
   throw new Error('Unbound OpenCode 2.5 inspection request');
  const binding=record.opencodeV2,multi=binding.editPaths!==undefined,edit=multi||!!binding.editPath;
- const files=multi?require('../tasks/task-scope.cjs').nativeEditPaths({paths:binding.editPaths}):[binding.editPath||binding.readPath];
+ const files=multi?require('../tasks/task-scope-syntax.cjs').nativeEditPaths({paths:binding.editPaths}):[binding.editPath||binding.readPath];
  const creating=binding.create===true,plainEdit=binding.plainEdit===true,directoryEdit=binding.directoryEdit===true;
  if(directoryEdit&&(direct||creating||plainEdit||edit||binding.readPath||binding.ceo||binding.qa||qaTask||ceoLaunch||
     directoryTask?.id!==binding.taskId||require('../tasks/task-scope.cjs').nativeDirectoryEdit(directoryTask,record.role)?.model!==record.model||
@@ -229,7 +212,7 @@ async function createProfile(record,{direct=false,qaFixture=null,ceoLaunch=null,
   fs.writeFileSync(file,bytes,{flag:'wx',mode:0o600});
  }
  const qaProfile=qaFixture?require('./opencode-v2-direct-qa.cjs').qaProfile(qaFixture):null;
- const managedQaProfile=managedQa?require('./opencode-v2-managed-qa.cjs').createStore({profileRoot:base,grant:qaTask.capabilityQa}):null;
+ const managedQaProfile=managedQa?require('./opencode-v2-qa-store.cjs').createStore({profileRoot:base,grant:qaTask.capabilityQa}):null;
  const permissions=ceoProfile?.permissions||qaProfile?.permissions||managedQaProfile?.permissions||(directoryEdit?directoryPermissions(record,directoryTask):null)||[{action:'*',resource:'*',effect:'deny'},
   ...(creating?['edit']:edit?['read','edit']:['read']).flatMap(action=>checked.flatMap(({file,approved})=>
    [...new Set(creating?[file]:[file,approved.path,approved.path.replaceAll('\\','/')])]
@@ -324,10 +307,6 @@ async function runDirectQaProbe({cwd,file,model,expectedHash,fileHash}={}){
  }
  return direct.runPreparedDirectQa({...qaFixture,model,id:prepared.id,agent:AGENT,run:verifiedDirectRunner(prepared,cwd)});
 }
-function identity(live){
- const a=live?.agent_session;
- return a?.kind==='id'&&a.source==='herdr:opencode'&&ID.test(a.value||'')?a.value:null;
-}
 function quote(s){return "'"+s.replaceAll("'","''")+"'";}
 function paneSetup(base,exe,marker){
  const set=Object.entries(profileVars(base)).map(([k,v])=>'$env:'+k+'='+quote(v)).join('; ');
@@ -346,7 +325,7 @@ async function shell(record,{firstLaunch=false}={}){
  const all=(await c().herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
  const pane=(await c().herdr(['pane','get',record.paneId],{timeoutMs:5000})).result?.pane;
  const info=(await c().herdr(['pane','process-info','--pane',record.paneId],{timeoutMs:5000})).result?.process_info;
- const {observeIdleShell,verifyShell}=require('../reconcile-exited-worker.cjs');
+ const {observeIdleShell,verifyShell}=require('../lifecycle/worker-exit-proof.cjs');
  const pid=(firstLaunch?observeIdleShell:verifyShell)(record,all,pane,info);
  if(firstLaunch&&typeof pane.terminal_id==='string'&&pane.terminal_id)record.opencodeV2.terminalId=pane.terminal_id;
  if(!['powershell.exe','pwsh.exe'].includes(info.foreground_processes[0].name?.toLowerCase()))

@@ -65,7 +65,7 @@ function publicAgent(agent,session,workspace,claims,state,owner,ambiguous,index)
   session.default&&record.paneId&&record.paneId===pane);
  const exact=hits.length===1&&hits[0],record=exact?.record;
  const owned=exact&&validOwner(state,exact.session,owner)&&workspace?.origin==='managed'&&session.managedDefault&&
-   record.role===exact.role&&record.name===agent.nativeName&&record.name===require('../src/runner.cjs').agentName(exact.session,exact.role)&&
+   record.role===exact.role&&record.name===agent.nativeName&&record.name===require('../src/session-identity.cjs').agentName(exact.session,exact.role)&&
    record.workspaceId===workspace.id&&record.paneId===pane&&terminal(record)&&terminal(record)===agent.terminal;
  const origin=ambiguous||!workspace?'unverified':owned?'managed':hits.length||workspace.origin!=='native'?'unverified':'native';
  return {key:ambiguous||!workspace?key('agent',session.name,'unassigned',index):key('agent',session.name,pane),

@@ -2,7 +2,7 @@
 // OpenCode V1, opt-in only. Native TUI + Herdr session identity. The core
 // retains authorization, milestones, allocation and verified shell exit.
 const fs=require('node:fs'),path=require('node:path');
-const crypto=require('node:crypto'),projects=require('../project-identity.cjs');
+const crypto=require('node:crypto'),projects=require('../project-directory.cjs');
 const c=()=>require('../common.cjs');
 const ID=/^ses_[A-Za-z0-9_-]{6,128}$/,HASH=/^[a-f0-9]{64}$/,AGENT='herdr-managed';
 const digest=value=>crypto.createHash('sha256').update(value).digest('hex');
@@ -21,13 +21,13 @@ const NAMED_PROJECT_CHECKS=Object.freeze({supported:false,automatic:false,
  reason:'Native OpenCode 2.5 shell permissions do not bind the complete command and project directory to one execution; the approved named check list cannot be enforced without changing native approval behavior.',
  fixedSyntheticCheck:'available_separately_in_reviewed_diagnostic'});
 function validateRole(a){
- const profiles=require('../config/permission-profiles.cjs');
+ const profiles=require('../config/capability-policy.cjs');
  if(profiles.capabilitiesFor(a).includes('test'))throw new Error('OpenCode QA is unsupported for project checks; configure QA with Codex. '+NAMED_PROJECT_CHECKS.reason+'');
  if(!profiles.supportsLegacyLane(a)&&!profiles.supportsOpenCodeDirectoryEdit(a))throw new Error('The declared OpenCode capability has no reviewed task dispatch lane');
  validateReviewedRole(a);
 }
 function validateFixedQaOverlay(a,cfg,file){
- if(a.role!=='qa'||!require('../config/permission-profiles.cjs').capabilitiesFor(a).includes('test')||!require('../tasks/capability-qa-grant.cjs').allowsOverlay(cfg,file))return false;
+ if(a.role!=='qa'||!require('../config/capability-policy.cjs').capabilitiesFor(a).includes('test')||!require('../tasks/capability-qa-grant.cjs').allowsOverlay(cfg,file))return false;
  validateReviewedRole(a);return true;
 }
 function validateReviewedRole(a){
@@ -161,7 +161,7 @@ function findTurn(data,record,id,promptHash,options){
  return matchedTurn(data,record,id,promptHash,options)?.text??null;
 }
 function findReadEvidence(data,record,id,promptHash,approvedPath){
- if(!require('../tasks/task-scope.cjs').validRelativeFile(approvedPath))return null;
+ if(!require('../tasks/task-scope-syntax.cjs').validRelativeFile(approvedPath))return null;
  const turn=matchedTurn(data,record,id,promptHash);
  if(!turn)return null;
  const expected=path.resolve(record.cwd,approvedPath);
@@ -265,7 +265,7 @@ async function nativeCeoFinal(record,task){
  const role=roles[0],assignmentId=task.assignmentIds?.[role],buffer=task.workerReports?.[role];
  if(!buffer||!require('../assignments/assignment-evidence.cjs').completed(task,role))return null;
  let text;
- try{text=require('../tasks/report-store.cjs').readWorker(task,role,buffer).slice(-25000);}
+ try{text=require('../tasks/report-files.cjs').readWorker(task,role,buffer).slice(-25000);}
  catch{return null;}
  if(!text)return null;
  const live=await ready(record);
@@ -291,7 +291,7 @@ async function assignmentFinal(record,task,role){
    if(v2.identity(live)!==id)return null;
    const raw=await v2.exportSession(record,id);
    if(v2Evidence.verifyV2NoToolTurn(raw,id,record.cwd,{model:record.model,agent:v2.AGENT,hash:record.initializationPromptHash,latest:false})?.text!==record.initializationToken)return null;
-   const qa=require('./opencode-v2-managed-qa.cjs'),evidence=qa.verifyNative({store:v2.managedQaStore(record),raw});
+   const qa=require('./opencode-v2-qa-store.cjs'),evidence=qa.verifyNative({store:v2.managedQaStore(record),raw});
    const after=await getStatus(record);
    return evidence&&settled(after)&&v2.identity(after)===id?{text:qa.fixedReport(binding.assignmentId,evidence.outcome==='passed'?'PASS':'FAIL'),evidence}:null;
   }catch{return null;}
@@ -342,4 +342,4 @@ function observeExecution(){return {status:'unsupported_harness_evidence',comman
 function inspectFailedStartup(){return false;}
 function getCapabilities(){return {harness:'opencode',runtime:'herdr',enabled:true,opt_in:true,launch:true,delegate:true,graceful_exit:true,context_resume:'fresh_only_reports_preserved',execution_evidence:'unsupported',approval_handling:'owner_reviewed_native_permissions',usage:'unavailable',live_acceptance:'required',supported_version:'V1 >= 1.18.29; V2.5.0 explicit Windows single-file read or approved tracked-file Engineer edits',qa_supported:false,named_project_checks:NAMED_PROJECT_CHECKS};}
 const {unavailableUsage:getUsage}=require('./usage.cjs');
-module.exports=Object.freeze({id:'opencode',herdrKind:'opencode',validateRole,validateFixedQaOverlay,assertSession,start,resume,delegate,getStatus,getReport,getCapabilities,getUsage,stop,sandboxForRole,contextKey,candidateContext,rememberContext,archiveContext,discoverContext,waitForAcknowledgment,readOwnedPane,assignmentFinal,assignmentFailure,legacyQaFinal,observeExecution,interactiveBlocker,inspectFailedStartup,modelArgs,executableNames,nativeFinal,nativeCeoFinal,validVersion,validExport,findTurn,findReadEvidence,digest,promptDigest});
+module.exports=Object.freeze({id:'opencode',contractVersion:1,herdrKind:'opencode',validateRole,validateFixedQaOverlay,assertSession,start,resume,delegate,getStatus,getReport,getCapabilities,getUsage,stop,sandboxForRole,contextKey,candidateContext,rememberContext,archiveContext,discoverContext,waitForAcknowledgment,readOwnedPane,assignmentFinal,assignmentFailure,legacyQaFinal,observeExecution,interactiveBlocker,inspectFailedStartup,modelArgs,executableNames,nativeFinal,nativeCeoFinal,validVersion,validExport,findTurn,findReadEvidence,digest,promptDigest});

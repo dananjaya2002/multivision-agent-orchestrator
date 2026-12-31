@@ -7,7 +7,7 @@ const {spawn}=require('node:child_process');
 const c=require('../common.cjs');
 const {ownerPrompt}=require('./guided-wizard.cjs');
 const {findOpenCode,parseOpenCodeVersion}=require('../runtimes/opencode-executable.cjs');
-const {findExecutable}=require('./preflight.cjs');
+const {findExecutable}=require('../executable-discovery.cjs');
 const {readLocalJson}=require('../runtimes/local-json.cjs');
 
 const demoName='qwen3:1.7b';

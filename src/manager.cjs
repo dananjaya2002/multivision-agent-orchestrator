@@ -2,10 +2,11 @@
 const fs=require('node:fs');
 const crypto=require('node:crypto');
 const c=require('./common.cjs');
-const ACTIVE_TASKS=new Set(['queued','starting','running','awaiting_report']);
+const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
+const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
-const scope=require('./tasks/task-scope.cjs'),resources=require('./lifecycle/resource-lifecycle.cjs'),projects=require('./project-identity.cjs');
+const scope=require('./tasks/task-scope.cjs'),resources=require('./lifecycle/resource-release-records.cjs'),projects=require('./project-identity.cjs');
 function executionMinutes(){
  const n=c.config().backgroundTasks?.maxExecutionMinutes??180;
  if(!Number.isInteger(n)||n<5||n>1440)throw new Error('Background execution deadline must be 5 to 1440 minutes');
@@ -13,7 +14,6 @@ function executionMinutes(){
 }
 function hasBackground(s){return (s.tasks||[]).some(t=>t.background&&ACTIVE_TASKS.has(t.state)&&!t.cancelRequestedAt);}
 
-const terminalStatuses=new Set(['idle','done']);
 function rolesFrom(input) {
  if(input===undefined || input===null) return [];
  if(!Array.isArray(input)) throw new Error('specialists must be an array, e.g. ["engineer","qa"]');
@@ -21,22 +21,6 @@ function rolesFrom(input) {
  if(roles.length>require('./config/specialist-capacity.cjs').MAX_SPECIALISTS) throw new Error('At most eight specialist preferences per task');
  roles.forEach(role=>{c.assertRole(role);if(role==='ceo') throw new Error('ceo is not a specialist');});
  return roles;
-}
-function isLiveRecord(rec){return !!rec && rec.phase!=='exited';}
-function occupiedKeys(state) {
- const active=new Set();
- for(const [sid,s] of Object.entries(state.sessions)) {
-   for(const [role,record] of Object.entries(s.workers||{}))if(isLiveRecord(record))active.add(sid+':'+role);
-   for(const t of s.tasks||[])if(ACTIVE_TASKS.has(t.state))for(const role of t.specialists)active.add(sid+':'+role);
- }
- return active;
-}
-function specialistLimit(cfg=c.config()){return require('./config/specialist-capacity.cjs').configuredLimit(cfg);}
-function assertCapacity(state, sid, roles) {
- const active=occupiedKeys(state),before=active.size,limit=specialistLimit();
- roles.forEach(r=>active.add(sid+':'+r));
- // A lower limit never retires or invalidates already-reserved workers.
- if(active.size>before&&active.size>limit)throw new Error(`Specialist capacity full (${active.size}/${limit} reserved). Release settled workers or finish another session before adding these roles.`);
 }
 function sessionPublic(s) {
  return {session_id:s.id,client_source:s.source==='local_mcp_client'?'local_mcp_client':'codex_hook',...(s.clientProfile?{client_profile:require('./client-auth.cjs').publicProfile(s)}:{}),project:s.projectKey||null,status:s.status,task_count:(s.tasks||[]).length,
@@ -49,7 +33,7 @@ function sessionPublic(s) {
 }
 async function registerSession(payload) {
  const id=payload.session_id; c.assertSessionId(id);
- if(require('./client-auth.cjs').reserved(id))throw new Error('Local MCP client session IDs are reserved for explicit owner enrollment');
+ if(require('./session-identity.cjs').reservedClientId(id))throw new Error('Local MCP client session IDs are reserved for explicit owner enrollment');
  const session=await c.withState(async st=>{
   // Backfill private local-owner registry records without moving historical reports.
   const ownerId=c.localOwnerId();st.taskIndex=st.taskIndex||{};
@@ -78,14 +62,15 @@ async function registerSession(payload) {
  return sessionPublic(session);
 }
 function assertCheckoutAvailable(st,id,edit,identity){
+ const {overlaps}=require('./project-identity-comparison.cjs');
  for(const other of Object.values(st.sessions)){
   const sameOwner=st.sessions[id]?.ownerId&&st.sessions[id].ownerId===other.ownerId;
   const tag=sameOwner&&/^[a-f0-9]{10}$/.test(other.tag||'')?' Team '+other.tag+'.':'';
-  if(other.tasks?.some(task=>ACTIVE_TASKS.has(task.state)&&(edit||task.allowFileEdits)&&projects.equal(task.checkoutIdentity,identity)))
+  if(other.tasks?.some(task=>reservesCheckout(task)&&(edit||task.allowFileEdits||task.mode==='implementation')&&overlaps(task.checkoutIdentity,identity)))
    throw new Error('Approved task checkout is already in use.'+tag+' Wait for the active task to finish before retrying.');
   if(edit&&other.id!==id&&[other.ceo,...Object.values(other.workers||{})].some(record=>
-   record&&record.phase!=='exited'&&projects.equal(record.checkoutIdentity||record.projectIdentity,identity))){
-   const pending=(other.tasks||[]).some(task=>ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval');
+   record&&record.phase!=='exited'&&overlaps(record.checkoutIdentity||record.projectIdentity,identity))){
+   const pending=(other.tasks||[]).some(reservesCheckout);
    const next=pending?' Wait for its pending work or decide the pending approval in the original owner session.':
     other.endRequestedAt?' Cleanup was requested; wait for verified agent exit. If exit cannot be verified, keep the checkout blocked.':
      ' Review that team in the original owner session and end only that team if idle.';
@@ -97,9 +82,10 @@ function assertCheckoutAvailable(st,id,edit,identity){
 }
 async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolder=null,{opencodeCeoApprovalProfile,opencodeCeoProbeMarker,teamReview,capabilityEditReview,capabilityQaReview}={}) {
  const id=arg.session_id;c.assertSessionId(id);
- if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
+ if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review','workflow','workflowPlan','workflow_plan','workflowLedger','workflow_ledger','runtimeContractPlan','runtime_contract_plan','runtimeContractVersion','runtime_contract_version'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
  const capabilityGrant=require('./tasks/capability-edit-grant.cjs');
  if(previousTask?.capabilityQa)throw new Error('Create a fresh owner review for another fixed QA check.');
+ if(previousTask&&Object.hasOwn(previousTask,'workflow'))throw new Error('Reviewed workflow recovery cannot be submitted as a new legacy task.');
  const qaGrant=capabilityQaReview===undefined?null:require('./tasks/capability-qa-grant.cjs');
  const fixedTaskId=qaGrant?.prepare(capabilityQaReview,{arg,clientBinding,previousTask,oneTimeFolder,teamReview,capabilityEditReview,
   opencodeCeoApprovalProfile,opencodeCeoProbeMarker,appData:c.DATA_DIR,configPath:c.CONFIG_PATH});
@@ -117,15 +103,15 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  const edit=arg.allow_file_edits===true || (arg.mode==='implementation');
  if(arg.allow_file_edits!==undefined&&typeof arg.allow_file_edits!=='boolean')throw new Error('allow_file_edits must be boolean');
  if(arg.mode!==undefined&&!['read_only','implementation'].includes(arg.mode))throw new Error('Unsupported legacy mode');
- let taskScope=arg.task_scope===undefined?null:scope.normalize(arg.task_scope,arg.allow_file_edits,c.config().agents.map(a=>a.role));
+ let taskScope=arg.task_scope===undefined?null:require('./tasks/task-scope-syntax.cjs').normalize(arg.task_scope,arg.allow_file_edits,c.config().agents.map(a=>a.role));
  if(taskScope&&arg.mode!==undefined)throw new Error('Do not mix explicit task_scope with legacy mode');
  if(taskScope?.opencode_read&&!c.config().agents.some(a=>a.role===taskScope.opencode_read.role&&a.harness==='opencode'))throw new Error('opencode_read requires an OpenCode inspection role');
  const config=require('./config/task-coordinator.cjs').project(c.config(),oneTimeFolder?.directoryWork===true?oneTimeFolder.coordinatorRole:null),approvalPolicy=require('./config/capability-approvals.cjs'),routineApprovalPlan=approvalPolicy.plan(config);
  const nativeCeo=require('./runtimes/opencode-v2-ceo-lane.cjs');
  const ceo=config.agents.find(a=>a.role==='ceo'),openCodeCeo=nativeCeo.configured(ceo);
- if((opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined)&&(!openCodeCeo||!clientBinding||!require('./client-auth.cjs').reserved(id)))
+ if((opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined)&&(!openCodeCeo||!clientBinding||!require('./session-identity.cjs').reservedClientId(id)))
   throw new Error('An explicit OpenCode CEO approval profile requires the enrolled local owner task flow.');
- if(teamReview!==undefined&&(!clientBinding||!require('./client-auth.cjs').reserved(id)||previousTask||oneTimeFolder||edit||
+ if(teamReview!==undefined&&(!clientBinding||!require('./session-identity.cjs').reservedClientId(id)||previousTask||oneTimeFolder||edit||
     arg.task_workspace!==undefined||preferredRoles.length||opencodeCeoApprovalProfile!==undefined||opencodeCeoProbeMarker!==undefined))
   throw new Error('Team routing is limited to a fresh, reviewed read-only dashboard task.');
  const nativeCeoApprovalProfile=openCodeCeo?nativeCeo.selectApprovalProfile(opencodeCeoApprovalProfile??(routineApprovalPlan?.profiles.delegate?'routine':'standard')):null;
@@ -150,9 +136,9 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
      taskScope.required_roles.some(role=>role!=='engineer'))throw new Error('Plain-folder tasks require the reviewed Engineer only, with testing off.');
   taskScope={...taskScope,excluded_roles:config.agents.map(a=>a.role).filter(role=>!['ceo','engineer'].includes(role)).sort()};
  }
- if(inPlace&&(!diagnostic&&(clientBinding||require('./client-auth.cjs').reserved(id))||previousTask||!taskScope?.implementation||
+ if(inPlace&&(!diagnostic&&(clientBinding||require('./session-identity.cjs').reservedClientId(id))||previousTask||!taskScope?.implementation||
     config.agents.some(agent=>(agent.harness||'codex')!=='codex'&&
-     !((plainOpenCode&&agent.role==='engineer'||directoryWork&&plain&&require('./runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(config,agent.role))&&agent.harness==='opencode')&&
+     !((plainOpenCode&&agent.role==='engineer'||directoryWork&&plain&&require('./runtimes/opencode-v2-eligibility.cjs').eligibleDirectoryEditor(config,agent.role))&&agent.harness==='opencode')&&
      (agent.role==='ceo'||!directoryWork&&agent.role==='engineer'||!taskScope.excluded_roles.includes(agent.role)))))
   throw new Error(plainOpenCode?'OpenCode folder edits require a local Codex chat and the reviewed worker scope.':
     'In-place editing is limited to a fresh local Codex task with explicit scope and Codex workers.');
@@ -161,8 +147,9 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  const roster=defaultRoute?config.agents.filter(a=>!a.directoryOnly):config.agents;
  if(defaultRoute&&[...preferredRoles,...(taskScope?.required_roles||[])].some(role=>config.agents.some(a=>a.role===role&&a.directoryOnly)))
   throw Error('Choose this agent through its assigned team or approved solo route.');
- const harnessPlan=qaGrant?{ceo:'codex',qa:'opencode'}:require('./agent-adapters.cjs').plan({...config,agents:roster},taskScope);
- const permissionProfilePlan=require('./config/permission-profiles.cjs').plan(config);
+ const harnessPlan=qaGrant?{ceo:'codex',qa:'opencode'}:require('./runtimes/runtime-policy.cjs').plan({...config,agents:roster},taskScope);
+ const runtimeContractPlan=require('./runtimes/runtime-contract.cjs').taskPlan(harnessPlan??Object.fromEntries(roster.map(a=>[a.role,'codex'])));
+ const permissionProfilePlan=require('./config/capability-policy.cjs').plan(config);
  const directoryEditors=directoryWork?config.agents.filter(a=>harnessPlan?.[a.role]==='opencode'&&!taskScope.excluded_roles.includes(a.role)):[];
  if(directoryEditors.length>1)throw Error('Choose one reviewed OpenCode directory editor');
  const directoryEditor=directoryEditors[0];
@@ -176,13 +163,14 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  // verified local endpoint before recording an approved create-here task.
  let runnerEnv=teamReview===undefined&&(oneTimeFolder||openCodeCeo||routineApprovalPlan?.profiles.delegate||config.agents.some(a=>a.role==='ceo'&&a.ceoBrokerRoutineApprovals===true))?await require('./setup/herdr-task-environment.cjs').taskEnvironment(config,{requireBroker:directoryWork||plainOpenCode||plainExisting||openCodeCeo||routineApprovalPlan?.profiles.delegate===true}):{};
  const createdAt=c.ISO(),deadlineAt=new Date(Date.now()+executionMinutes()*60000).toISOString();
+ const admission=require('./tasks/task-admission.cjs').begin(crypto.randomBytes(12).toString('hex'),process.pid,createdAt,require('./tasks/task-admission.cjs').fingerprint(config));
  const task=await c.withState(async st=>{
   if(JSON.stringify(approvalPolicy.plan(c.config()))!==JSON.stringify(routineApprovalPlan))throw Object.assign(new Error('Routine approval preferences changed. Submit the task again.'),{status:409});
   const session=st.sessions[id];
   if(!session)throw new Error('SessionStart registration not found. Start a new Codex session with Herdr hooks.');
   if(session.ownerId!==c.localOwnerId())throw new Error('Local task owner mismatch');
   if(defaultRoute&&!diagnostic&&!qaGrant&&!require('./config/team-catalog.cjs').snapshot(st,session.ownerId).defaultTeamEnabled)throw Error('Default Team is disabled. Choose an enabled saved team or solo agent.');
-  if(require('./client-auth.cjs').reserved(id)){
+  if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(session,clientBinding,st);clients.requireSubmission(session,arg);
   }
   let approvedTeam,directoryTeam=null;
@@ -198,28 +186,29 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
    teams.assertScope({approvedTeam,allowFileEdits:false,mode:'read_only'},taskScope);
   }
   if(session.parentEndedAt)throw new Error('Parent Codex conversation ended; start a new Codex conversation to submit tasks');
-  if(!diagnostic&&capabilityGrant.blocked(c.DATA_DIR,project.identity.path))
+  if(!diagnostic&&require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,project.identity.path))
    throw Object.assign(new Error('The dedicated test workspace is reserved by an exact managed compatibility check.'),{status:409});
   if(session.projectKey&&session.projectKey!==project.key)throw new Error('Conversation already bound to another project');
    if(oneTimeFolder){
     if(oneTimeFolder.id!==id||Date.now()>oneTimeFolder.expires)throw new Error('One-time folder approval expired or changed.');
-    const here=require('./tasks/current-folder-task.cjs');
+    const folderPolicy=require('./tasks/folder-approval-policy.cjs'),here=folderPolicy.createFolderApprovalGuards(c,projects),directoryPolicy=require('./tasks/directory-team-policy.cjs');
     if(diagnostic)capabilityGrant.consume(capabilityEditReview,{session,state:st,cfg:c.config(),probe:project});
     else if(plainExisting||directoryWork)here.assertEditable(id,session,oneTimeFolder);
     else{here.assertFresh(id,session,oneTimeFolder);here.assertTrust(st,oneTimeFolder);}
     if(directoryWork){
-     directoryTeam=here.selectDirectoryTeam(st,session.ownerId,c.config(),oneTimeFolder.teamId,oneTimeFolder.soloId);
+     directoryTeam=directoryPolicy.selectDirectoryTeam(st,session.ownerId,c.config(),oneTimeFolder.teamId,oneTimeFolder.soloId);
+     if(Object.hasOwn(oneTimeFolder,'workflowReview'))require('./tasks/workflow-admission.cjs').assertGrant(oneTimeFolder.workflowReview,oneTimeFolder,session.ownerId);
      if(directoryTeam?.coordinatorRole!==oneTimeFolder.coordinatorRole)throw Error('Coordinator selection changed. Nothing was submitted.');
      if(solo&&(specialists.length!==1||specialists[0]!==directoryTeam.members[0].role||
         [session.ceo,...Object.values(session.workers||{})].some(isLiveRecord)))throw Error('Release active workers before starting a solo assignment.');
      if(diagnostic||previousTask||clientBinding||(!plain&&!inPlace)||plain===!!oneTimeFolder.gitDirectory||!edit||goal!==oneTimeFolder.goal||
-        oneTimeFolder.profile!==here.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true})||
-        JSON.stringify(taskScope)!==JSON.stringify(scope.normalize(here.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
+        oneTimeFolder.profile!==directoryPolicy.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true})||
+        JSON.stringify(taskScope)!==JSON.stringify(require('./tasks/task-scope-syntax.cjs').normalize(directoryPolicy.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
         arg.task_workspace.folder_fingerprint!==oneTimeFolder.fingerprint)
       throw new Error('Directory approval or configured capability profiles changed. Nothing was submitted.');
     }else{
-    const fresh=here.engineerPlan(c.config(),oneTimeFolder.filenames,plainExisting),requested=taskScope?.opencode_edit||null;
-    if(plainExisting&&!diagnostic&&oneTimeFolder.models!==here.editModels(c.config())||
+    const fresh=folderPolicy.engineerPlan(c.config(),oneTimeFolder.filenames,plainExisting),requested=taskScope?.opencode_edit||null;
+    if(plainExisting&&!diagnostic&&oneTimeFolder.models!==folderPolicy.editModels(c.config())||
       JSON.stringify(fresh)!==JSON.stringify(oneTimeFolder.editScope)||
       (fresh&&(fresh.model!==requested?.model||JSON.stringify(fresh.paths)!==JSON.stringify(requested.paths)))||
       JSON.stringify(oneTimeFolder.filenames)!==JSON.stringify(plainExisting?arg.task_workspace.existing_files:arg.task_workspace?.new_files)||
@@ -238,27 +227,55 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   const idForTask=fixedTaskId||oneTimeFolder?.taskId||crypto.randomBytes(5).toString('hex');
   if(previousTask)workspace.resolve(previousTask);
   if(inPlace)assertCheckoutAvailable(st,id,edit,project.identity);
-  const binding=await workspace.bind(project,idForTask,edit,arg.task_workspace,taskScope?taskScope.implementation||taskScope.testing:edit,taskScope,{ownerCwd:inPlace?diagnostic?project.identity.path:session.cwd:null,codexEdit:plainExisting&&!plainOpenCode});
+  const binding=await workspace.bind(project,idForTask,edit,arg.task_workspace,taskScope?taskScope.implementation||taskScope.testing:edit,taskScope,{ownerCwd:inPlace?diagnostic?project.identity.path:session.cwd:null,codexEdit:plainExisting&&!plainOpenCode,assertAvailable:identity=>assertCheckoutAvailable(st,id,edit,identity)});
   if(previousTask&&!projects.equal(previousTask.checkoutIdentity,binding.checkoutIdentity))throw new Error('Approved workspace changed before continuation');
   assertCheckoutAvailable(st,id,edit,binding.checkoutIdentity);
   const t={id:idForTask,...binding,goal,projectKey:project.key,projectIdentity:project.identity,ownerId:session.ownerId,
    ...(diagnostic?{capabilityEditDiagnostic:true}:{}),...(capabilityQa?{capabilityQa}:{}),...(oneTimeFolder?{oneTimeFolder:true,folderLabel:project.label,...((plainExisting||directoryWork)?{folderProjectId:oneTimeFolder.folderProjectId}:{})}:{}),
-   specialists,preferredRoles,allowFileEdits:edit,mode:edit?'implementation':'read_only',background:true,...(approvedTeam?{approvedTeam}:{}),...(routineApprovalPlan?{routineApprovalPlan}:{}),...(directoryWork?{directoryFilePolicy:require('./config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,directoryAssignmentVersion:1,directoryReportPolicy:'coordinator-v1',directoryAgentPlan:require('./config/agent-identity.cjs').directoryRoster(config,taskScope,directoryTeam),...(solo?{soloAgentId:directoryTeam.soloId,soloRole:specialists[0]}:directoryTeam?{directoryTeamId:directoryTeam.id,directoryTeamName:directoryTeam.name,...(directoryTeam.coordinatorRole?{directoryCoordinatorRole:directoryTeam.coordinatorRole}:{})}:{}),directoryCapabilityPlan:Object.fromEntries(config.agents.map(a=>[a.role,require('./config/permission-profiles.cjs').capabilitiesFor(a)]))}:{}),
+   specialists,preferredRoles,allowFileEdits:edit,mode:edit?'implementation':'read_only',background:true,...(approvedTeam?{approvedTeam}:{}),...(routineApprovalPlan?{routineApprovalPlan}:{}),...(directoryWork?{directoryFilePolicy:require('./config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,directoryAssignmentVersion:1,directoryReportPolicy:'coordinator-v1',directoryAgentPlan:require('./config/agent-identity.cjs').directoryRoster(config,taskScope,directoryTeam),...(solo?{soloAgentId:directoryTeam.soloId,soloRole:specialists[0]}:directoryTeam?{directoryTeamId:directoryTeam.id,directoryTeamName:directoryTeam.name,...(directoryTeam.coordinatorRole?{directoryCoordinatorRole:directoryTeam.coordinatorRole}:{})}:{}),directoryCapabilityPlan:Object.fromEntries(config.agents.map(a=>[a.role,require('./config/capability-policy.cjs').capabilitiesFor(a)]))}:{}),
    ...(directoryEditor?{opencodeDirectoryEditRole:directoryEditor.role,opencodeDirectoryEditModel:directoryEditor.model}:{}),
-   state:'queued',createdAt,deadlineAt,approvedAt:edit?createdAt:null,
-   error:null,reportPath:null,permissionProfilePlan,...(openCodeCeo?{opencodeCeoModel:ceo.model,opencodeCeoApprovalProfile:nativeCeoApprovalProfile,...(opencodeCeoProbeMarker?{opencodeCeoProbeMarker}:{})}:{}),...(taskScope?.opencode_edit?{opencodeEditModel:taskScope.opencode_edit.model}:{}),milestoneSchema:milestones.SCHEMA,...(taskScope?{taskScope,evidenceSchema:1}:{}),...(harnessPlan?{harnessPlan}:{})};
+   state:'queued',admission,createdAt,deadlineAt,approvedAt:edit?createdAt:null,
+   error:null,reportPath:null,permissionProfilePlan,runtimeContractPlan,...(openCodeCeo?{opencodeCeoModel:ceo.model,opencodeCeoApprovalProfile:nativeCeoApprovalProfile,...(opencodeCeoProbeMarker?{opencodeCeoProbeMarker}:{})}:{}),...(taskScope?.opencode_edit?{opencodeEditModel:taskScope.opencode_edit.model}:{}),milestoneSchema:milestones.SCHEMA,...(taskScope?{taskScope,evidenceSchema:1}:{}),...(harnessPlan?{harnessPlan}:{})};
   session.projectKey=project.key;session.projectIdentity=project.identity;session.lastTouchedAt=c.ISO();session.tasks.push(t);
   st.taskIndex=st.taskIndex||{};st.taskIndex[t.id]={sessionId:id,ownerId:t.ownerId};
   if(session.status==='dormant')session.status='active';
+  if(directoryWork&&Object.hasOwn(oneTimeFolder,'workflowReview'))require('./tasks/workflow-admission.cjs').consume(oneTimeFolder.workflowReview,oneTimeFolder,st,id,t,c.rawConfig(),session.ownerId);
   return t;
  });
- reportStore.record(task);
- if(task.gitCheckpoint)reportStore.gitState(task,task.gitCheckpoint);
- c.appendLog('task_created',{session:c.sessionTag(id),task:task.id,project:project.key,edit});
- await scheduleRunner(id,runnerEnv);
- return {session_id:id,task_id:task.id,state:task.state,project:project.key,
-  background:true,allow_file_edits:edit,checkout:task.worktreePath,artifact_path:task.artifactPath,deadline_at:deadlineAt,...(harnessPlan?{harness_plan:harnessPlan}:{}),milestones:milestones.view(task),
-  message:'Task accepted. Background execution is independent of polling. Retrieve results later with herdr_tasks_list and herdr_task_report.'};
+ const accepted=await prepareAcceptedTask(id,task,runnerEnv,'task_created');
+ return {session_id:id,task_id:task.id,project:project.key,
+  background:true,allow_file_edits:edit,checkout:task.worktreePath,artifact_path:task.artifactPath,deadline_at:deadlineAt,...(harnessPlan?{harness_plan:harnessPlan}:{}),...(task.workflow?{workflow:{plan_fingerprint:task.workflow.ledger.plan.fingerprint,step_count:task.workflow.ledger.plan.steps.length}}:{}),milestones:milestones.view(task),...accepted};
+}
+async function prepareAcceptedTask(id,task,runnerEnv,event){
+ const admission=require('./tasks/task-admission.cjs'),attempt=task.admission.id;
+ const lookup=st=>{const session=st.sessions[id],current=session?.tasks.find(t=>t.id===task.id);return {session,current};};
+ const view=()=>{try{return lookup(c.readState()).current;}catch{return null;}};
+ const receipt=(current,uncertain=false)=>{
+  const saved=current||task,status=admission.view(saved),needsAction=uncertain||admission.blocked(saved);
+  return {state:saved.state,...status,...(uncertain?{launch_status:'unverified',launch_reason:'runner_launch_unverified'}:{}),...(needsAction?{owner_action_required:true}:{}),
+   message:needsAction?'Task accepted and saved. Inspect and resume or cancel this exact task; do not submit again.':saved.state==='cancelled'?'Task accepted and then cancelled before startup.':'Task accepted. Background execution is independent of polling. Retrieve results later with herdr_tasks_list and herdr_task_report.'};
+ };
+ let phase='preparing',preparationReason='report_preparation_failed';
+ try{
+  reportStore.record(task);
+  if(task.gitCheckpoint)reportStore.gitState(task,task.gitCheckpoint);
+  c.appendLog(event,{session:c.sessionTag(id),task:task.id,project:task.projectKey,edit:task.allowFileEdits});
+  if(event==='task_admission_recovered')preparationReason='recovery_review_failed';
+  const ready=await c.withState(st=>{const {session,current}=lookup(st);if(!session||session.endRequestedAt||current?.ownerId!==task.ownerId||session.parentEndedAt&&!current.background)return false;
+   if(event==='task_admission_recovered'&&admission.same(current,attempt,'preparing')&&!current.cancelRequestedAt)assertAdmissionRecovery(st,session,current);
+   return admission.ready(current,attempt);});
+  if(!ready){const current=view();return receipt(current,!current||current.state==='queued');}
+  phase='ready';
+  await scheduleRunner(id,runnerEnv,{taskId:task.id,attempt});
+  const current=view();return receipt(current,!current);
+ }catch{
+  // Admission was already persisted. A failed response is not proof of non-delivery.
+  try{await c.withState(st=>{const {session,current}=lookup(st);if(!session||!admission.same(current,attempt)||current.startedAt)return;
+   if(current.admission.phase==='preparing'||current.admission.phase==='ready'&&session.runnerPid==null&&!session.runnerLaunch)
+    admission.block(current,attempt,phase==='preparing'?preparationReason:'runner_launch_failed');
+  });}catch{} // The original accepted identity remains the source of truth.
+  const current=view();return receipt(current,!current||current.state==='queued'&&!admission.blocked(current));
+ }
 }
 async function reopenClosedTeam(s){
  if(s.tag!==c.sessionTag(s.id))throw new Error('Owner identity mismatch');
@@ -269,7 +286,7 @@ async function reopenClosedTeam(s){
  if(s.runnerPid===-1||(s.runnerPid&&c.runnerActive(s.runnerPid)))throw new Error('Previous runner is still active; retry after it settles');
  const all=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
  if(!Array.isArray(all))throw new Error('Cannot verify live agent roster before reopening');
- const expectedNames=new Set(c.config().agents.map(a=>require('./runner.cjs').agentName(s,a.role)));
+ const expectedNames=new Set(c.config().agents.map(a=>require('./session-identity.cjs').agentName(s,a.role)));
  for(const r of records)expectedNames.add(r.name);
  if(all.some(a=>expectedNames.has(a.name)))throw new Error('A previous team name is still live; inspect ownership before restarting');
  fs.rmSync(c.pendingEndPath(s.id),{force:true});
@@ -283,12 +300,13 @@ async function reopenTeam(id){
  c.assertSessionId(id);
  return c.withState(async st=>{const s=st.sessions[id];if(!s)throw new Error('Unknown owner session');return reopenClosedTeam(s);});
 }
-async function scheduleRunner(id,runnerEnv={}) {
+async function scheduleRunner(id,runnerEnv={},expectedAdmission=null) {
  if (process.env.HSO_TEST_MODE==='1') return false; // explicit test harness owns runner execution
  const launchId=crypto.randomBytes(16).toString('hex');
  let should=false;
  await c.withState(async st=>{
   const s=st.sessions[id];if(!s || s.endRequestedAt)return;
+  if(expectedAdmission){const task=s.tasks.find(t=>t.id===expectedAdmission.taskId);if(!require('./tasks/task-admission.cjs').same(task,expectedAdmission.attempt,'ready')||task.cancelRequestedAt)return;}
   if(s.runnerPid===-1 || (s.runnerPid && c.runnerActive(s.runnerPid)))return;
   s.runnerPid=-1;s.runnerLaunch={id:launchId,ownerPid:process.pid,createdAt:c.ISO()};should=true;
  });
@@ -299,20 +317,43 @@ async function scheduleRunner(id,runnerEnv={}) {
   return true;
  }catch(e){await c.withState(async st=>{const s=st.sessions[id];if(s?.runnerLaunch?.id===launchId&&s.runnerPid===-1){s.runnerPid=null;delete s.runnerLaunch;}});throw e;}
 }
+function assertAdmissionRecovery(st,s,t){
+ const admission=require('./tasks/task-admission.cjs'),cfg=c.config(),marker=t.admission;
+ if(!admission.valid(marker)||t.state!=='queued'||!['blocked','preparing'].includes(marker.phase)||s.status!=='active'||s.endRequestedAt||s.parentEndedAt||t.ownerId!==s.ownerId||s.ownerId!==c.localOwnerId()||st.taskIndex?.[t.id]?.sessionId!==s.id||st.taskIndex?.[t.id]?.ownerId!==t.ownerId)
+  throw Error('Saved admission identity or owner session changed; inspect or cancel this task.');
+ if(t.startedAt||t.ceoDispatched||t.ceoDispatchAttempt||Object.keys(t.assignmentIds||{}).length||t.reportPath||t.cancelRequestedAt||t.scopeViolation||t.lifecycleRequest||!Number.isFinite(Date.parse(t.deadlineAt))||Date.now()>=Date.parse(t.deadlineAt))
+  throw Error('Task is no longer a verified unstarted admission; inspect its saved state.');
+ // Recover only the ordinary registered read-only route. Reviewed/one-time,
+ // native coordinator and other scoped launches need their original approval.
+ if(t.mode!=='read_only'||t.allowFileEdits!==false||t.oneTimeFolder||t.directoryWork||t.approvedTeam||t.capabilityEditDiagnostic||t.capabilityQa||t.opencodeCeoModel||t.soloAgentId||t.taskScope?.testing||t.taskScope?.opencode_read||t.taskScope?.opencode_edit||t.routineApprovalPlan?.profiles?.delegate||cfg.agents.some(a=>a.role==='ceo'&&a.ceoBrokerRoutineApprovals===true)||Object.values(t.harnessPlan||{}).some(h=>h!=='codex'))
+  throw Error('This task requires fresh owner review. Cancel the unstarted task before submitting a new one.');
+ if(admission.fingerprint(cfg)!==marker.configFingerprint||!require('./config/team-catalog.cjs').snapshot(st,s.ownerId).defaultTeamEnabled)
+  throw Error('Configuration or approved team changed; cancel and review a fresh task.');
+ if(s.runnerPid!=null||s.runnerLaunch||[s.ceo,...Object.values(s.workers||{})].some(isLiveRecord)||s.tasks.some(other=>other!==t&&(ACTIVE_TASKS.has(other.state)||other.state==='awaiting_owner_approval')))
+  throw Error('Previous runner or owned team is not verified idle; inspect before recovering.');
+ if(require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw Error('A managed compatibility check reserves this test workspace.');
+ const checkout=require('./tasks/task-workspace.cjs').resolve(t);assertCheckoutAvailable(st,s.id,false,checkout);assertCapacity(st,s.id,t.specialists);
+}
 async function resumeTask(id,taskId,clientBinding=null) {
  c.assertSessionId(id);
  const queued=await c.withState(async st=>{
   const s=st.sessions[id];if(!s||s.parentEndedAt||!['active','dormant','ending','closed'].includes(s.status))throw new Error('Owner session is not active');
   const t=s.tasks.find(x=>x.id===taskId);if(!t)throw new Error('Task not found in this session');
+  if(Object.hasOwn(t,'workflow'))throw new Error('Reviewed workflow continuation requires its own verified recovery; legacy resume is unavailable.');
   if(t.soloAgentId)throw Error('Submit a new owner-reviewed solo assignment instead of resuming.');
   if(t.approvedTeam||t.capabilityEditDiagnostic===true||t.capabilityQa)throw new Error('A reviewed team or diagnostic run cannot be resumed without a fresh owner review.');
-  if(require('./tasks/capability-edit-grant.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw new Error('A managed compatibility check reserves this test workspace.');
+  if(require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw new Error('A managed compatibility check reserves this test workspace.');
   if(t.opencodeCeoModel)throw new Error('The scoped OpenCode CEO probe cannot be resumed; inspect its saved result and use a fresh approved task.');
-  if(require('./client-auth.cjs').reserved(id)){
+  if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(s,clientBinding,st);clients.requireContinuation(s,t);
   }
+  if(require('./tasks/task-admission.cjs').blocked(t)){
+   const admission=require('./tasks/task-admission.cjs');assertAdmissionRecovery(st,s,t);
+   t.admission=admission.begin(crypto.randomBytes(12).toString('hex'),process.pid,c.ISO(),t.admission.configFingerprint);
+   t.error=null;return t;
+  }
   const checkout=require('./tasks/task-workspace.cjs').resolve(t);
-  const evidenceTracked=require('./evidence/execution-verification.cjs').required(t);
+  const evidenceTracked=require('./evidence/execution-receipts.cjs').required(t);
   const unfinished=Object.keys(t.delegations||{}).some(role=>!['idle','done'].includes(t.delegations[role])||!t.reportsRead?.[role]);
   const retryable=evidenceTracked&&milestones.completionGaps(t).length>0&&!t.scopeViolation&&!t.lifecycleRequest&&!t.cancelRequestedAt&&(!t.background||Date.now()<Date.parse(t.deadlineAt));
   const interruptedRetirement=t.state==='failed'&&t.resumePending===true&&t.error==='Agent retirement is pending; inspect the owned pane before reuse';
@@ -330,6 +371,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
   assertCheckoutAvailable(st,id,t.allowFileEdits||t.mode==='implementation',checkout);
   s.status='active';t.state='queued';t.resumeRequestedAt=c.ISO();t.resumePending=t.ceoDispatched===true;delete t.runnerLaunchInterruptedAt;t.error=null;return true;
  });
+ if(queued&&typeof queued==='object')return {task_id:taskId,...await prepareAcceptedTask(id,queued,{},'task_admission_recovered')};
  if(!queued){
   if(process.env.HSO_TEST_MODE!=='1')c.spawnRunner(id,true);
   return {task_id:taskId,state:'cleanup_pending',message:'The previous team is still retiring. No task was queued or retried. Wait for verified exit, then resume this same task.'};
@@ -341,7 +383,7 @@ async function approveTask(){throw new Error('Separate Herdr PowerShell approval
 async function markSessionEnd(id,source='owner') {
  c.assertSessionId(id);
  if(!['hook','owner'].includes(source))throw new Error('Invalid session-end source');
- if(source==='hook'&&require('./client-auth.cjs').reserved(id))throw new Error('Codex SessionEnd cannot end an enrolled local MCP client');
+ if(source==='hook'&&require('./session-identity.cjs').reservedClientId(id))throw new Error('Codex SessionEnd cannot end an enrolled local MCP client');
  const current=c.readState().sessions[id];
  if(!current)return {found:false,closing:false};
  if(source==='hook'){
@@ -391,7 +433,8 @@ function getReport(id,taskId) {
  c.assertSessionId(id);const s=c.readState().sessions[id];if(!s)throw new Error('Unknown session');
  const task=s.tasks.find(t=>t.id===taskId);if(!task)throw new Error('Task not found in this session');
  const text=reportStore.readFinal(task,s);
- return {task_id:taskId,state:task.state==='awaiting_report'&&task.ceoStatus==='blocked'?'needs_attention':task.state,project:task.projectKey,mode:task.mode,reason:task.error||null,
+ const admission=require('./tasks/task-admission.cjs');
+ return {...admission.view(task),...(admission.blocked(task)?{owner_action_required:true}:{}),task_id:taskId,state:task.state==='awaiting_report'&&task.ceoStatus==='blocked'?'needs_attention':task.state,project:task.projectKey,mode:task.mode,reason:task.error||null,
    report_path:task.reportPath||null,report_excerpt:text.slice(-16000),monitoring:require('./monitoring/monitoring.cjs').snapshot(task),milestones:milestones.view(task),...(scope.dynamic(task)?{resources:resources.view(task)}:{}),
    caution:'Herdr settled/idle states are not proof that all requested work is complete. Review evidence and tests before merge/deployment.'};
 }
@@ -402,10 +445,11 @@ async function waitForTask(id,taskId,timeoutMs=20000) {
  while(true){
   const t=c.readState().sessions[id]?.tasks.find(t=>t.id===taskId);
   if(!t)throw new Error('Task not found in this session');
-  const active=ACTIVE_TASKS.has(t.state)&&!(t.state==='awaiting_report'&&t.ceoStatus==='blocked');
+  const admissionBlocked=require('./tasks/task-admission.cjs').blocked(t);
+  const active=ACTIVE_TASKS.has(t.state)&&!admissionBlocked&&!(t.state==='awaiting_report'&&t.ceoStatus==='blocked');
   // Poll only persisted state; read the report and derive its evidence once.
   if(!active || Date.now()>=deadline)return {...getReport(id,taskId),wait_again:active,
-   next_action:active?'Call herdr_orchestration_wait again; keep the owner turn active.':'Review report evidence and report results or the required owner action now.'};
+   next_action:active?'Call herdr_orchestration_wait again; keep the owner turn active.':admissionBlocked?'Inspect and resume or cancel this exact saved task with owner authorization; do not submit again.':'Review report evidence and report results or the required owner action now.'};
   await c.sleep(Math.min(250,Math.max(0,deadline-Date.now())));
  }
 }

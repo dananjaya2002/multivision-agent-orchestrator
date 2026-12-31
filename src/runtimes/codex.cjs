@@ -7,7 +7,7 @@ const saved=()=>require('../sessions/saved-role-session.cjs');
 const cli=require('./codex-cli.cjs');
 const acknowledgment=()=>require('../sessions/role-acknowledgment.cjs');
 const sandboxForRole=(role,mode)=>role==='ceo'?null:mode==='read_only'?'read-only':'workspace-write';
-function executableNames(platform=process.platform){return platform==='win32'?['codex.exe','codex.cmd']:['codex'];}
+const {executableNames}=require('./codex-executable.cjs');
 function baseArgs(role){
  const cfg=c().config(),a=c().roleForName(role),args=[];
  if(cfg.useModelOverrides)args.push('--model',a.model,'-c',`model_reasoning_effort="${a.effort}"`);
@@ -27,7 +27,7 @@ const routineBrokerTools=Object.freeze([
  'delegate_worker','read_worker_report','decide_handover'
 ]);
 function brokerArgs(record,grant,batchEnv,task){
- const broker=require('../ceo-broker-mcp.cjs');
+ const broker=require('../ceo-broker-contract.cjs');
  if(record.role!=='ceo'||!/^mvceo_[a-f0-9]{64}$/.test(grant||'')||
     record.brokerMcp?.digest!==broker.digest(grant))throw new Error('Scoped CEO broker launch is not authorized');
  const path=require('node:path'),base='mcp_servers.'+broker.NAME;
@@ -46,6 +46,12 @@ function brokerArgs(record,grant,batchEnv,task){
   enabled:'true',required:'true',tool_timeout_sec:'300'
  };
  const args=Object.entries(settings).flatMap(([key,value])=>['-c',base+'.'+key+'='+value]);
+ if(task?.workflow){
+  if(task.workflow.schema!==1||task.workflow.ledger?.plan?.taskId!==task.id||!/^[a-f0-9]{64}$/.test(task.workflow.ledger.plan.fingerprint||'')||record.teamDispatchTaskId)throw Error('Reviewed workflow launch binding is invalid');
+  args.push('-c',base+'.enabled_tools='+JSON.stringify(require('../tasks/workflow-broker-contract.cjs').names));
+  // New actions have not inherited the old literal Routine tool approvals.
+  return args;
+ }
  if(record.teamDispatchTaskId)args.push('-c',base+'.enabled_tools='+JSON.stringify(['list_workers','request_worker','delegate_worker','worker_status','read_worker_report']));
  if(record.brokerMcp.routineApprovals===true){
   const allowed=record.teamDispatchTaskId?['list_workers','request_worker','worker_status','delegate_worker','read_worker_report']:require('../tasks/task-scope.cjs').coordinatorReports(task)?[...routineBrokerTools,'wait_for_worker']:routineBrokerTools;
@@ -147,7 +153,7 @@ function assignmentFinal(record,task,role,home){return require('../evidence/qa-t
 function legacyQaFinal(record,task){return require('../evidence/qa-transcript.cjs').qaFinal(record,task);}
 function observeExecution(record,task,report){return {...require('../evidence/codex-execution-evidence.cjs').observe(record,task,report),source:'codex_native_events'};}
 function interactiveBlocker(screen){return c().interactiveBlocker(screen);}
-function inspectFailedStartup(record){return require('./failed-startup-exit.cjs').inspect(record);}
+function inspectFailedStartup(record){return require('./failed-startup-exit.cjs').inspect(record,{herdr:(...args)=>c().herdr(...args),readHerdrPane:(...args)=>c().readHerdrPane(...args)});}
 function getCapabilities(){return {harness:'codex',runtime:'herdr',enabled:true,launch:true,delegate:true,graceful_exit:true,context_resume:'verified_native_session_only',execution_evidence:'supported_native_shell_events',approval_handling:'owner_interactive_only',usage:'unavailable',live_acceptance:'required'};}
 const {unavailableUsage:getUsage}=require('./usage.cjs');
-module.exports=Object.freeze({needsBroker,teamLaunchArgs,id:'codex',herdrKind:'codex',assertSession,start,resume,delegate,getStatus,getReport,getCapabilities,getUsage,stop,sandboxForRole,contextKey,candidateContext,rememberContext,archiveContext,discoverContext,waitForAcknowledgment,readOwnedPane,assignmentFinal,legacyQaFinal,observeExecution,interactiveBlocker,inspectFailedStartup,modelArgs,executableNames});
+module.exports=Object.freeze({needsBroker,teamLaunchArgs,id:'codex',contractVersion:1,herdrKind:'codex',assertSession,start,resume,delegate,getStatus,getReport,getCapabilities,getUsage,stop,sandboxForRole,contextKey,candidateContext,rememberContext,archiveContext,discoverContext,waitForAcknowledgment,readOwnedPane,assignmentFinal,legacyQaFinal,observeExecution,interactiveBlocker,inspectFailedStartup,modelArgs,executableNames});

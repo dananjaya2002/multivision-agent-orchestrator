@@ -2,7 +2,7 @@
 // Owner gesture only: an attached client for the already-running exact
 // diagnostic endpoint. Never sends keys and never starts a server.
 const fs=require('node:fs'),p=require('node:path'),crypto=require('node:crypto');
-const grants=require('../tasks/capability-edit-grant.cjs');
+const grants=require('../tasks/capability-reservation-lock.cjs');
 const ids=require('../project-identity.cjs');
 const {nativeStamp}=require('../runtimes/runtime-binding.cjs');
 const sidecar='owned-test-terminal.json',active=/^[a-f0-9]{10}$/;

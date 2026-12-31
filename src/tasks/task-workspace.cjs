@@ -145,7 +145,7 @@ function nativeTrackedFiles(project,baseline){
  const files=tree.split('\0').filter(Boolean).flatMap(line=>{
   const tab=line.indexOf('\t'), file=line.slice(tab+1);
   const [mode,type,,size]=line.slice(0,tab).split(/\s+/);
-  return type==='blob'&&['100644','100755'].includes(mode)&&Number(size)>0&&Number(size)<=65536&&scope.validRelativeFile(file)?[file]:[];
+  return type==='blob'&&['100644','100755'].includes(mode)&&Number(size)>0&&Number(size)<=65536&&require('./task-scope-syntax.cjs').validRelativeFile(file)?[file]:[];
  });
  const counts=new Map();
  for(const file of files)counts.set(file.toLowerCase(),(counts.get(file.toLowerCase())||0)+1);
@@ -169,7 +169,7 @@ function nativeEditOptions(project,nonce){
  return {workspace,files:nativeTrackedFiles(project,baseline)};
 }
 function reviewPlannedNativeEdit(project,approval,editScope){
- const selected=scope.nativeEditPaths(editScope);
+ const selected=require('./task-scope-syntax.cjs').nativeEditPaths(editScope);
  if(!selected||approval?.baseline!==currentBaseline(project))
   throw new Error('The project baseline changed. Reload the file list and review again.');
  provisioningTarget(project,approval);
@@ -181,7 +181,7 @@ function reviewPlannedNativeEdit(project,approval,editScope){
  return {checkout:{path:approval.path},checkpoint:{fingerprint:approval.baseline}};
 }
 async function reviewNativeEdit(project,approval,editScope){
- const files=scope.nativeEditPaths(editScope);
+ const files=require('./task-scope-syntax.cjs').nativeEditPaths(editScope);
  if(!approval||typeof approval.path!=='string'||!path.isAbsolute(approval.path)||
   typeof approval.baseline!=='string'||!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(approval.baseline)||
   Object.hasOwn(approval,'create_branch')||!files)
@@ -250,7 +250,7 @@ function bindPlainFolder(project,id,edit,approval,taskScope,ownerCwd,codexEdit){
   gitCheckpoint:checkpoint};
 }
 
-async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null,{ownerCwd,codexEdit=false}={}){
+async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null,{ownerCwd,codexEdit=false,assertAvailable=()=>{}}={}){
  if(approval?.directory_work===true&&approval?.edit_in_place===true)return bindGitDirectoryWork(project,id,edit,approval,taskScope,ownerCwd);
  if(approval&&Object.hasOwn(approval,'plain_folder'))return bindPlainFolder(project,id,edit,approval,taskScope,ownerCwd,codexEdit);
  const inPlace=approval?.edit_in_place===true;
@@ -274,6 +274,9 @@ async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null
  let checkoutPath=approval?.path;
  if(approval?.create_branch!==undefined){
   const branch=approval.create_branch,target=provisioningTarget(project,approval);
+  // Check the canonical prospective path under the caller's reservation lock
+  // before creating an owner-approved branch or linked worktree.
+  assertAvailable({schema:1,path:target});
   checkProvisioningBaseline(project,approval.baseline,scopedTask,qaPaths,{privateArtifacts});
   git(project.path,['-c','core.hooksPath='+(process.platform==='win32'?'NUL':'/dev/null'),
    'worktree','add','-b',branch,'--',target,approval.baseline]);
@@ -290,6 +293,7 @@ async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null
  projects.assertDirectory(checkout,checkout.path);
  if(scopedTask&&gitCheckpoint)scope.assertNewPaths(scopedTask,gitCheckpoint);
  if(qaPaths.some(file=>fs.existsSync(path.join(checkout.path,file))))throw new Error(testPathError);
+ assertAvailable(checkout);
  // A read-only task must not need a checkout-local output directory or Git ignore rule.
  const privateReadOnly=!edit&&!needsCheckpoint&&(!scopedTask||!scope.needsCheckpoint(scopedTask));
  const artifactPath=inPlace?inPlaceArtifacts(id,true):privateArtifacts?privateEditArtifactDirectory(id,true):privateReadOnly?privateReadOnlyArtifacts(checkout,id,true):artifactDirectory(checkout,id,true);
@@ -357,7 +361,7 @@ function resolve(task,project=projects.assertTask(task)){
 function previewCurrentCheckout(sessionId,inPlace,newFiles) {
  const c=require('../common.cjs');
  const session=c.readState().sessions[sessionId];
- if(!session||require('../client-auth.cjs').reserved(sessionId)||session.ownerId!==c.localOwnerId()||
+ if(!session||require('../session-identity.cjs').reservedClientId(sessionId)||session.ownerId!==c.localOwnerId()||
     session.parentEndedAt||session.endRequestedAt||session.status==='closed')
   throw new Error('Start a fresh local Codex chat with MultiVision enabled before reviewing an edit.');
  const checkout=projects.directory(session.cwd);

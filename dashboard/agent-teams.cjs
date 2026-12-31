@@ -1,14 +1,14 @@
 'use strict';
 const {randomBytes}=require('node:crypto');
-const {identity}=require('../src/config/permission-profiles.cjs');
+const {identity}=require('../src/config/capability-policy.cjs');
 const {labels,exact,validId,failure,nameUnique,agentShape,teamShape,snapshot,roster,rosterAgents,combined,currentRevision,rosterId,DEFAULT_TEAM_ID}=require('../src/config/team-catalog.cjs');
 function permissionFor(a,capability){
  if(!a)return false;
  try{
-  const profiles=require('../src/config/permission-profiles.cjs'),runtime=a.harness||'codex';
+  const profiles=require('../src/config/capability-policy.cjs'),runtime=a.harness||'codex';
   if(!profiles.capabilitiesFor(a).includes(capability)||!(runtime==='codex'?profiles.supportsDirectoryRuntime(a):profiles.supportsRuntimeCapability(a,runtime)||profiles.supportsOpenCodeDirectoryEdit(a)))return false;
   if(capability==='edit'&&runtime==='opencode')return a.opencodeReviewed===true;
-  if(capability==='delegate')return a.ceoBrokerMcp===true&&(runtime==='codex'||require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured(a));
+  if(capability==='delegate')return a.ceoBrokerMcp===true&&(runtime==='codex'||require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator(a));
   return true;
  }catch{/* Ineligible legacy profiles are never promoted. */}
  return false;
@@ -30,7 +30,7 @@ function evaluate(agent,cfg,evidence){
   return {capability,permission:permission?'existing-profile':'not-established',executionPath,direct,managed,
    eligible:permission&&managed.lastPass&&managed.latest!=='failed'};
  });
- return {...agent,checks,exactAssignment,canCoordinate:exactAssignment&&JSON.stringify([...agent.requiredCapabilities].sort())===JSON.stringify([...require('../src/config/permission-profiles.cjs').capabilitiesFor(linked)].sort())&&require('../src/config/task-coordinator.cjs').eligible(linked),eligible:checks.every(row=>row.eligible)};
+ return {...agent,checks,exactAssignment,canCoordinate:exactAssignment&&JSON.stringify([...agent.requiredCapabilities].sort())===JSON.stringify([...require('../src/config/capability-policy.cjs').capabilitiesFor(linked)].sort())&&require('../src/config/task-coordinator.cjs').eligible(linked),eligible:checks.every(row=>row.eligible)};
 }
 const starterTemplates=Object.freeze([
  {id:'quick-build',name:'Development Team',description:'A coordinator and one editor.',writers:1,checker:false},
@@ -38,7 +38,7 @@ const starterTemplates=Object.freeze([
  {id:'demo-studio',name:'Product Delivery Team',description:'Two writers and an independent checker. Prefers reviewed mixed runtimes.',writers:2,checker:true}
 ]);
 function templates(current,cfg){
- const here=require('../src/tasks/current-folder-task.cjs'),profiles=require('../src/config/permission-profiles.cjs');
+ const here=require('../src/tasks/directory-team-policy.cjs'),profiles=require('../src/config/capability-policy.cjs');
  const members=rosterAgents(cfg).filter(a=>{
   const native=cfg.agents.find(x=>x.role===a.legacyRole);
   return profiles.supportsDirectoryRuntime(native)||require('../src/runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(cfg,a.legacyRole);
@@ -78,12 +78,12 @@ function view(state,owner,cfg,{canEdit=false,evidence}={}){
  const teams=current.teams.map(team=>{
   const members=team.agents.map(id=>all.find(agent=>agent.id===id));
   const coordinator=members.find(agent=>agent?.id===team.coordinator);
-  let directoryReady=false;try{const here=require('../src/tasks/current-folder-task.cjs'),selected=here.selectDirectoryTeam(state,owner,cfg,team.id);here.directoryPlan(cfg,[],selected);directoryReady=true;}catch{}
+  let directoryReady=false;try{const here=require('../src/tasks/directory-team-policy.cjs'),selected=here.selectDirectoryTeam(state,owner,cfg,team.id);here.directoryPlan(cfg,[],selected);directoryReady=true;}catch{}
   return {...team,coordinatorName:coordinator?.name??null,directoryReady,
    eligibility:members.every(agent=>agent?.eligible)&&
     (team.mode==='solo'||coordinator?.checks.some(row=>row.capability==='delegate'&&row.eligible))?'verified-capabilities':'not-verified'};
  });
- for(const agent of built)if(agent.soloEnabled)agent.soloReason=require('../src/tasks/current-folder-task.cjs').soloReason(cfg,cfg.agents.find(a=>a.role===agent.legacyRole));
+ for(const agent of built)if(agent.soloEnabled)agent.soloReason=require('../src/tasks/directory-team-policy.cjs').soloReason(cfg,cfg.agents.find(a=>a.role===agent.legacyRole));
  const defaults=built.filter(a=>!a.directoryOnly);
  const defaultLead=defaults.find(a=>a.legacyRole==='ceo'&&a.requiredCapabilities.includes('delegate'))||built.find(a=>a.requiredCapabilities.includes('delegate'));
  const defaultTeam={id:DEFAULT_TEAM_ID,name:'Default Team',mode:defaults.length===1?'solo':'delegating',agents:defaults.map(a=>a.id),coordinator:defaultLead?.id??null,coordinatorName:defaultLead?.name??null,builtIn:true,enabled:current.defaultTeamEnabled,eligibility:current.defaultTeamEnabled?'existing-workflow':'disabled'};

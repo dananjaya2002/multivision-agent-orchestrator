@@ -168,7 +168,7 @@ function folderQuery(url){
 async function unboundOwnerRequest(request,response,url,match){
   const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
   if(request.method!=='GET')return reply({error:'Open the dashboard for a registered project to use this action.'},403);
-  const cfg=require('../src/setup/first-run.cjs').configOrUninitialized(common);
+  const cfg=require('../src/setup/config-readiness.cjs').configOrUninitialized(common);
   const projects=cfg?.projects||[];
   if(url.pathname==='/api/config')return reply({project:null,directory:null,roles:cfg?.agents?.map(({role,harness='codex',model})=>({role,harness,model}))||[],opencodeReadRoles:[],canRunRoleTests:canRunRoleTests(null,cfg),
     canSubmit:false,allProjectHistory:true,historyOnly:true,projectless:true,canRunDiagnostics:true,
@@ -740,7 +740,7 @@ const server = http.createServer(async (request, response) => {
     }
     if (models) {
       agentAccess();
-      const cfg=require('../src/setup/first-run.cjs').configOrUninitialized(common);
+      const cfg=require('../src/setup/config-readiness.cjs').configOrUninitialized(common);
       if (!cfg?.agents.some(agent => (agent.harness || 'codex') === 'codex')) {
         response.end(JSON.stringify({ catalogs: [] }));
         return;
@@ -880,13 +880,13 @@ const server = http.createServer(async (request, response) => {
     }
     if (roles) {
       const enrollment=agentAccess();
-      if(enrollment===null&&!require('../src/setup/first-run.cjs').configOrUninitialized(common)){
+      if(enrollment===null&&!require('../src/setup/config-readiness.cjs').configOrUninitialized(common)){
         response.end(JSON.stringify({agents:[],mcpNames:[],opencodeModelRoles:[],canApply:false,canManage:false}));return;
       }
       const {mcpNames, agents, useModelOverrides} = describeRoles();
       const canApply = canEditAgents(enrollment) && useModelOverrides===true;
       const pilot=require('../src/runtimes/opencode-v2-managed.cjs'),cfg=config();
-      const opencodeModelRoles=ownerToken?[...pilot.eligibleReadRoles(cfg),...cfg.agents.filter(a=>pilot.eligibleDirectoryEditor(cfg,a.role)).map(a=>a.role),...cfg.agents.filter(require('../src/runtimes/opencode-v2-ceo-lane.cjs').configured).map(a=>a.role)]:[];
+      const opencodeModelRoles=ownerToken?[...pilot.eligibleReadRoles(cfg),...cfg.agents.filter(a=>pilot.eligibleDirectoryEditor(cfg,a.role)).map(a=>a.role),...cfg.agents.filter(require('../src/runtimes/runtime-policy.cjs').configuredOpenCodeCoordinator).map(a=>a.role)]:[];
       response.end(JSON.stringify({mcpNames, canApply, canManage:!!ownerToken&&ownerMode!=='preview'&&canApply,
         canUseLocalEngineer:!!ownerToken&&roleSettings.canUseLocalEngineer(cfg),
         canRestoreCodexEngineer:!!ownerToken&&!!roleSettings.canRestoreCodex(cfg.agents.find(a=>a.role==='engineer')),
@@ -996,7 +996,7 @@ const server = http.createServer(async (request, response) => {
     if(agentTeams){
       const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
       if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private dashboard as owner.'},403);
-      const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/first-run.cjs').configOrUninitialized(common):config();
+      const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
       if(!canRunRoleTests(enrollment,cfg))return reply({error:'A connected local owner dashboard is required.'},403);
       const owner=common.localOwnerId(),teams=require('./agent-teams.cjs'),checks=require('./connections/capability-compatibility.cjs');
       const evidence=state=>input=>{
@@ -1019,7 +1019,7 @@ const server = http.createServer(async (request, response) => {
         const result=await withState(state=>{
           const current=agentAccess(state);
           if(!sameAgentAccess(current,enrollment)||!canRunRoleTests(current,cfg))throw Object.assign(new Error('Dashboard access changed.'),{status:403});
-          const latestCfg=ownerMode==='unbound'?require('../src/setup/first-run.cjs').configOrUninitialized(common):config();
+          const latestCfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
           if(!latestCfg)throw Object.assign(new Error('The roster changed. Reopen Team Management.'),{status:409});
           return present(state,latestCfg,teams.save(state,owner,body,latestCfg,{evidence:evidence(state)}));
         });
@@ -1033,7 +1033,7 @@ const server = http.createServer(async (request, response) => {
     if(capabilityTests){
       const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
       if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private dashboard as owner.'},403);
-      const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/first-run.cjs').configOrUninitialized(common):config();
+      const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
       if(!canRunRoleTests(enrollment,cfg))return reply({error:'A connected local owner dashboard is required.'},403);
       const ownerId=common.localOwnerId(),checks=require('./connections/capability-compatibility.cjs');
       if(request.method==='GET')return reply({tests:checks.publicResults(common.readState(),ownerId,Date.now(),
@@ -1076,7 +1076,7 @@ const server = http.createServer(async (request, response) => {
         if(!sameAgentAccess(current,enrollment)||!canRunRoleTests(current,cfg))throw new Error('Dashboard access changed.');
         if(require('./connections/compatibility-batch.cjs').busy(state)||state.dashboardDirectRoleTests?.some(row=>row.ownerId===ownerId&&!row.finishedAt&&row.deadline>Date.now()))return false;
         if(diagnosticGrant){
-          const cfgNow=ownerMode==='unbound'?require('../src/setup/first-run.cjs').configOrUninitialized(common):config();
+          const cfgNow=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
           const selected=candidate(cfgNow);
           const same=require('../src/project-identity.cjs').samePath;
           const currentSample=require('../src/setup/capability-test-workspace.cjs').status({data:common.DATA_DIR,ownerId});
@@ -1114,9 +1114,9 @@ const server = http.createServer(async (request, response) => {
     if(roleTests){
       const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
       if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private dashboard as owner.'},403);
-      const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/first-run.cjs').configOrUninitialized(common):config();
+      const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
       if(!canRunRoleTests(enrollment,cfg))return reply({error:'A local owner dashboard with a configured roster is required.'},403);
-      const ownerId=common.localOwnerId(),profiles=require('../src/config/permission-profiles.cjs');
+      const ownerId=common.localOwnerId(),profiles=require('../src/config/capability-policy.cjs');
       const pilot=require('../src/runtimes/opencode-v2-managed.cjs');
       const valid=require('../src/runtimes/opencode-model.cjs').validManagedModel;
       const codexProbe=require('../src/runtimes/codex-direct-text.cjs');

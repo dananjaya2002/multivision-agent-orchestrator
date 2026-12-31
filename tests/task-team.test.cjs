@@ -155,3 +155,42 @@ test('selected-team agent identifiers resolve only within the pinned membership'
  assert.throws(()=>teams.resolveBrokerAgent(scopeOf(other),id('b')),/approved team/);
  assert.equal(teams.resolveBrokerAgent(task,id('b')),'reviewer');
 });
+
+test('reviewed roster persists exact member fields and rejects malformed stored authority',()=>{
+ const approved=approve({team:{...team,name:'Docs Team'},agents:agents.map((a,i)=>({...a,name:['Coordinator','Reviewer','Notes'][i]}))});
+ assert.deepEqual(Object.keys(approved),['schema','teamId','revision','teamName','members']);
+ assert.deepEqual(approved.members.map(m=>[m.role,m.agentId,m.agentName,m.runtime,m.model,m.capability,m.executionPath,m.verifiedAt]),[
+  ['ceo',id('a'),'Coordinator','codex','gpt-reviewed','delegate','managed-coordinator',now-60000],
+  ['note-taker',id('c'),'Notes','codex','gpt-reader','read','managed-worker',now-60000],
+  ['reviewer',id('b'),'Reviewer','codex','gpt-reader','read','managed-worker',now-60000]
+ ]);
+ const stored=JSON.parse(JSON.stringify(approved));
+ assert.equal(teams.get({approvedTeam:stored}),stored);
+ assert.equal(teams.get({}),null);
+ const lead=stored.members[0],member=stored.members[1];
+ for(const altered of [
+  {...stored,extra:true},{...stored,teamName:' Bad'},{...stored,members:[lead,member,member]},
+  {...stored,members:[lead,{...member,agentId:undefined}]},
+  {...stored,members:[lead,{...member,role:'engineer'}]},
+  {...stored,members:[lead,{...member,capability:'edit'}]},
+  {...stored,members:[lead,{...member,executionPath:'managed-coordinator'}]},
+  {...stored,members:[lead,{...member,runtime:'opencode'}]},
+  {...stored,members:[lead,{...member,profileIdentity:'wrong'}]},
+  {...stored,members:[lead,{...member,verifiedAt:0}]}
+ ])assert.throws(()=>teams.get({approvedTeam:altered}),{message:'Team review: persisted member roster is invalid',status:409});
+ assert.throws(()=>teams.get({approvedTeam:null}),{message:'Team review: persisted member roster is invalid',status:409});
+});
+test('failed review is consumed even when the owner or brief changes',()=>{
+ const project={key:'demo',identity:require('../src/project-identity.cjs').directory(process.cwd())};
+ const pinned=approve(),session={id:'enrolled',ownerId:'owner',ceo:null,workers:{}},goal='Read only.';
+ const grant=teams.issueReview({owner:'owner',enrollmentId:'enrolled',projectKey:'demo',projectIdentity:project.identity,goal,pinned,expires:now+1000,latest:()=>pinned});
+ const ctx={state:{},session,project,goal,cfg,now};
+ assert.throws(()=>teams.useReview(grant,{...ctx,goal:'Changed'}),/brief changed/);
+ assert.throws(()=>teams.useReview(grant,ctx),/consumed/);
+});
+
+test('reviewed-team policy can load without native runtime, project identity or review grants',()=>{
+ const {execFileSync}=require('node:child_process');
+ const script="const assert=require('node:assert/strict');const P=require('./src/tasks/team-review-policy.cjs');assert.equal(P.get({}),null);assert.equal(P.resolveBrokerAgent({},'reader'),'reader');for(const name of ['./src/common.cjs','./src/tasks/task-team.cjs','./src/tasks/task-scope.cjs','./src/project-identity.cjs','./src/runtimes/runtime-binding.cjs','./src/runtimes/agent-adapters.cjs','./src/runtimes/opencode.cjs'])assert.equal(Boolean(require.cache[require.resolve(name)]),false,'Policy loaded '+name);for(const k of ['issueReview','useReview','assertExecutable','brokerRoster'])assert.equal(P[k],undefined,k);const legacy=require('./src/tasks/task-team.cjs');for(const k of ['build','get','assertScope','assertRole','resolveBrokerAgent'])assert.equal(legacy[k],P[k],k);";
+ execFileSync(process.execPath,['-e',script],{cwd:process.cwd(),stdio:'pipe'});
+});

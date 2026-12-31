@@ -1,7 +1,7 @@
 'use strict';
 // Explicit bounded retries use the same owned specialist and new assignment ID.
 const fs=require('node:fs'),path=require('node:path');
-const A=require('./assignment-evidence.cjs'),V=require('../evidence/execution-verification.cjs');
+const A=require('./assignment-evidence.cjs'),V=require('../evidence/execution-receipts.cjs');
 const scope=require('../tasks/task-scope.cjs');const MAX_RETRIES=2,MAX_ROUTINE_RETRIES=2,MAX_ATTEMPTS=64;
 // The task record and owned coordinator launch pin this decision. Rejected calls do not consume attempts; persisted dispatch history never resets on worker replacement.
 function routineRetryEnabled(t,ceo){return !!(t&&ceo?.brokerMcp?.routineApprovals===true&&!ceo.teamDispatchTaskId&&V.required(t)&&!Object.hasOwn(t,'approvedTeam')&&!require('../tasks/task-scope.cjs').fixedQa(t));}
@@ -75,6 +75,8 @@ function record(t,role,report,transcript,file,receipt,now){
  if(a.reportSha256&&a.reportSha256!==hash)throw new Error('Current attempt report bytes changed; preserve prior evidence');
  a.status=t.assignmentResults?.[role]?.outcome??report.outcome;a.recordedAt=a.recordedAt||now;
  a.reportFile=a.reportFile||path.basename(file);a.reportSha256=hash;
+ const edit=t.workflow&&scope.nativeDirectoryEdit(t,role)?t.assignmentResults?.[role]?.nativeEditEvidence:null;
+ if(edit){if(a.workflowNativeEditEvidence&&!require('node:util').isDeepStrictEqual(a.workflowNativeEditEvidence,edit))throw Error('Current workflow OpenCode native edit receipt changed');a.workflowNativeEditEvidence=structuredClone(edit);}
  const read=t.assignmentResults?.[role]?.nativeReadEvidence;
  if(read){
   if(a.nativeReadEvidence&&a.nativeReadEvidence.receiptHash!==read.receiptHash)throw new Error('Current OpenCode read receipt changed; preserve prior evidence');
@@ -89,7 +91,7 @@ function record(t,role,report,transcript,file,receipt,now){
 function view(t){return {retry_limit_per_role:MAX_RETRIES,attempts:(t.assignmentAttempts||[]).map(a=>({assignment_id:a.id,role:a.role,...(a.agentId?{agent_id:a.agentId,purpose:a.purpose}:{}),kind:a.kind,previous_assignment_id:a.previous,started_at:a.startedAt,status:a.status,recorded_at:a.recordedAt||null,invalidated_at:a.invalidatedAt||null,report_file:a.reportFile||null,report_sha256:a.reportSha256||null,verification:a.verification||null,...(a.nativeReadEvidence?{native_read_evidence:a.nativeReadEvidence}:{}),execution_source_sha256:a.executionSourceSha256||null}))};}
 function assertReports(t){
  if(!V.required(t))return;
- const root=require('../tasks/report-store.cjs').directory(t);
+ const root=require('../tasks/report-files.cjs').directory(t);
  for(const a of t.assignmentAttempts||[]){
   if(!a.reportSha256)continue;
   if(typeof a.reportFile!=='string'||!a.reportFile.startsWith(a.role+'-read-')||!/^\d+\.txt$/.test(a.reportFile.slice(a.role.length+6))||path.basename(a.reportFile)!==a.reportFile)throw new Error('Invalid assignment history report reference');
