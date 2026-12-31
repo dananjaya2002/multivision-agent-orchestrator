@@ -173,7 +173,7 @@ function priorRows(task){
 }
 // Compare only server-derived content. Persist bounded transition metadata, not
 // an unbounded duplicate event log or an agent-supplied pass/fail flag.
-function materialize(task,now=null){
+function materializeRows(task,now=null){
  const {rows,gaps}=derive(task),previous=priorRows(task);
  const result=rows.map(r=>{
   const old=previous.get(r.id);
@@ -186,7 +186,11 @@ function materialize(task,now=null){
   const started=old?.started_at||(['running','passed','failed','blocked','invalidated'].includes(r.status)?r.observed_at||now:null);
   return {...r,ever_passed:ever,started_at:started||null,changed_at:changed,transitions:unchanged?old.transitions||1:(old?.transitions||0)+1};
  });
- return {schema:SCHEMA,tracked:task.milestoneSchema===SCHEMA,profile:scope.dynamic(task)?'owner_scoped':editTask(task)?'legacy_implementation':'legacy_inspection',required_gaps:gaps,rows:result,
+ return {rows:result,gaps};
+}
+function materialize(task,now=null){
+ const {rows,gaps}=materializeRows(task,now);
+ return {schema:SCHEMA,tracked:task.milestoneSchema===SCHEMA,profile:scope.dynamic(task)?'owner_scoped':editTask(task)?'legacy_implementation':'legacy_inspection',required_gaps:gaps,rows,
   ...(scope.dynamic(task)?{scope:scope.publicScope(task),handover_requests:assignments.publicRequests(task)}:{}),
   ...(verification.required(task)?{execution_verification:verification.publicView(task),assignment_attempts:attempts.view(task)}:{}),
   note:scope.coordinatorReports(task)?'Coordinator evaluates collected specialist reports. Native execution corroboration is shown when available; it is not a file-checkpoint gate. No unrun checks are claimed passed.':verification.required(task)?'New scoped testing requires matching native execution receipts as well as the reported QA contract. This corroborates claimed commands, not independent reruns or test coverage. Excluded work is not passed.':scope.dynamic(task)?'Required milestones follow explicit owner scope. Excluded work is not passed. Reported QA evidence is not independent proof of command execution.':'Milestones reflect recorded engineering evidence, not independent proof of every claim. Legacy role requirements are unchanged.'};
@@ -195,15 +199,15 @@ function syncTrackedTasks(state,now=new Date().toISOString()){
  for(const s of Object.values(state.sessions||{}))for(const t of s.tasks||[]){
   if(t.milestoneSchema!==SCHEMA)continue; // leave old historical records untouched
   if(t.workflow)require('./workflow-status.cjs').reconcileCancellation(t,now);
-  const v=materialize(t,now);
-  t.milestoneLedger={schema:SCHEMA,rows:v.rows};
+  const {rows}=materializeRows(t,now);
+  t.milestoneLedger={schema:SCHEMA,rows};
  }
 }
 function view(task){return materialize(task);}
 function summary(task){
- const v=view(task),counts={};
- for(const r of v.rows)counts[r.status]=(counts[r.status]||0)+1;
- return {schema:v.schema,tracked:v.tracked,counts,required_gaps:v.required_gaps};
+ const {rows,gaps}=materializeRows(task),counts={};
+ for(const r of rows)counts[r.status]=(counts[r.status]||0)+1;
+ return {schema:SCHEMA,tracked:task.milestoneSchema===SCHEMA,counts,required_gaps:gaps};
 }
 function markdown(task){
  const v=view(task);
