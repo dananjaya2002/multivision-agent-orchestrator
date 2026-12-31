@@ -160,6 +160,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
  // verified local endpoint before recording an approved create-here task.
  let runnerEnv=teamReview===undefined&&(oneTimeFolder||openCodeCeo||routineApprovalPlan?.profiles.delegate||config.agents.some(a=>a.role==='ceo'&&a.ceoBrokerRoutineApprovals===true))?await require('./setup/herdr-task-environment.cjs').taskEnvironment(config,{requireBroker:directoryWork||plainOpenCode||plainExisting||openCodeCeo||routineApprovalPlan?.profiles.delegate===true}):{};
  const createdAt=c.ISO(),deadlineAt=new Date(Date.now()+executionMinutes()*60000).toISOString();
+ const admission=require('./tasks/task-admission.cjs').begin(crypto.randomBytes(12).toString('hex'),process.pid,createdAt,require('./tasks/task-admission.cjs').fingerprint(config));
  const task=await c.withState(async st=>{
   if(JSON.stringify(approvalPolicy.plan(c.config()))!==JSON.stringify(routineApprovalPlan))throw Object.assign(new Error('Routine approval preferences changed. Submit the task again.'),{status:409});
   const session=st.sessions[id];
@@ -229,20 +230,47 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
    ...(diagnostic?{capabilityEditDiagnostic:true}:{}),...(capabilityQa?{capabilityQa}:{}),...(oneTimeFolder?{oneTimeFolder:true,folderLabel:project.label,...((plainExisting||directoryWork)?{folderProjectId:oneTimeFolder.folderProjectId}:{})}:{}),
    specialists,preferredRoles,allowFileEdits:edit,mode:edit?'implementation':'read_only',background:true,...(approvedTeam?{approvedTeam}:{}),...(routineApprovalPlan?{routineApprovalPlan}:{}),...(directoryWork?{directoryFilePolicy:require('./config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,directoryAssignmentVersion:1,directoryReportPolicy:'coordinator-v1',directoryAgentPlan:require('./config/agent-identity.cjs').directoryRoster(config,taskScope,directoryTeam),...(solo?{soloAgentId:directoryTeam.soloId,soloRole:specialists[0]}:directoryTeam?{directoryTeamId:directoryTeam.id,directoryTeamName:directoryTeam.name,...(directoryTeam.coordinatorRole?{directoryCoordinatorRole:directoryTeam.coordinatorRole}:{})}:{}),directoryCapabilityPlan:Object.fromEntries(config.agents.map(a=>[a.role,require('./config/capability-policy.cjs').capabilitiesFor(a)]))}:{}),
    ...(directoryEditor?{opencodeDirectoryEditRole:directoryEditor.role,opencodeDirectoryEditModel:directoryEditor.model}:{}),
-   state:'queued',createdAt,deadlineAt,approvedAt:edit?createdAt:null,
+   state:'queued',admission,createdAt,deadlineAt,approvedAt:edit?createdAt:null,
    error:null,reportPath:null,permissionProfilePlan,...(openCodeCeo?{opencodeCeoModel:ceo.model,opencodeCeoApprovalProfile:nativeCeoApprovalProfile,...(opencodeCeoProbeMarker?{opencodeCeoProbeMarker}:{})}:{}),...(taskScope?.opencode_edit?{opencodeEditModel:taskScope.opencode_edit.model}:{}),milestoneSchema:milestones.SCHEMA,...(taskScope?{taskScope,evidenceSchema:1}:{}),...(harnessPlan?{harnessPlan}:{})};
   session.projectKey=project.key;session.projectIdentity=project.identity;session.lastTouchedAt=c.ISO();session.tasks.push(t);
   st.taskIndex=st.taskIndex||{};st.taskIndex[t.id]={sessionId:id,ownerId:t.ownerId};
   if(session.status==='dormant')session.status='active';
   return t;
  });
- reportStore.record(task);
- if(task.gitCheckpoint)reportStore.gitState(task,task.gitCheckpoint);
- c.appendLog('task_created',{session:c.sessionTag(id),task:task.id,project:project.key,edit});
- await scheduleRunner(id,runnerEnv);
- return {session_id:id,task_id:task.id,state:task.state,project:project.key,
-  background:true,allow_file_edits:edit,checkout:task.worktreePath,artifact_path:task.artifactPath,deadline_at:deadlineAt,...(harnessPlan?{harness_plan:harnessPlan}:{}),milestones:milestones.view(task),
-  message:'Task accepted. Background execution is independent of polling. Retrieve results later with herdr_tasks_list and herdr_task_report.'};
+ const accepted=await prepareAcceptedTask(id,task,runnerEnv,'task_created');
+ return {session_id:id,task_id:task.id,project:project.key,
+  background:true,allow_file_edits:edit,checkout:task.worktreePath,artifact_path:task.artifactPath,deadline_at:deadlineAt,...(harnessPlan?{harness_plan:harnessPlan}:{}),milestones:milestones.view(task),...accepted};
+}
+async function prepareAcceptedTask(id,task,runnerEnv,event){
+ const admission=require('./tasks/task-admission.cjs'),attempt=task.admission.id;
+ const lookup=st=>{const session=st.sessions[id],current=session?.tasks.find(t=>t.id===task.id);return {session,current};};
+ const view=()=>{try{return lookup(c.readState()).current;}catch{return null;}};
+ const receipt=(current,uncertain=false)=>{
+  const saved=current||task,status=admission.view(saved),needsAction=uncertain||admission.blocked(saved);
+  return {state:saved.state,...status,...(uncertain?{launch_status:'unverified',launch_reason:'runner_launch_unverified'}:{}),...(needsAction?{owner_action_required:true}:{}),
+   message:needsAction?'Task accepted and saved. Inspect and resume or cancel this exact task; do not submit again.':saved.state==='cancelled'?'Task accepted and then cancelled before startup.':'Task accepted. Background execution is independent of polling. Retrieve results later with herdr_tasks_list and herdr_task_report.'};
+ };
+ let phase='preparing',preparationReason='report_preparation_failed';
+ try{
+  reportStore.record(task);
+  if(task.gitCheckpoint)reportStore.gitState(task,task.gitCheckpoint);
+  c.appendLog(event,{session:c.sessionTag(id),task:task.id,project:task.projectKey,edit:task.allowFileEdits});
+  if(event==='task_admission_recovered')preparationReason='recovery_review_failed';
+  const ready=await c.withState(st=>{const {session,current}=lookup(st);if(!session||session.endRequestedAt||current?.ownerId!==task.ownerId||session.parentEndedAt&&!current.background)return false;
+   if(event==='task_admission_recovered'&&admission.same(current,attempt,'preparing')&&!current.cancelRequestedAt)assertAdmissionRecovery(st,session,current);
+   return admission.ready(current,attempt);});
+  if(!ready){const current=view();return receipt(current,!current||current.state==='queued');}
+  phase='ready';
+  await scheduleRunner(id,runnerEnv,{taskId:task.id,attempt});
+  const current=view();return receipt(current,!current);
+ }catch{
+  // Admission was already persisted. A failed response is not proof of non-delivery.
+  try{await c.withState(st=>{const {session,current}=lookup(st);if(!session||!admission.same(current,attempt)||current.startedAt)return;
+   if(current.admission.phase==='preparing'||current.admission.phase==='ready'&&session.runnerPid==null&&!session.runnerLaunch)
+    admission.block(current,attempt,phase==='preparing'?preparationReason:'runner_launch_failed');
+  });}catch{} // The original accepted identity remains the source of truth.
+  const current=view();return receipt(current,!current||current.state==='queued'&&!admission.blocked(current));
+ }
 }
 async function reopenClosedTeam(s){
  if(s.tag!==c.sessionTag(s.id))throw new Error('Owner identity mismatch');
@@ -267,12 +295,13 @@ async function reopenTeam(id){
  c.assertSessionId(id);
  return c.withState(async st=>{const s=st.sessions[id];if(!s)throw new Error('Unknown owner session');return reopenClosedTeam(s);});
 }
-async function scheduleRunner(id,runnerEnv={}) {
+async function scheduleRunner(id,runnerEnv={},expectedAdmission=null) {
  if (process.env.HSO_TEST_MODE==='1') return false; // explicit test harness owns runner execution
  const launchId=crypto.randomBytes(16).toString('hex');
  let should=false;
  await c.withState(async st=>{
   const s=st.sessions[id];if(!s || s.endRequestedAt)return;
+  if(expectedAdmission){const task=s.tasks.find(t=>t.id===expectedAdmission.taskId);if(!require('./tasks/task-admission.cjs').same(task,expectedAdmission.attempt,'ready')||task.cancelRequestedAt)return;}
   if(s.runnerPid===-1 || (s.runnerPid && c.runnerActive(s.runnerPid)))return;
   s.runnerPid=-1;s.runnerLaunch={id:launchId,ownerPid:process.pid,createdAt:c.ISO()};should=true;
  });
@@ -282,6 +311,23 @@ async function scheduleRunner(id,runnerEnv={}) {
   await c.withState(async st=>{const s=st.sessions[id];if(s?.runnerLaunch?.id===launchId&&s.runnerPid===-1)s.runnerPid=pid;});
   return true;
  }catch(e){await c.withState(async st=>{const s=st.sessions[id];if(s?.runnerLaunch?.id===launchId&&s.runnerPid===-1){s.runnerPid=null;delete s.runnerLaunch;}});throw e;}
+}
+function assertAdmissionRecovery(st,s,t){
+ const admission=require('./tasks/task-admission.cjs'),cfg=c.config(),marker=t.admission;
+ if(!admission.valid(marker)||t.state!=='queued'||!['blocked','preparing'].includes(marker.phase)||s.status!=='active'||s.endRequestedAt||s.parentEndedAt||t.ownerId!==s.ownerId||s.ownerId!==c.localOwnerId()||st.taskIndex?.[t.id]?.sessionId!==s.id||st.taskIndex?.[t.id]?.ownerId!==t.ownerId)
+  throw Error('Saved admission identity or owner session changed; inspect or cancel this task.');
+ if(t.startedAt||t.ceoDispatched||t.ceoDispatchAttempt||Object.keys(t.assignmentIds||{}).length||t.reportPath||t.cancelRequestedAt||t.scopeViolation||t.lifecycleRequest||!Number.isFinite(Date.parse(t.deadlineAt))||Date.now()>=Date.parse(t.deadlineAt))
+  throw Error('Task is no longer a verified unstarted admission; inspect its saved state.');
+ // Recover only the ordinary registered read-only route. Reviewed/one-time,
+ // native coordinator and other scoped launches need their original approval.
+ if(t.mode!=='read_only'||t.allowFileEdits!==false||t.oneTimeFolder||t.directoryWork||t.approvedTeam||t.capabilityEditDiagnostic||t.capabilityQa||t.opencodeCeoModel||t.soloAgentId||t.taskScope?.testing||t.taskScope?.opencode_read||t.taskScope?.opencode_edit||t.routineApprovalPlan?.profiles?.delegate||cfg.agents.some(a=>a.role==='ceo'&&a.ceoBrokerRoutineApprovals===true)||Object.values(t.harnessPlan||{}).some(h=>h!=='codex'))
+  throw Error('This task requires fresh owner review. Cancel the unstarted task before submitting a new one.');
+ if(admission.fingerprint(cfg)!==marker.configFingerprint||!require('./config/team-catalog.cjs').snapshot(st,s.ownerId).defaultTeamEnabled)
+  throw Error('Configuration or approved team changed; cancel and review a fresh task.');
+ if(s.runnerPid!=null||s.runnerLaunch||[s.ceo,...Object.values(s.workers||{})].some(isLiveRecord)||s.tasks.some(other=>other!==t&&(ACTIVE_TASKS.has(other.state)||other.state==='awaiting_owner_approval')))
+  throw Error('Previous runner or owned team is not verified idle; inspect before recovering.');
+ if(require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw Error('A managed compatibility check reserves this test workspace.');
+ const checkout=require('./tasks/task-workspace.cjs').resolve(t);assertCheckoutAvailable(st,s.id,false,checkout);assertCapacity(st,s.id,t.specialists);
 }
 async function resumeTask(id,taskId,clientBinding=null) {
  c.assertSessionId(id);
@@ -294,6 +340,11 @@ async function resumeTask(id,taskId,clientBinding=null) {
   if(t.opencodeCeoModel)throw new Error('The scoped OpenCode CEO probe cannot be resumed; inspect its saved result and use a fresh approved task.');
   if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(s,clientBinding,st);clients.requireContinuation(s,t);
+  }
+  if(require('./tasks/task-admission.cjs').blocked(t)){
+   const admission=require('./tasks/task-admission.cjs');assertAdmissionRecovery(st,s,t);
+   t.admission=admission.begin(crypto.randomBytes(12).toString('hex'),process.pid,c.ISO(),t.admission.configFingerprint);
+   t.error=null;return t;
   }
   const checkout=require('./tasks/task-workspace.cjs').resolve(t);
   const evidenceTracked=require('./evidence/execution-receipts.cjs').required(t);
@@ -314,6 +365,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
   assertCheckoutAvailable(st,id,t.allowFileEdits||t.mode==='implementation',checkout);
   s.status='active';t.state='queued';t.resumeRequestedAt=c.ISO();t.resumePending=t.ceoDispatched===true;delete t.runnerLaunchInterruptedAt;t.error=null;return true;
  });
+ if(queued&&typeof queued==='object')return {task_id:taskId,...await prepareAcceptedTask(id,queued,{},'task_admission_recovered')};
  if(!queued){
   if(process.env.HSO_TEST_MODE!=='1')c.spawnRunner(id,true);
   return {task_id:taskId,state:'cleanup_pending',message:'The previous team is still retiring. No task was queued or retried. Wait for verified exit, then resume this same task.'};
@@ -375,7 +427,8 @@ function getReport(id,taskId) {
  c.assertSessionId(id);const s=c.readState().sessions[id];if(!s)throw new Error('Unknown session');
  const task=s.tasks.find(t=>t.id===taskId);if(!task)throw new Error('Task not found in this session');
  const text=reportStore.readFinal(task,s);
- return {task_id:taskId,state:task.state==='awaiting_report'&&task.ceoStatus==='blocked'?'needs_attention':task.state,project:task.projectKey,mode:task.mode,reason:task.error||null,
+ const admission=require('./tasks/task-admission.cjs');
+ return {...admission.view(task),...(admission.blocked(task)?{owner_action_required:true}:{}),task_id:taskId,state:task.state==='awaiting_report'&&task.ceoStatus==='blocked'?'needs_attention':task.state,project:task.projectKey,mode:task.mode,reason:task.error||null,
    report_path:task.reportPath||null,report_excerpt:text.slice(-16000),monitoring:require('./monitoring/monitoring.cjs').snapshot(task),milestones:milestones.view(task),...(scope.dynamic(task)?{resources:resources.view(task)}:{}),
    caution:'Herdr settled/idle states are not proof that all requested work is complete. Review evidence and tests before merge/deployment.'};
 }
@@ -386,10 +439,11 @@ async function waitForTask(id,taskId,timeoutMs=20000) {
  while(true){
   const t=c.readState().sessions[id]?.tasks.find(t=>t.id===taskId);
   if(!t)throw new Error('Task not found in this session');
-  const active=ACTIVE_TASKS.has(t.state)&&!(t.state==='awaiting_report'&&t.ceoStatus==='blocked');
+  const admissionBlocked=require('./tasks/task-admission.cjs').blocked(t);
+  const active=ACTIVE_TASKS.has(t.state)&&!admissionBlocked&&!(t.state==='awaiting_report'&&t.ceoStatus==='blocked');
   // Poll only persisted state; read the report and derive its evidence once.
   if(!active || Date.now()>=deadline)return {...getReport(id,taskId),wait_again:active,
-   next_action:active?'Call herdr_orchestration_wait again; keep the owner turn active.':'Review report evidence and report results or the required owner action now.'};
+   next_action:active?'Call herdr_orchestration_wait again; keep the owner turn active.':admissionBlocked?'Inspect and resume or cancel this exact saved task with owner authorization; do not submit again.':'Review report evidence and report results or the required owner action now.'};
   await c.sleep(Math.min(250,Math.max(0,deadline-Date.now())));
  }
 }

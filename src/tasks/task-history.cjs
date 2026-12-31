@@ -4,7 +4,7 @@
 const c=require('../common.cjs'),fs=require('node:fs'),path=require('node:path'),{createHash}=require('node:crypto');
 const ACTIVE=new Set(['queued','starting','running','awaiting_report']);
 const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-release-records.cjs');
-const clients=require('../client-auth.cjs');
+const clients=require('../client-auth.cjs'),admission=require('./task-admission.cjs');
 function assertCaller(id,state=c.readState()){
  c.assertSessionId(id);
  const session=state.sessions[id];
@@ -101,7 +101,7 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  const visible=dashboard?tasks.filter(t=>Boolean(t.dashboardArchivedAt)===dashboard.archived&&
    (!projects||!dashboard.folder||folderFor.get(t)===dashboard.folder)):tasks;
  const entries=visible.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)||b.id.localeCompare(a.id)).slice(0,limit)
-  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t),
+  .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
    parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),
    ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null),attention:dashboardAttention(t),
@@ -115,7 +115,7 @@ function dashboardCounts(tasks){
  for(const task of tasks){
   if(task.startedAt)counts.started++;
   if(task.state==='failed')counts.failed++;
-  else if(['needs_attention','needs_review','blocked'].includes(task.state)||dashboardAttention(task)||milestones.requiresOwnerReview(task))counts.needs_attention++;
+  else if(['needs_attention','needs_review','blocked'].includes(task.state)||dashboardAttention(task)||milestones.requiresOwnerReview(task)||admission.blocked(task))counts.needs_attention++;
   else if(task.state==='queued')counts.queued++;
   else if(ACTIVE.has(task.state))counts.in_progress++;
   else if(['completed','reported'].includes(task.state))counts.completed++;
@@ -214,7 +214,7 @@ function dashboardDetails(callerId,taskId,state){
 }
 function statusView(session,task){
  const view=milestones.view(task);
- return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task),
+ return {...deliveryStatus(task),task_id:task.id,session_status:session.status,project:task.projectKey,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task),...admission.view(task),
   background:!!task.background,created_at:task.createdAt,deadline_at:task.deadlineAt||null,
   cancel_requested:!!task.cancelRequestedAt,report_path:task.reportPath||null,reason:task.error||null,milestones:view,monitoring:require('../monitoring/monitoring.cjs').snapshot(task,{milestones:view}),...(scope.dynamic(task)?{resources:resources.view(task)}:{})};
 }
@@ -252,7 +252,7 @@ async function cancel(callerId,taskId,clientBinding=null){
  const state=c.readState();
  if(clients.reserved(callerId))clients.assertBinding(state.sessions[callerId],clientBinding,state);
  const {task}=locateForCaller(callerId,taskId,state,true);
- if(!ACTIVE.has(task.state))return {task_id:taskId,state:task.state,owner_action_required:milestones.requiresOwnerReview(task),already_settled:true};
+ if(!ACTIVE.has(task.state))return {task_id:taskId,state:task.state,owner_action_required:milestones.requiresOwnerReview(task)||admission.blocked(task),...admission.view(task),already_settled:true};
  await c.withState(st=>{
   if(clients.reserved(callerId))clients.assertBinding(st.sessions[callerId],clientBinding,st);
   const {task:current}=locateForCaller(callerId,taskId,st,true);

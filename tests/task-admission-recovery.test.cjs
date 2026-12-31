@@ -1,6 +1,6 @@
 'use strict';
-// Characterization only: admission persists before derived reports / runner launch.
-// A later reliability patch can change recovery, but must retain the accepted
+// A durable acceptance survives derived write and fenced launch failures.
+// Recovery must retain the accepted
 // record and must never blindly re-submit or dispatch unverified native work.
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
@@ -25,14 +25,20 @@ function persisted(id){
  assert.equal(session.runnerPid,null);
  assert.equal(session.runnerLaunch,undefined);
  assert.equal(history.list(id).tasks.find(row=>row.task_id===task.id)?.status,'queued');
+ assert.equal(history.status(id,task.id).launch_status,'blocked');
+ assert.equal(history.list(id).tasks.find(row=>row.task_id===task.id)?.launch_status,'blocked');
  return task;
 }
-async function failAdmission(id,expected){
+async function failAdmission(id,reason){
  const old=process.env.HSO_TEST_MODE;
  try{
   // Exercise the real reservation path, but all native effects are mocked.
   process.env.HSO_TEST_MODE='0';
-  await assert.rejects(m.requestTask(input(id)),expected);
+  const receipt=await m.requestTask(input(id));
+  assert.match(receipt.task_id,/^[a-f0-9]{10}$/);assert.equal(receipt.state,'queued');
+  assert.equal(receipt.launch_status,'blocked');assert.equal(receipt.launch_reason,reason);
+  assert.equal(receipt.owner_action_required,true);assert.match(receipt.message,/do not submit again/i);
+  return receipt;
  }finally{process.env.HSO_TEST_MODE=old;}
 }
 async function proveNoReplay(id,task){
@@ -48,9 +54,9 @@ test('a metadata-write failure after durable task admission retains the indexed 
  await m.registerSession({session_id:id,cwd:project});
  const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
  const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata I/O failure');});
- await failAdmission(id,/Synthetic metadata I\/O failure/);
+ const receipt=await failAdmission(id,'report_preparation_failed');
  assert.equal(spawn.mock.callCount(),0);
- const task=persisted(id);assert.equal(fs.existsSync(path.join(store.directory(task),'metadata.json')),false);
+ const task=persisted(id);assert.equal(task.id,receipt.task_id);assert.equal(fs.existsSync(path.join(store.directory(task),'metadata.json')),false);
  metadata.mock.restore();
  await proveNoReplay(id,task);assert.equal(spawn.mock.callCount(),0);
 });
@@ -64,9 +70,138 @@ test('a synchronous launch failure after reservation keeps the accepted task and
   assert.equal(session.runnerLaunch.id,env.HSO_RUNNER_LAUNCH_ID);assert.equal(session.runnerLaunch.ownerPid,process.pid);
   throw Error('Synthetic runner launch failure');
  });
- await failAdmission(id,/Synthetic runner launch failure/);
- const task=persisted(id);assert.equal(spawn.mock.callCount(),1);
+ const receipt=await failAdmission(id,'runner_launch_failed');
+ const task=persisted(id);assert.equal(task.id,receipt.task_id);assert.equal(spawn.mock.callCount(),1);
  const meta=JSON.parse(fs.readFileSync(path.join(store.directory(task),'metadata.json'),'utf8'));
  assert.equal(meta.id,task.id);assert.equal(meta.status,'queued');
  await proveNoReplay(id,task);assert.equal(spawn.mock.callCount(),1);
+});
+
+test('unstarted blocked work cannot be picked by an unfenced runner and owner can recover the exact same task once',async t=>{
+ const id='admission_resume_fixture_789';await m.registerSession({session_id:id,cwd:project});
+ const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata failure');});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected launch before reviewed recovery');});
+ const receipt=await failAdmission(id,'report_preparation_failed'),task=persisted(id);
+ await runner.runSession(id);
+ assert.equal(persisted(id).id,task.id);assert.equal(spawn.mock.callCount(),0);
+ metadata.mock.restore();spawn.mock.restore();
+ let launches=0;const resumedSpawn=t.mock.method(c,'spawnRunner',(selected,sweep,env)=>{assert.equal(selected,id);assert.equal(sweep,false);assert.match(env.HSO_RUNNER_LAUNCH_ID,/^[a-f0-9]{32}$/);launches++;return 345678901;});
+ const old=process.env.HSO_TEST_MODE;
+ try{process.env.HSO_TEST_MODE='0';const resumed=await m.resumeTask(id,receipt.task_id);assert.equal(resumed.task_id,receipt.task_id);assert.equal(resumed.state,'queued');assert.equal(launches,1);await assert.rejects(m.resumeTask(id,receipt.task_id));assert.equal(launches,1);}
+ finally{process.env.HSO_TEST_MODE=old;}
+ const current=c.readState().sessions[id];assert.equal(current.tasks.length,1);assert.equal(current.tasks[0].id,task.id);assert.equal(current.tasks[0].deadlineAt,task.deadlineAt);assert.equal(current.tasks[0].admission.phase,'ready');assert.equal(current.tasks[0].ceoDispatched,undefined);assert.equal(current.runnerPid,345678901);assert.equal(resumedSpawn.mock.callCount(),1);
+ assert.equal(JSON.parse(fs.readFileSync(path.join(store.directory(current.tasks[0]),'metadata.json'),'utf8')).id,task.id);
+ await history.cancel(id,task.id);
+});
+
+test('sweep blocks abandoned unfenced preparation without dispatching or changing the original task',async t=>{
+ const id='admission_abandoned_fixture_123';await m.registerSession({session_id:id,cwd:project});
+ const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata failure');});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ const receipt=await failAdmission(id,'report_preparation_failed');const before=persisted(id);
+ metadata.mock.restore();
+ const deadPid=2147483646,livePid=2147483645;
+ const active=c.runnerActive;const check=t.mock.method(c,'runnerActive',pid=>pid===deadPid?false:pid===livePid?true:active(pid));
+ await c.withState(st=>{const a=st.sessions[id].tasks[0].admission;a.phase='preparing';delete a.reason;a.ownerPid=livePid;});
+ await runner.sweep();assert.equal(c.readState().sessions[id].tasks[0].admission.phase,'preparing');
+ await c.withState(st=>{st.sessions[id].tasks[0].admission.ownerPid=deadPid;});
+ const result=await runner.sweep();assert.equal(result.exit_code,0);
+ const after=persisted(id);assert.equal(after.id,receipt.task_id);assert.equal(after.deadlineAt,before.deadlineAt);assert.equal(after.admission.reason,'preparation_interrupted');
+ assert.equal(spawn.mock.callCount(),0);await history.cancel(id,receipt.task_id);check.mock.restore();
+});
+
+test('blocked admission cannot recover against changed configuration, deadline, cancellation, native scope or an unknown runner',async t=>{
+ const id='admission_recovery_guards_123';await m.registerSession({session_id:id,cwd:project});
+ const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata failure');});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ const receipt=await failAdmission(id,'report_preparation_failed'),task=persisted(id);metadata.mock.restore();
+ const cfg=c.config;const changed=t.mock.method(c,'config',()=>({...cfg(),maxActiveSpecialists:1}));
+ await assert.rejects(m.resumeTask(id,receipt.task_id),/Configuration or approved team changed/);changed.mock.restore();
+ const attempts=[
+  ['deadlineAt',new Date(0).toISOString(),/no longer a verified unstarted/],
+  ['cancelRequestedAt',new Date().toISOString(),/no longer a verified unstarted/],
+  ['allowFileEdits',true,/requires fresh owner review/],
+  ['mode','implementation',/requires fresh owner review/],
+  ['oneTimeFolder',true,/requires fresh owner review/],
+  ['opencodeCeoModel','synthetic',/cannot be resumed/],
+  ['admission',{...task.admission,id:'invalid'},/admission identity/]
+ ];
+ for(const [key,value,pattern] of attempts){
+  await c.withState(st=>{st.sessions[id].tasks[0][key]=value;});
+  await assert.rejects(m.resumeTask(id,receipt.task_id),pattern);
+  await c.withState(st=>{const saved=st.sessions[id].tasks[0];if(Object.hasOwn(task,key))saved[key]=task[key];else delete saved[key];});
+ }
+ await c.withState(st=>{st.sessions[id].runnerPid=-1;});
+ await assert.rejects(m.resumeTask(id,receipt.task_id),/not verified idle/);
+ await c.withState(st=>{st.sessions[id].runnerPid=null;});
+ assert.equal(persisted(id).id,receipt.task_id);assert.equal(spawn.mock.callCount(),0);await history.cancel(id,receipt.task_id);
+});
+
+test('a task accepted just as an idle runner exits obtains a fresh launch reservation',async t=>{
+ const id='admission_runner_exit_race_123';await m.registerSession({session_id:id,cwd:project});
+ const actual=c.withState;let calls=0,receipt;
+ const spawn=t.mock.method(c,'spawnRunner',(selected,sweep,env)=>{assert.equal(selected,id);assert.equal(sweep,false);assert.match(env.HSO_RUNNER_LAUNCH_ID,/^[a-f0-9]{32}$/);return 345678902;});
+ const transaction=t.mock.method(c,'withState',async (...args)=>{
+  const call=++calls;const result=await actual(...args);
+  if(call===2){assert.equal(result,null);receipt=await m.requestTask(input(id));}
+  return result;
+ });
+ const old=process.env.HSO_TEST_MODE;
+ try{process.env.HSO_TEST_MODE='0';await runner.runSession(id);}finally{process.env.HSO_TEST_MODE=old;transaction.mock.restore();}
+ assert.match(receipt.task_id,/^[a-f0-9]{10}$/);assert.equal(spawn.mock.callCount(),1);
+ const current=c.readState().sessions[id];assert.equal(current.runnerPid,345678902);assert.equal(current.tasks[0].state,'queued');assert.equal(current.tasks[0].admission.phase,'ready');
+ await history.cancel(id,receipt.task_id);
+});
+
+test('cancelling after saved metadata but before ready prevents any runner launch',async t=>{
+ const id='admission_cancel_race_123';await m.registerSession({session_id:id,cwd:project});
+ let cancelId=null;const record=store.record,actual=c.withState;
+ t.mock.method(store,'record',task=>{const result=record(task);if(task.ownerId===c.localOwnerId()&&task.admission?.phase==='preparing')cancelId=task.id;return result;});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ t.mock.method(c,'withState',async (...args)=>{if(cancelId){const taskId=cancelId;cancelId=null;await history.cancel(id,taskId);}return actual(...args);});
+ const old=process.env.HSO_TEST_MODE;
+ try{process.env.HSO_TEST_MODE='0';const result=await m.requestTask(input(id));assert.equal(result.state,'cancelled');assert.equal(result.task_id,c.readState().sessions[id].tasks[0].id);assert.equal(spawn.mock.callCount(),0);}
+ finally{process.env.HSO_TEST_MODE=old;}
+});
+
+test('deadline settlement is durable even if derived admission metadata remains unavailable',async t=>{
+ const id='admission_expiry_io_fixture_123';await m.registerSession({session_id:id,cwd:project});
+ const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata I/O failure');});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ const receipt=await failAdmission(id,'report_preparation_failed');
+ await c.withState(st=>{st.sessions[id].tasks[0].deadlineAt=new Date(0).toISOString();});
+ const result=await runner.sweep();assert.equal(result.exit_code,0);
+ const saved=c.readState().sessions[id].tasks[0];assert.equal(saved.state,'needs_attention');assert.equal(saved.id,receipt.task_id);assert.ok(saved.cancelRequestedAt);assert.equal(spawn.mock.callCount(),0);
+ metadata.mock.restore();await assert.rejects(m.resumeTask(id,saved.id));
+});
+
+test('blocked accepted task does not keep its submitting conversation polling forever',async t=>{
+ const id='admission_blocked_wait_123';await m.registerSession({session_id:id,cwd:project});
+ const metadata=t.mock.method(store,'record',()=>{throw Error('Synthetic metadata failure');});
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ const receipt=await failAdmission(id,'report_preparation_failed');metadata.mock.restore();
+ const pause=t.mock.method(c,'sleep',()=>{throw Error('Blocked task must not continue polling');});
+ const result=await m.waitForTask(id,receipt.task_id,25000);assert.equal(result.task_id,receipt.task_id);assert.equal(result.wait_again,false);assert.equal(result.launch_status,'blocked');assert.equal(result.owner_action_required,true);assert.match(result.next_action,/resume or cancel/i);assert.equal(pause.mock.callCount(),0);assert.equal(spawn.mock.callCount(),0);
+ await history.cancel(id,receipt.task_id);
+});
+
+test('cancellation after ready but before launch reservation does not spawn an unnecessary runner',async t=>{
+ const id='admission_ready_cancel_race_123';await m.registerSession({session_id:id,cwd:project});
+ let cancelled=false;const actual=c.withState;
+ const spawn=t.mock.method(c,'spawnRunner',()=>{throw Error('Unexpected native launch');});
+ t.mock.method(c,'withState',async (...args)=>{const result=await actual(...args);const task=c.readState().sessions[id]?.tasks[0];if(!cancelled&&task?.state==='queued'&&task.admission?.phase==='ready'){cancelled=true;await history.cancel(id,task.id);}return result;});
+ const old=process.env.HSO_TEST_MODE;
+ try{process.env.HSO_TEST_MODE='0';const result=await m.requestTask(input(id));assert.equal(result.state,'cancelled');assert.equal(spawn.mock.callCount(),0);assert.equal(c.readState().sessions[id].runnerPid,null);}
+ finally{process.env.HSO_TEST_MODE=old;}
+});
+
+test('an authorized background task still launches if its parent conversation ends during preparation',async t=>{
+ const id='admission_parent_detach_123';await m.registerSession({session_id:id,cwd:project});
+ let detach=false;const record=store.record,actual=c.withState;
+ t.mock.method(store,'record',task=>{const result=record(task);if(task.admission?.phase==='preparing')detach=true;return result;});
+ const spawn=t.mock.method(c,'spawnRunner',(selected,sweep,env)=>{assert.equal(selected,id);assert.equal(sweep,false);assert.match(env.HSO_RUNNER_LAUNCH_ID,/^[a-f0-9]{32}$/);return 345678903;});
+ t.mock.method(c,'withState',async (...args)=>{if(detach){detach=false;const ended=await m.markSessionEnd(id,'hook');assert.equal(ended.background_preserved,true);}return actual(...args);});
+ const old=process.env.HSO_TEST_MODE;
+ try{process.env.HSO_TEST_MODE='0';const result=await m.requestTask(input(id));assert.equal(result.state,'queued');assert.equal(result.owner_action_required,undefined);assert.equal(spawn.mock.callCount(),1);const saved=c.readState().sessions[id];assert.ok(saved.parentEndedAt);assert.equal(saved.tasks[0].admission.phase,'ready');}
+ finally{process.env.HSO_TEST_MODE=old;}
 });

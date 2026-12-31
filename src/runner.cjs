@@ -731,11 +731,15 @@ async function runSession(sid){
  try{
   while(true){
    const taskId=await c.withState(async st=>{
-     const s=st.sessions[sid];if(!s||s.endRequestedAt)return null;
-     const t=s.tasks.find(t=>t.state==='queued');if(!t)return null;
-     if(t.cancelRequestedAt){t.state='cancelled';t.settledAt=c.ISO();return null;}
-     if(t.background&&Date.now()>=Date.parse(t.deadlineAt)){t.state='needs_attention';t.error='Task execution deadline expired';t.settledAt=c.ISO();require('./tasks/report-store.cjs').record(t);return null;}
-     t.state='starting';t.startedAt=c.ISO();return t.id;
+     const s=st.sessions[sid];if(!s)return null;
+     // Publish the idle handoff in the same transaction as the empty queue check.
+     // A concurrent accept can then reserve a new runner instead of trusting one exiting.
+     const release=()=>{if(s.runnerPid===process.pid)s.runnerPid=null;return null;};
+     if(s.endRequestedAt)return release();
+     const t=s.tasks.find(require('./tasks/task-admission.cjs').runnable);if(!t)return release();
+     if(t.cancelRequestedAt){t.state='cancelled';t.settledAt=c.ISO();return release();}
+     if(t.background&&Date.now()>=Date.parse(t.deadlineAt)){t.state='needs_attention';t.error='Task execution deadline expired';t.settledAt=c.ISO();require('./tasks/report-store.cjs').record(t);return release();}
+     t.state='starting';t.startedAt=c.ISO();delete t.admission;return t.id;
    });
    if(!taskId)break;
    try{await runTask(sid,taskId);}catch(e){
@@ -858,8 +862,21 @@ async function sweepLocked(state,result) {
   if(t.state==='queued'){
    t.state='needs_attention';t.error='Execution deadline expired before startup';t.settledAt=c.ISO();
   }else t.deadlineReachedAt=t.deadlineReachedAt||c.ISO();
-  require('./tasks/report-store.cjs').record(t);
+  // The admitted record is authoritative even when its derived metadata cannot be written.
+  if(t.state==='needs_attention'&&Object.hasOwn(t,'admission')){
+   try{require('./tasks/report-store.cjs').record(t);}catch{localActions.push(sess.tag+':'+t.id+':admission_metadata_unavailable');}
+  }else require('./tasks/report-store.cjs').record(t);
   localActions.push(sess.tag+':'+t.id+':deadline');
+ }
+ // The admitting process may die after committing the task but before launch.
+ // Do not guess about a reserved or active runner; its existing fence owns recovery.
+ const admission=require('./tasks/task-admission.cjs');
+ for(const s of sessions)if(s.status==='active'&&!s.endRequestedAt&&s.runnerPid==null&&!s.runnerLaunch){
+  for(const t of s.tasks){
+   const a=t.admission;
+   if(admission.valid(a)&&['preparing','ready'].includes(a.phase)&&t.state==='queued'&&!t.startedAt&&!t.ceoDispatched&&!t.ceoDispatchAttempt&&!c.runnerActive(a.ownerPid)&&admission.block(t,a.id,'preparation_interrupted'))
+    localActions.push(`${s.tag}:${t.id}:admission_interrupted`);
+  }
  }
  // Reclaim only a fenced launch whose recorded launcher is demonstrably dead.
  // An old unfenced -1 reservation remains ambiguous and requires owner review.
