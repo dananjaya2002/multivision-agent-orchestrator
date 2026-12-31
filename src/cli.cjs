@@ -28,6 +28,12 @@ Connections and diagnostics
   setup opencode                      Prepare an isolated local OpenCode demo
   doctor | preflight [--json | --text]
 
+Tasks and sessions
+  task list [--json]                   Discover exact saved owner task IDs
+  task status TASK_ID [--json]         Inspect exact saved owner task status
+  session status SESSION_TAG [--json] Inspect exact saved owner session blockers
+  sessions | task-index | task-report <task-id> | status <session-id>
+
 Maintenance
   remove                              Review optional cleanup and remove the npm installation
   update <local-package.tgz> --sha256 <checksum>
@@ -40,8 +46,6 @@ Local AI and advanced operations
   local-ai verify-session SESSION --opencode FILE --profile DIR
   local-ai start [COMPOSE_FILE SERVICE] [--apply]
   client-enroll PROJECT read|submit|edit | client-list | client-revoke SESSION_ID
-  sessions | task-index | task-report <task-id> | status <session-id>
-  task status TASK_ID [--json]         Inspect exact saved owner task status
   report <session-id> <task-id> | end <session-id> | release <session-id> <role>
 
 Compatibility: setup wizard [--check] and init KEY [PROJECT_DIR] still work.`;
@@ -282,7 +286,7 @@ async function main(){
    return;
   }
  }
- else if(op==='task'){process.exitCode=require('./diagnostics/cli-task-status.cjs').run(process.argv.slice(3));return;}
+ else if(op==='task'||op==='session'){process.exitCode=require('./diagnostics/cli-owner-inspection.cjs').run(process.argv.slice(3),process,op);return;}
  else if(op==='sessions')result=Object.values(c.readState().sessions).map(m.sessionPublic);
  else if(op==='task-index')result=Object.values(c.readState().sessions).flatMap(s=>(s.tasks||[]).map(t=>({task_id:t.id,project:t.projectKey,status:t.state,created_at:t.createdAt,report_path:t.reportPath||null})));
  else if(op==='task-report'){const t=Object.values(c.readState().sessions).flatMap(s=>s.tasks||[]).find(t=>t.id===id);if(!t)throw new Error('Unknown task ID');result={task_id:t.id,status:t.state,report_path:t.reportPath||null};}

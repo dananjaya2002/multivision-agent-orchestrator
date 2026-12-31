@@ -95,6 +95,11 @@ test('offline npm archive installs into an isolated prefix and reports its packa
   assert.deepEqual(explicitBlockers.sessions,blockers.sessions);
   assert.match(launch('setup','blockers','--text'),/No recorded session blockers/);
   assert.match(launch('task','status','--help'),/exact ten-character hexadecimal ID/);
+  assert.deepEqual(JSON.parse(launch('task','list','--json')),{schema:1,status:'ok',tasks:[]});
+  assert.match(launch('session','status','--help'),/exact ten-character hexadecimal tag/);
+  assert.throws(()=>launch('session','status','123456789a','--json'),error=>{
+    assert.equal(error.status,1);assert.equal(JSON.parse(String(error.stdout)).reason,'session_not_found');return true;
+  });
   assert.throws(()=>launch('task','status','123456789a','--json'),error=>{
     assert.equal(error.status,1);
     assert.equal(JSON.parse(String(error.stdout)).reason,'task_not_found');

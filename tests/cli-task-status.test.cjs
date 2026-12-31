@@ -91,3 +91,37 @@ test('saved task status refuses a Herdr agent context before returning owner det
  assert.equal(JSON.parse(r.stdout).reason,'owner_terminal_required');
  assert.doesNotMatch(r.stdout,/PRIVATE|123456789a/);
 });
+
+test('task list discovers exact owner task IDs in newest-first order without raw reports or foreign tasks',t=>{
+ const s=registry(),second='123456789b';
+ s.sessions[sid].tasks[0].createdAt='2026-01-01T00:00:00Z';
+ s.sessions[sid].tasks.push({id:second,ownerId:owner,state:'running',createdAt:'2026-01-02T00:00:00Z',goal:'PRIVATE NEXT'});
+ s.taskIndex[second]={sessionId:sid,ownerId:owner};
+ s.sessions.foreign={id:'foreign-session',ownerId:'foreign-owner',tasks:[{id:'dddddddddd',ownerId:'foreign-owner',state:'running',goal:'FOREIGN PRIVATE'}]};
+ const f=fixture(t,s),r=f.run('task','list','--json');
+ assert.equal(r.status,0,r.stderr);assert.equal(r.stderr,'');
+ const parsed=JSON.parse(r.stdout);
+ assert.equal(parsed.schema,1);assert.equal(parsed.status,'ok');assert.equal(parsed.tasks.length,2);
+ assert.deepEqual(parsed.tasks.map(row=>row.task_id),[second,id]);
+ assert.deepEqual(parsed.tasks[0],{task_id:second,session_tag:sessionTag(sid),state:'running',created_at:'2026-01-02T00:00:00.000Z',report_recorded:false});
+ assert.doesNotMatch(r.stdout,/PRIVATE|FOREIGN|dddddddddd/);
+ const plain=f.run('task','list');assert.equal(plain.status,0,plain.stderr);assert.match(plain.stdout,/multivision task status TASK_ID/);
+ const help=f.run('--help');assert.match(help.stdout,/Tasks and sessions/);assert.match(help.stdout,/task list \[--json\]/);
+ const empty=fixture(t,{sessions:{}}).run('task','list','--json');assert.deepEqual(JSON.parse(empty.stdout),{schema:1,status:'ok',tasks:[]});
+ s.sessions.foreign.tasks.push({id,ownerId:'foreign-owner',state:'running'});
+ const duplicate=fixture(t,s).run('task','list','--json');assert.equal(duplicate.status,1);assert.equal(JSON.parse(duplicate.stdout).reason,'task_identity_unverified');
+});
+
+test('session status accepts only the exact saved owner tag and describes blockers without exposing native identifiers',t=>{
+ const s=registry();Object.assign(s.sessions[sid],{status:'ending',workers:{engineer:{phase:'ready',name:'PRIVATE AGENT'}},tasks:[{id,ownerId:owner,state:'queued',goal:'PRIVATE GOAL'}]});
+ const f=fixture(t,s),tag=sessionTag(sid),r=f.run('session','status',tag,'--json');
+ assert.equal(r.status,0,r.stderr);assert.equal(r.stderr,'');
+ assert.deepEqual(JSON.parse(r.stdout),{schema:1,status:'ok',session:{session_tag:tag,state:'ending',task_count:1,recorded_retained_agents:1,recorded_blockers:['active_task','ending_session','retained_agent']}});
+ assert.doesNotMatch(r.stdout,/PRIVATE|synthetic-owner-session/);
+ const human=f.run('session','status',tag);assert.equal(human.status,0,human.stderr);assert.match(human.stdout,/Saved session state: ending/);assert.match(human.stdout,/not proof of native exit/);
+ const bad=f.run('session','status',sid,'--json');assert.equal(bad.status,2);assert.equal(JSON.parse(bad.stdout).reason,'invalid_usage');
+ const foreign=registry();foreign.sessions[sid].ownerId='foreign';
+ const denied=fixture(t,foreign).run('session','status',tag,'--json');assert.equal(denied.status,1);assert.equal(JSON.parse(denied.stdout).reason,'session_not_found');
+ const duplicate=registry();duplicate.sessions.foreign={tag,ownerId:'foreign',tasks:[]};
+ const refused=fixture(t,duplicate).run('session','status',tag,'--json');assert.equal(refused.status,1);assert.equal(JSON.parse(refused.stdout).reason,'session_identity_unverified');
+});

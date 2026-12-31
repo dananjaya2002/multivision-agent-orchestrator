@@ -10,6 +10,7 @@ function formatBlockers(report){
  else if(!report.sessions.length)lines.push('  No recorded session blockers.');
  for(const session of report.sessions){
   lines.push('  '+(validId(session.session_tag)?'Session '+session.session_tag:'Session identity unverified')+': '+session.reasons.map(reason=>reasons[reason]||'Unverified blocker').join('; '));
+  if(validId(session.session_tag))lines.push('    Inspect session: multivision session status '+session.session_tag);
   for(const task of session.tasks||[])if(validId(task.task_id))lines.push('    Inspect task: multivision task status '+task.task_id);
  }
  lines.push('','Package process observations');

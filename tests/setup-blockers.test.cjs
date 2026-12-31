@@ -138,7 +138,7 @@ test('setup blockers supports explicit text and JSON without changing legacy JSO
  assert.deepEqual(a.sessions,b.sessions);assert.equal(b.integration,'blocked');
  const text=run('--text');assert.equal(text.status,0,text.stderr);
  assert.match(text.stdout,/Integration: Blocked/);assert.match(text.stdout,new RegExp(tag));assert.match(text.stdout,new RegExp(taskId));
- assert.match(text.stdout,/multivision task status/);assert.match(text.stdout,/Process IDs are observations/);
+ assert.match(text.stdout,/multivision task status/);assert.match(text.stdout,/multivision session status/);assert.match(text.stdout,/Process IDs are observations/);
  assert.doesNotMatch(text.stdout,/PRIVATE GOAL/);
  const bad=run('--text','--json');assert.equal(bad.status,1);assert.match(bad.stderr,/Usage:/);
 });
