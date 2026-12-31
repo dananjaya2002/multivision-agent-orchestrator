@@ -1,0 +1,60 @@
+'use strict';
+// Derive from the existing owner registry and pinned directory task. This is
+// an internal trusted seam, never a caller-supplied MCP permission snapshot.
+const {createHash}=require('node:crypto'),{isDeepStrictEqual}=require('node:util');
+const scope=require('./task-scope.cjs'),syntax=require('./task-scope-syntax.cjs');
+const directory=require('./directory-team-policy.cjs'),identities=require('../config/agent-identity.cjs');
+const profiles=require('../config/capability-policy.cjs'),approvals=require('../config/capability-approvals.cjs');
+const coordinator=require('../config/task-coordinator.cjs'),projects=require('../project-identity-comparison.cjs');
+const {localOwnerId}=require('../local-owner-id.cjs');
+const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hex=(value,n)=>typeof value==='string'&&value.length===n&&/^[a-f0-9]+$/.test(value);
+const timestamp=value=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;
+const fail=message=>{throw Error(message);};
+function boundFields({name,description,...authority}){return authority;}
+function derive(state,sessionId,id,rawConfig,owner){
+ if(!hex(owner,64)||owner!==localOwnerId()||!hex(id,10)||require('../session-identity.cjs').reservedClientId(sessionId)||!Object.hasOwn(state.sessions||{},sessionId))fail('Workflow requires the current local task owner');
+ const session=state.sessions[sessionId],index=state.taskIndex?.[id];
+ const hits=(session.tasks||[]).filter(t=>t.id===id),task=hits[0];
+ if(hits.length!==1||session.id!==sessionId||session.ownerId!==owner||task.ownerId!==owner||index?.sessionId!==sessionId||index?.ownerId!==owner||session.projectKey!==task.projectKey||!projects.equal(session.projectIdentity,task.projectIdentity))fail('Workflow task index or owner/checkout changed');
+ if(task.directoryWork!==true||task.oneTimeFolder!==true||task.directoryAssignmentVersion!==1||task.directoryReportPolicy!=='coordinator-v1'||task.directoryFilePolicy!==approvals.DIRECTORY_FILE_POLICY||task.soloAgentId||task.approvedTeam||task.capabilityEditDiagnostic||task.capabilityQa||task.opencodeCeoModel||task.allowFileEdits!==true||task.mode!=='implementation'||!timestamp(task.approvedAt)||!timestamp(task.deadlineAt)||!hex(task.gitCheckpoint?.fingerprint,64)||task.evidenceSchema!==1)fail('Workflow requires ordinary owner-approved delegating directory work');
+ const plannedScope=scope.get(task);
+ if(!plannedScope?.directory_work||!plannedScope.implementation||!task.directoryAgentPlan||!task.directoryCapabilityPlan||!task.permissionProfilePlan)fail('Workflow approval scope or pinned roster is missing');
+ const checkout=require('./task-workspace.cjs').resolve(task);
+ if(!projects.equal(checkout,task.checkoutIdentity))fail('Workflow checkout approval changed');
+ const team=directory.selectDirectoryTeam(state,owner,rawConfig,task.directoryTeamId);
+ if((team?.id??null)!==(task.directoryTeamId??null)||(team?.coordinatorRole??null)!==(task.directoryCoordinatorRole??null))fail('Workflow selected team or coordinator changed');
+ const cfg=coordinator.project(rawConfig,team?.coordinatorRole),currentScope=syntax.normalize(directory.directoryPlan(rawConfig,plannedScope.required_roles,team,{git:task.checkoutMode==='in_place'}),true,cfg.agents.map(a=>a.role));
+ if(!isDeepStrictEqual(currentScope,plannedScope))fail('Workflow approved directory scope changed; review again');
+ const fresh=identities.directoryRoster(rawConfig,currentScope,team),roles=Object.keys(task.directoryAgentPlan).sort();
+ if(!isDeepStrictEqual(roles,Object.keys(fresh).sort())||!roles.includes('ceo'))fail('Workflow team membership changed');
+ const roster=[];const ids=new Set();
+ for(const role of roles){
+  const pinned=task.directoryAgentPlan[role],current=fresh[role],agent=cfg.agents.find(a=>a.role===role);
+  if(!agent||!hex(pinned?.id,16)||ids.has(pinned.id)||!isDeepStrictEqual(boundFields(pinned),boundFields(current))||!isDeepStrictEqual(task.directoryCapabilityPlan[role],profiles.capabilitiesFor(agent))||task.permissionProfilePlan[role]!==profiles.identity(agent))fail('Workflow pinned agent, model or capability changed');
+  // Initial integration admits only the already established Codex directory
+  // lane. Never silently replace a selected mixed-runtime team member.
+  if(pinned.runtime!=='codex'||(task.harnessPlan?.[role]||'codex')!=='codex'||!profiles.supportsDirectoryRuntime(agent))fail('Workflow is not verified for this selected native runtime');
+  ids.add(pinned.id);roster.push([role,boundFields(pinned)]);
+ }
+ const currentApproval=approvals.plan(cfg),pinnedApproval=approvals.pinned(task);
+ if(!isDeepStrictEqual(currentApproval,pinnedApproval))fail('Workflow routine approval configuration changed');
+ const verifierRoles=plannedScope.testing?(plannedScope.testing_roles||[plannedScope.testing_role]):[];
+ const coordinatorId=task.directoryAgentPlan.ceo.id;
+ const members=roles.filter(role=>role!=='ceo').map(role=>{
+  const pinned=task.directoryAgentPlan[role];
+  if(pinned.capabilities.includes('delegate'))fail('Coordinator authority cannot become a workflow specialist');
+  const capabilities=pinned.capabilities.filter(cap=>cap==='read'||cap==='edit'||cap==='test'&&verifierRoles.includes(role)&&!pinned.capabilities.includes('edit')).sort();
+  return {id:pinned.id,capabilities};
+ }).filter(member=>member.capabilities.length).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+ const requiredAgentIds=plannedScope.required_roles.map(role=>{
+  const pinned=task.directoryAgentPlan[role];if(!pinned||!members.some(m=>m.id===pinned.id))fail('Required workflow specialist is not eligible');return pinned.id;
+ }).sort();
+ const allowedCapabilities=['edit','read',...(plannedScope.testing?['test']:[])];
+ const requiredCapabilities=['edit',...(plannedScope.testing&&(!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
+ const scopeFingerprint=hash({owner,taskId:id,projectKey:task.projectKey,projectIdentity:task.projectIdentity,checkout,checkoutMode:task.checkoutMode,artifactIdentity:task.artifactIdentity,
+  originalCheckpoint:task.gitCheckpoint.fingerprint,branch:task.branch||null,worktreeAdmin:task.worktreeAdmin||null,goal:task.goal,approvedAt:task.approvedAt,deadlineAt:task.deadlineAt,scope:plannedScope,
+  filePolicy:task.directoryFilePolicy,teamId:task.directoryTeamId||null,coordinatorRole:task.directoryCoordinatorRole||null,roster,routineApproval:pinnedApproval});
+ return {taskId:id,scopeFingerprint,coordinatorId,allowedCapabilities,requiredCapabilities,requiredAgentIds,members};
+}
+module.exports={derive};

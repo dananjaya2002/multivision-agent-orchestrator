@@ -1,0 +1,53 @@
+'use strict';
+const {test,after}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
+const temp=fs.realpathSync.native(os.tmpdir()),root=fs.realpathSync.native(fs.mkdtempSync(path.join(temp,'mv-workflow-authority-'))),project=path.join(root,'project');fs.mkdirSync(project);fs.writeFileSync(path.join(project,'requirements.txt'),'Synthetic workflow fixture\n');
+process.env.HSO_TEST_MODE='1';process.env.HSO_DATA_DIR=path.join(root,'data');process.env.HSO_CONFIG=path.join(root,'organization.json');process.env.HSO_MOCK_HERDR=path.join(__dirname,'mock-herdr.cjs');process.env.HSO_MOCK_HERDR_STATE=path.join(root,'mock.json');fs.writeFileSync(process.env.HSO_MOCK_HERDR_STATE,JSON.stringify({count:0,workspaces:[],panes:[],agents:[],calls:[],fixtureEndpointReady:true}));
+const config={ceoFirst:true,maxActiveSpecialists:2,idleWorkerMinutes:30,useModelOverrides:false,agents:['ceo','engineer','qa','notetaker'].map(role=>({role,model:'choose-with-codex',effort:'low',instructions:role+'.md'})),projects:[]};fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(config));
+const c=require('../src/common.cjs'),manager=require('../src/manager.cjs'),here=require('../src/tasks/current-folder-task.cjs'),a=require('../src/tasks/workflow-authority.cjs'),plans=require('../src/tasks/workflow-plan.cjs');
+const sid='workflow_authority_fixture_123';let snapshot,taskId;
+test.before(async()=>{await manager.registerSession({session_id:sid,cwd:project});const accepted=await here.workHere(sid,'Implement a bounded synthetic sample and verify its result.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),['engineer','qa']);taskId=accepted.task_id;snapshot=c.readState();assert.equal(accepted.state,'queued');});
+after(()=>{assert.equal(path.dirname(root),temp);assert.ok(path.basename(root).startsWith('mv-workflow-authority-'));fs.rmSync(root,{recursive:true,force:true});});
+const derive=(state=snapshot,cfg=c.config())=>a.derive(state,sid,taskId,cfg,c.localOwnerId());
+const clone=()=>structuredClone(snapshot),getTask=state=>state.sessions[sid].tasks.find(t=>t.id===taskId);
+
+test('actual approved directory task derives workflow authority with pinned specialists and required independent checks',()=>{
+ const task=getTask(snapshot),authority=derive();assert.equal(authority.taskId,taskId);assert.equal(authority.coordinatorId,task.directoryAgentPlan.ceo.id);assert.deepEqual(authority.allowedCapabilities,['edit','read','test']);assert.deepEqual(authority.requiredCapabilities,['edit','test']);
+ assert.deepEqual(authority.requiredAgentIds,[task.directoryAgentPlan.engineer.id,task.directoryAgentPlan.qa.id].sort());assert.equal(authority.members.some(m=>m.id===authority.coordinatorId),false);
+ const proposal={schema:1,steps:[{id:'edit',goal:'Edit approved source',capability:'edit',dependsOn:[],agentId:task.directoryAgentPlan.engineer.id},{id:'check',goal:'Check approved changes',capability:'test',dependsOn:['edit'],agentId:task.directoryAgentPlan.qa.id}]};
+ assert.equal(plans.create(proposal,authority).steps.length,2);
+});
+
+test('foreign owner, changed index, unreviewed or invalid directory scope and substituted checkout fail closed',()=>{
+ assert.throws(()=>a.derive(snapshot,sid,taskId,c.config(),'f'.repeat(64)));
+ for(const mutate of [s=>s.taskIndex[taskId].sessionId='different',s=>getTask(s).ownerId='f'.repeat(64),s=>getTask(s).approvedAt=null,s=>getTask(s).directoryWork=false,s=>getTask(s).directoryFilePolicy='invalid',s=>getTask(s).soloAgentId='f'.repeat(16),s=>getTask(s).checkoutIdentity.inode='0',s=>getTask(s).directoryAgentPlan.engineer.id=getTask(s).directoryAgentPlan.qa.id]){const altered=clone();mutate(altered);assert.throws(()=>derive(altered));}
+});
+
+test('current model, runtime, permission, agent membership and team settings cannot silently widen authority',()=>{
+ for(const mutate of [cfg=>cfg.agents.find(x=>x.role==='engineer').model='changed',cfg=>cfg.agents.find(x=>x.role==='engineer').appsEnabled=cfg.agents.find(x=>x.role==='engineer').appsEnabled===false,cfg=>cfg.agents.find(x=>x.role==='notetaker').harness='opencode',cfg=>cfg.agents=cfg.agents.filter(x=>x.role!=='qa'),cfg=>cfg.agents.find(x=>x.role==='engineer').guidance='New unapproved instructions']){const changed=structuredClone(c.config());mutate(changed);assert.throws(()=>derive(snapshot,changed));}
+ const before=derive(),cosmetic=structuredClone(c.config());cosmetic.agents.find(x=>x.role==='engineer').displayName='Renamed engineer';assert.deepEqual(derive(snapshot,cosmetic),before);
+});
+
+test('scope fingerprint binds original objective and deadline but not mutable report and assignment bookkeeping',()=>{
+ const before=derive();const changed=clone(),task=getTask(changed);task.goal='Another objective';assert.notEqual(derive(changed).scopeFingerprint,before.scopeFingerprint);
+ const deadline=clone();getTask(deadline).deadlineAt=new Date(Date.parse(getTask(deadline).deadlineAt)+1000).toISOString();assert.notEqual(derive(deadline).scopeFingerprint,before.scopeFingerprint);
+ const less=clone();getTask(less).taskScope.required_roles=[];assert.notEqual(derive(less).scopeFingerprint,before.scopeFingerprint);
+ const progress=clone();getTask(progress).reportsRead={engineer:new Date().toISOString()};getTask(progress).state='running';assert.deepEqual(derive(progress),before);
+});
+
+test('selected saved team can use a different eligible coordinator while keeping its exact specialist IDs',async()=>{
+ const catalog=require('../src/config/team-catalog.cjs'),owner=c.localOwnerId(),teamId='1234567890abcdef',lead=catalog.rosterId('notetaker'),writer=catalog.rosterId('engineer'),checker=catalog.rosterId('qa'),folder=path.join(root,'selected-team');fs.mkdirSync(folder);
+ await c.withState(state=>{state.dashboardAgentPlans={...state.dashboardAgentPlans,[owner]:{agents:[],teams:[{id:teamId,name:'Synthetic product team',mode:'delegating',agents:[lead,writer,checker],coordinator:lead}]}};});
+ const id='workflow_selected_coordinator_123';await manager.registerSession({session_id:id,cwd:folder});
+ const accepted=await here.workHere(id,'Implement a bounded sample in the selected team.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),['engineer','qa'],teamId);
+ const state=c.readState(),authority=a.derive(state,id,accepted.task_id,c.config(),owner);assert.equal(authority.coordinatorId,lead);assert.deepEqual(authority.members.map(m=>m.id).sort(),[writer,checker].sort());
+ const changed=structuredClone(state);changed.dashboardAgentPlans[owner].teams[0].coordinator=writer;assert.throws(()=>a.derive(changed,id,accepted.task_id,c.config(),owner));
+ const removed=structuredClone(state);removed.dashboardAgentPlans[owner].teams[0].agents=[lead,writer];assert.throws(()=>a.derive(removed,id,accepted.task_id,c.config(),owner));
+});
+
+test('an optional checker remains eligible without silently converting it into a required owner gate',async()=>{
+ const folder=path.join(root,'optional-checker');fs.mkdirSync(folder);const id='workflow_optional_check_123';await manager.registerSession({session_id:id,cwd:folder});
+ const accepted=await here.workHere(id,'Implement a bounded sample without a required checker.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),['engineer']);
+ const state=c.readState(),authority=a.derive(state,id,accepted.task_id,c.config(),c.localOwnerId());assert.deepEqual(authority.requiredCapabilities,['edit']);assert.ok(authority.allowedCapabilities.includes('test'));
+ const writer=state.sessions[id].tasks[0].directoryAgentPlan.engineer.id;assert.equal(plans.create({schema:1,steps:[{id:'edit',goal:'Edit approved sample',capability:'edit',agentId:writer,dependsOn:[]}]},authority).steps.length,1);
+ const changed=structuredClone(state);changed.dashboardAgentPlans[c.localOwnerId()].defaultTeamEnabled=false;assert.throws(()=>a.derive(changed,id,accepted.task_id,c.config(),c.localOwnerId()),/Default Team is disabled/);
+});
