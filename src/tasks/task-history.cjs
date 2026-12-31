@@ -271,6 +271,7 @@ async function cancel(callerId,taskId,clientBinding=null){
 async function resume(callerId,taskId){
  if(clients.reserved(callerId))throw new Error('Cross-conversation resume requires the owner Codex workflow; submit a fresh explicit scoped task instead');
  const {session,task}=locateForCaller(callerId,taskId);
+ if(Object.hasOwn(task,'workflow'))throw new Error('Reviewed workflow recovery requires its exact saved plan; legacy resubmission is unavailable.');
  if(task.checkoutMode==='plain_folder')throw new Error('Inspect partial files before retrying a plain-folder task; it cannot be resumed automatically.');
  if(!['incomplete','needs_attention','failed'].includes(task.state))throw new Error('Only interrupted, failed or attention-required tasks can be resumed');
  if(session.runnerPid===-1||(session.runnerPid&&c.runnerActive(session.runnerPid)))throw new Error('Old task runner still active; inspect before resuming');

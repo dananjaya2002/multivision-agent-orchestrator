@@ -50,6 +50,7 @@ function completionGaps(task){
   if(!qaValid(task))gaps.push('passing QA execution evidence for current handoff');
  }
  if(task.scopeViolation)gaps.push('unexpected checkout changes require owner inspection');
+ if(Object.hasOwn(task,'workflow'))gaps.push('reviewed workflow native evidence gate pending');
  return [...new Set(gaps)];
 }
 function row(id,label,role,dependencies,status,reason,evidence=[],observedAt=null,gate=false){

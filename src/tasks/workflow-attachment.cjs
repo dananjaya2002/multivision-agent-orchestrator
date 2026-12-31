@@ -15,7 +15,7 @@ function attachable(state,sessionId,id,owner,now){
  if(!Number.isFinite(Date.parse(task.deadlineAt))||now>=Date.parse(task.deadlineAt))fail('Workflow task deadline expired');
  if(task.state==='queued'&&!admission.runnable(task)||task.ceoDispatchAttempt?.state==='pending'||task.ceoStatus==='blocked'||task.scopeViolation||task.lifecycleRequest)fail('Workflow review requires verified startup and no unresolved owner or lifecycle blocker');
  const fields=['assignmentIds','assignmentAttempts','assignmentResults','delegations','workerReports','reportsRead','handoverRequests','retiredRoles'];
- if(fields.some(key=>Object.keys(task[key]||{}).length)||task.directoryCheckRole||task.reportPath||Object.values(session.workers||{}).some(record=>record&&record.phase!=='exited'))fail('Workflow plan must be reviewed before specialist assignment or unresolved worker allocation');
+ if(fields.some(key=>Object.keys(task[key]||{}).length)||(task.specialists||[]).length||task.directoryCheckRole||task.reportPath||Object.values(session.workers||{}).some(record=>record&&record.phase!=='exited'))fail('Workflow plan must be reviewed before specialist assignment or unresolved worker allocation');
  return {task,pinned};
 }
 function review(sessionId,id,proposal,owner){

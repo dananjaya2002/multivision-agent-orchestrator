@@ -81,9 +81,10 @@ function assertCheckoutAvailable(st,id,edit,identity){
 }
 async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolder=null,{opencodeCeoApprovalProfile,opencodeCeoProbeMarker,teamReview,capabilityEditReview,capabilityQaReview}={}) {
  const id=arg.session_id;c.assertSessionId(id);
- if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
+ if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review','workflow','workflowPlan','workflow_plan','workflowLedger','workflow_ledger'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
  const capabilityGrant=require('./tasks/capability-edit-grant.cjs');
  if(previousTask?.capabilityQa)throw new Error('Create a fresh owner review for another fixed QA check.');
+ if(previousTask&&Object.hasOwn(previousTask,'workflow'))throw new Error('Reviewed workflow recovery cannot be submitted as a new legacy task.');
  const qaGrant=capabilityQaReview===undefined?null:require('./tasks/capability-qa-grant.cjs');
  const fixedTaskId=qaGrant?.prepare(capabilityQaReview,{arg,clientBinding,previousTask,oneTimeFolder,teamReview,capabilityEditReview,
   opencodeCeoApprovalProfile,opencodeCeoProbeMarker,appData:c.DATA_DIR,configPath:c.CONFIG_PATH});
@@ -334,6 +335,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
  const queued=await c.withState(async st=>{
   const s=st.sessions[id];if(!s||s.parentEndedAt||!['active','dormant','ending','closed'].includes(s.status))throw new Error('Owner session is not active');
   const t=s.tasks.find(x=>x.id===taskId);if(!t)throw new Error('Task not found in this session');
+  if(Object.hasOwn(t,'workflow'))throw new Error('Reviewed workflow continuation requires its own verified recovery; legacy resume is unavailable.');
   if(t.soloAgentId)throw Error('Submit a new owner-reviewed solo assignment instead of resuming.');
   if(t.approvedTeam||t.capabilityEditDiagnostic===true||t.capabilityQa)throw new Error('A reviewed team or diagnostic run cannot be resumed without a fresh owner review.');
   if(require('./tasks/capability-reservation-lock.cjs').blocked(c.DATA_DIR,t.checkoutIdentity?.path))throw new Error('A managed compatibility check reserves this test workspace.');

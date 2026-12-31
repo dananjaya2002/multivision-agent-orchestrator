@@ -34,3 +34,13 @@ test('two simultaneous reviewed apply requests attach at most one workflow plan 
  const f=await fixture(),left=review(f),right=review(f);const result=await Promise.allSettled([apply(left.grant),apply(right.grant)]);
  assert.equal(result.filter(r=>r.status==='fulfilled').length,1);assert.equal(result.filter(r=>r.status==='rejected').length,1);assert.equal(getTask(f).workflow.ledger.events.length,0);assert.equal(c.readState().sessions[f.sid].runnerPid,null);
 });
+
+test('a reviewed workflow cannot fall through legacy coordinator delegation or task completion while the native workflow adapter is not enabled',async()=>{
+ const f=await fixture(),r=review(f);await apply(r.grant);const state=c.readState(),session=state.sessions[f.sid],task=session.tasks[0];task.state='running';session.ceo={phase:'ready',paneId:'synthetic-pane',workspaceId:'synthetic-workspace',projectIdentity:task.projectIdentity,checkoutIdentity:task.checkoutIdentity,cwd:task.worktreePath};
+ const env={HERDR_ENV:'1',HERDR_PANE_ID:'synthetic-pane',HERDR_WORKSPACE_ID:'synthetic-workspace'};
+ assert.throws(()=>require('../src/worker-bridge.cjs').assertCeoCaller(state,env),/workflow/i);
+ assert.ok(require('../src/tasks/task-milestones.cjs').completionGaps(task).some(gap=>/workflow/i.test(gap)));
+ await assert.rejects(manager.resumeTask(f.sid,f.id),/workflow/i);
+ const history=require('../src/tasks/task-history.cjs');assert.equal(history.status(f.sid,f.id).task_id,f.id);await assert.rejects(history.resume(f.sid,f.id),/workflow/i);
+ await assert.rejects(manager.requestTask({session_id:f.sid,workflowPlan:f.proposal}),/private dashboard approval/);
+});

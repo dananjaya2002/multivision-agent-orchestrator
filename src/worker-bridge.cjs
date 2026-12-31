@@ -82,6 +82,9 @@ function assertCeoCaller(state,env){
       throw new Error('This task requires its current scoped CEO stdio broker');
   }
   projects.assertWorker(tasks[0],session.ceo);
+  // Until the workflow-native adapter is wired, every old command fails closed
+  // for attached plans, including rechecks inside the state/effect boundary.
+  if(Object.hasOwn(tasks[0],'workflow'))throw new Error('Reviewed workflow requires its exact workflow broker; legacy delegation is unavailable.');
   return {session,task:tasks[0]};
 }
 function assertCurrentTask(st,env,taskId){
