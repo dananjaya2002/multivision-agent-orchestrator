@@ -79,3 +79,15 @@ test('workflow reservation rejects capacity, other work touching the exact check
  const changed=structuredClone(ctx.config);changed.agents.find(a=>a.role==='engineer').model='changed';assert.throws(()=>intent.reserve({...ctx,config:changed},request,cp,now()),/changed/i);
  fs.writeFileSync(path.join(f.project,'sample.txt'),'changed');assert.throws(()=>intent.reserve(ctx,request,dir.inspect(f.project),now()),/continuity/i);assert.equal(t.workflow.ledger.events.length,0);
 });
+
+test('the existing state lock commits a single competing workflow reservation and rolls back assignment plus pending intent together',async()=>{
+ const f=await fixture();await c.withState(state=>{state.sessions[f.sid].tasks[0].state='running';});
+ const saved=()=>c.readState().sessions[f.sid].tasks[0],getCtx=state=>({state,sessionId:f.sid,taskId:f.task.id,owner,config:c.config()}),agentId=f.task.directoryAgentPlan.notetaker.id,request={kind:'reserve',requestId:'transaction-first',stepId:'read',agentId};
+ await assert.rejects(c.withState(async state=>{intent.reserve(getCtx(state),request,dir.inspect(f.project),now());throw Error('synthetic transaction abort');}),/transaction abort/);assert.equal(saved().workflow.ledger.events.length,0);
+ const attempts=await Promise.allSettled(['transaction-first','transaction-second'].map(requestId=>c.withState(state=>intent.reserve(getCtx(state),{...request,requestId},dir.inspect(f.project),now()))));assert.equal(attempts.filter(a=>a.status==='fulfilled').length,1);assert.equal(attempts.filter(a=>a.status==='rejected').length,1);const reservation=attempts.find(a=>a.status==='fulfilled').value.receipt;assert.equal(saved().workflow.ledger.events.length,1);
+ const assignmentId=id(),selected={stepId:'read',agentId,attemptId:reservation.attemptId,assignmentId};
+ const dispatch=state=>{const ctx=getCtx(state),session=state.sessions[f.sid],t=session.tasks[0],cp=dir.inspect(f.project),worker={name:'native-reader',paneId:'pane',workspaceId:'workspace',initializationToken:'ROLE_READY_abcdef123456',agentId,harness:'codex',phase:'ready',projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,permissionProfileIdentity:t.permissionProfilePlan.notetaker,sandboxMode:'read-only'};
+  t.specialists=['notetaker'];T.begin(t,'notetaker',assignmentId,'delegate',now());A.start(t,'notetaker',assignmentId,cp,now());t.assignmentWorkers={notetaker:{...worker,assignmentId}};session.workers={notetaker:worker};return intent.dispatch(ctx,selected,'Read requirements',cp,now());};
+ await assert.rejects(c.withState(state=>{dispatch(state);throw Error('synthetic dispatch abort');}),/dispatch abort/);assert.equal(saved().assignmentIds?.notetaker,undefined);assert.equal(saved().workflow.ledger.events.length,1);
+ const result=await c.withState(dispatch);assert.equal(result.effect.assignmentId,assignmentId);assert.equal(saved().assignmentIds.notetaker,assignmentId);assert.equal(ledger.view(saved().workflow.ledger,saved().workflow.authority).attempts[0].status,'dispatch_pending');
+});
