@@ -782,6 +782,25 @@ test('parallel read reservations share actual locked capacity without allocating
     assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(fresh,a,cfg),intent.effect,now()),/allocation|capacity|owner|checkout|reservation/i);assert.deepEqual(fresh,snapshot);
     assert.throws(()=>parallel.verifyAllocationBeforeEffect(ctx(fresh,a),intent.effect,now()),/original|allocation/i);
    }
+   // The consumer uses only an injected mock startup, not a Herdr adapter.
+   const {createMockAllocator}=require('../src/tasks/workflow-parallel-allocation.cjs');
+   const resetFull=()=>c.withState(state=>{state.sessions=structuredClone(full.sessions);});
+   const allocationRequest={sessionId:a.sid,taskId:a.task.id,selected:target};
+   const readyWorker=()=>{const t=full.sessions[a.sid].tasks[0],nativeSessionId=crypto.randomUUID();return {role:'notetaker',name:require('../src/session-identity.cjs').agentName(full.sessions[a.sid],'notetaker'),paneId:'alloc-pane-'+id(),workspaceId:'owned-workspace',allocationTerminalId:'alloc-terminal-'+id(),nativeSessionId,codexSessionId:nativeSessionId,initializationToken:'ROLE_READY_'+id().slice(0,12),cwd:a.project,agentId:target.agentId,harness:'codex',runtimeContractVersion:1,phase:'ready',initialized:true,projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,permissionProfileIdentity:t.permissionProfilePlan.notetaker,sandboxMode:'read-only',model};};
+   const build=startMock=>createMockAllocator({withState:c.withState,readConfig:()=>config,owner:()=>owner,now,startMock});
+   const storeWorker=async worker=>c.withState(state=>{state.sessions[a.sid].workers.notetaker=worker;});
+   const testMode=process.env.HSO_TEST_MODE;delete process.env.HSO_TEST_MODE;try{assert.throws(()=>build(async()=>null),/test-only/i);}finally{process.env.HSO_TEST_MODE=testMode;}
+   await resetFull();let starts=0;
+   const allocate=build(async request=>{starts++;assert.equal(request.role,'notetaker');assert.equal(c.readState().sessions[a.sid].tasks[0].lifecycleRequest.workflowAttemptId,target.attemptId);const worker=readyWorker();await storeWorker(worker);return worker;});
+   const arrivals=await Promise.allSettled([allocate(allocationRequest),allocate(allocationRequest)]);assert.equal(starts,1);assert.equal(arrivals.filter(x=>x.status==='fulfilled'&&x.value.status==='ready').length,1);
+   let saved=c.readState().sessions[a.sid];assert.equal(saved.tasks[0].lifecycleRequest,undefined);assert.equal(saved.workers.notetaker.phase,'ready');assert.equal(ledger.view(saved.tasks[0].workflow.ledger,a.task.workflow.authority).attempts.find(x=>x.attemptId===target.attemptId).status,'reserved');assert.deepEqual(saved.tasks[0].assignmentIds,full.sessions[a.sid].tasks[0].assignmentIds);
+   await assert.rejects(allocate(allocationRequest),/allocation|reservation|lifecycle/i);assert.equal(starts,1);
+   for(const mode of ['lost','wrong-response','wrong-sandbox','foreign-terminal','cancelled','missing-record','not-initialized','collision']){
+    await resetFull();let count=0;
+    const mock=build(async()=>{count++;const worker=readyWorker();if(mode==='wrong-sandbox')worker.sandboxMode='workspace-write';if(mode==='not-initialized')worker.initialized=false;if(mode==='collision')await c.withState(state=>{state.sessions[b.sid].workers={ceo:{...worker,role:'ceo'}};});if(mode!=='missing-record')await storeWorker(worker);if(mode==='lost')throw Error('simulated response lost');if(mode==='cancelled')await c.withState(state=>{state.sessions[a.sid].tasks[0].cancelRequestedAt=now();});if(mode==='wrong-response')return {...worker,model:'wrong-model'};if(mode==='foreign-terminal')return {...worker,allocationTerminalId:'different-terminal'};return worker;});
+    assert.equal((await mock(allocationRequest)).status,'allocation_pending_owner_review');assert.equal(count,1);saved=c.readState().sessions[a.sid];assert.equal(saved.tasks[0].lifecycleRequest.workflowAttemptId,target.attemptId);assert.deepEqual(saved.tasks[0].specialists,['notetaker']);assert.deepEqual(saved.tasks[0].assignmentIds,full.sessions[a.sid].tasks[0].assignmentIds);
+    await assert.rejects(mock(allocationRequest),/allocation|lifecycle|owner|checkout/i);assert.equal(count,1);
+   }
    await reset();const detached=c.readState();
    for(const [mutation,request,cfg,who,pattern] of [
     [()=>{}, {...req(a),kind:'retry'},config,owner,/reserve/i],

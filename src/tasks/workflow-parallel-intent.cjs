@@ -61,14 +61,14 @@ function reserve(ctx,request,now){
 // Allocation is distinct from dispatch. The test-only consumer may initiate one
 // simulated startup after this exact durable lifecycle reservation. No native
 // runner call or public route is introduced by these state transitions.
-const pendingAllocations=new WeakMap();
-function allocationSelection(ctx,selected,now,existing=null){
+const pendingAllocations=new WeakMap(),startedAllocations=new WeakMap();
+function allocationSelection(ctx,selected,now,existing=null,ready=false){
  const cur=current(ctx,now,existing),{session,task,workflow,plan,pinned,view}=cur;
  if(!selected||typeof selected!=='object'||![Object.prototype,null].includes(Object.getPrototypeOf(selected))||Reflect.ownKeys(selected).length!==3||!['stepId','agentId','attemptId'].every(k=>Object.hasOwn(selected,k)))fail('Parallel workflow requires an exact read allocation reservation');
  const attempt=view.attempts.find(a=>a.attemptId===selected.attemptId),step=plan.steps.find(s=>s.id===selected.stepId),roles=Object.entries(task.directoryAgentPlan||{}).filter(([,a])=>a.id===selected.agentId);
  if(!attempt||attempt.status!=='reserved'||attempt.stepId!==selected.stepId||attempt.agentId!==selected.agentId||step?.capability!=='read'||!step.candidateAgentIds.includes(selected.agentId)||roles.length!==1||roles[0][0]==='ceo')fail('Parallel workflow requires an exact reviewed read reservation for allocation');
  const [role,agent]=roles[0],worker=session.workers?.[role];
- if(agent.runtime!=='codex'||!isDeepStrictEqual(agent.capabilities,['read'])||agent.modelOverride!==true||!text(agent.model)||agent.model==='choose-with-codex'||scope.assignmentIdentity(task,role)?.purpose!=='read'||task.assignmentIds?.[role]||worker&&worker.phase!=='exited'||(existing?!task.specialists?.includes(role):task.specialists?.includes(role)))fail('Parallel workflow read allocation identity or existing reservation changed');
+ if(agent.runtime!=='codex'||!isDeepStrictEqual(agent.capabilities,['read'])||agent.modelOverride!==true||!text(agent.model)||agent.model==='choose-with-codex'||scope.assignmentIdentity(task,role)?.purpose!=='read'||task.assignmentIds?.[role]||(!ready&&worker&&worker.phase!=='exited')||(existing?!task.specialists?.includes(role):task.specialists?.includes(role)))fail('Parallel workflow read allocation identity or existing reservation changed');
  const actual=directory.inspect(task.worktreePath);receipts.verify(task,pinned,actual);checkPeers(cur,role,actual);
  const {capacity}=capacityContext({...ctx,authority:pinned},now),active=ledger.activeReservations(workflow.ledger,pinned);
  if(capacity.writerBusy||capacity.busyAgentIds.includes(agent.id)||active.length+capacity.externalActive>capacity.limit||active.length>plan.executionPolicy.maxReaders||active.some(a=>['uncertain','blocked','dispatch_pending'].includes(a.status)||plan.steps.find(s=>s.id===view.attempts.find(v=>v.attemptId===a.attemptId)?.stepId)?.capability!=='read'))fail('Parallel workflow allocation capacity, peer or writer state is unverified');
@@ -92,7 +92,21 @@ function verifyAllocationBeforeEffect(ctx,effect,now){
  pendingAllocations.delete(effect);
  const cur=allocationSelection(ctx,{stepId:effect.stepId,agentId:effect.agentId,attemptId:effect.attemptId},now,bound.lifecycle);
  if(ctx.sessionId!==bound.sessionId||ctx.owner!==bound.owner||cur.task.id!==effect.taskId||cur.plan.fingerprint!==effect.planFingerprint||cur.view.revision!==bound.revision||cur.role!==bound.lifecycle.role||cur.reserveEvent.fingerprint!==bound.lifecycle.workflowReservationFingerprint||!isDeepStrictEqual(cur.worker,bound.previousWorker)||Date.parse(now)<Date.parse(bound.lifecycle.at))fail('Parallel workflow committed allocation intent changed; no startup');
- return true;
+ startedAllocations.set(effect,bound);return true;
+}
+function abandonAllocation(effect){startedAllocations.delete(effect);}
+function completeAllocation(ctx,effect,result,now){
+ const bound=startedAllocations.get(effect);if(!bound)fail('Parallel workflow allocation result lacks the original started intent');startedAllocations.delete(effect);
+ const cur=allocationSelection(ctx,{stepId:effect.stepId,agentId:effect.agentId,attemptId:effect.attemptId},now,bound.lifecycle,true),{task,session,role,worker}=cur,agent=task.directoryAgentPlan[role],previous=bound.previousWorker;
+ if(ctx.sessionId!==bound.sessionId||ctx.owner!==bound.owner||task.id!==effect.taskId||cur.plan.fingerprint!==effect.planFingerprint||cur.view.revision!==bound.revision||role!==bound.lifecycle.role||cur.reserveEvent.fingerprint!==bound.lifecycle.workflowReservationFingerprint||Date.parse(now)<Date.parse(bound.lifecycle.at))fail('Parallel workflow allocation authority changed after startup');
+ const {equal}=require('../project-identity-comparison.cjs');
+ if(!worker||!isDeepStrictEqual(worker,result)||worker.role!==role||worker.agentId!==agent.id||worker.name!==require('../session-identity.cjs').agentName(session,role)||worker.harness!=='codex'||worker.model!==agent.model||worker.sandboxMode!=='read-only'||worker.phase!=='ready'||worker.initialized!==true||worker.exitRequestedAt||!text(worker.paneId)||!text(worker.workspaceId)||!text(worker.allocationTerminalId)||!text(worker.nativeSessionId)||worker.codexSessionId!==worker.nativeSessionId||!text(worker.initializationToken)||!samePath(worker.cwd,task.worktreePath)||!equal(worker.projectIdentity,task.projectIdentity)||!equal(worker.checkoutIdentity,task.checkoutIdentity)||!hex(task.permissionProfilePlan?.[role],64)||worker.permissionProfileIdentity!==task.permissionProfilePlan[role]||require('../runtimes/runtime-contract.cjs').recordVersion(worker)!==1||previous&&(previous.initializationToken===worker.initializationToken||previous.nativeSessionId===worker.nativeSessionId))fail('Parallel workflow exact allocated worker identity or readiness is unverified');
+ for(const [sid,otherSession] of Object.entries(ctx.state.sessions))for(const [otherRole,other] of [['ceo',otherSession.ceo],...Object.entries(otherSession.workers||{})]){
+  if(!other||other.phase==='exited'||sid===ctx.sessionId&&otherRole===role)continue;
+  if(other.name===worker.name||other.paneId===worker.paneId||other.allocationTerminalId===worker.allocationTerminalId||other.nativeSessionId===worker.nativeSessionId||other.initializationToken===worker.initializationToken)fail('Parallel workflow allocated worker collides with an existing owned resource');
+ }
+ delete task.lifecycleRequest;
+ return {status:'ready',role,attemptId:effect.attemptId};
 }
 function begin(ctx,selected,goal,before,prompt,now){
  const {state,sessionId,taskId,config}=ctx,{session,task,workflow,plan,pinned,view}=current(ctx,now),step=plan.steps.find(s=>s.id===selected?.stepId),attempt=view.attempts.find(a=>a.attemptId===selected?.attemptId);
@@ -135,4 +149,4 @@ function verifyBeforeEffect(ctx,effect,prompt,now){
  if(capacity.writerBusy||active.length+capacity.externalActive>capacity.limit||active.length>plan.executionPolicy.maxReaders||capacity.busyAgentIds.includes(agentId))fail('Parallel workflow current capacity or writer state changed; no send');
  return true;
 }
-module.exports={reserve,stageAllocation,verifyAllocationBeforeEffect,begin,verifyBeforeEffect};
+module.exports={reserve,stageAllocation,verifyAllocationBeforeEffect,completeAllocation,abandonAllocation,begin,verifyBeforeEffect};
