@@ -164,7 +164,9 @@ test('reviewed parallel policy admits two distinct reads, forbids third and seri
  state=pReserve(state,'read',agent.reader,101);state=pReserve(state,'notes',agent.other,102);
  assert.equal(pView(state).activeCount,2);assert.deepEqual(pView(state).readyStepIds,[]);
  assert.throws(()=>pReserve(state,'extra',thirdReader,104),/parallel.*capacity|reader.*limit/i);
- state=pAction(state,'dispatch',read).ledger;state=pAction(state,'dispatch',notes).ledger;
+ state=pAction(state,'dispatch',read).ledger;
+ state=pAction(state,'transport_accept',{proof:{...read,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,transportReceiptSha256:'e'.repeat(64)}}).ledger;
+ state=pAction(state,'dispatch',notes).ledger;
  state=pAck(state,notes);state=pAck(state,read);
  // Either native final may settle first; the writer still waits for every active reader.
  state=pSettle(state,read);assert.deepEqual(pView(state).readyStepIds,['extra']);
@@ -172,7 +174,9 @@ test('reviewed parallel policy admits two distinct reads, forbids third and seri
  state=pSettle(state,notes);
  state=pReserve(state,'edit',agent.writer,103);assert.deepEqual(pView(state).readyStepIds,[]);
  assert.throws(()=>pReserve(state,'extra',thirdReader,104),/parallel|overlap|read/i);
- state=pAction(state,'dispatch',edit).ledger;state=pAck(state,edit);state=pSettle(state,edit,'succeeded','verified_edit_checkpoint');
+ state=pAction(state,'dispatch',edit).ledger;
+ assert.throws(()=>pAction(state,'transport_accept',{proof:{...edit,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,transportReceiptSha256:'d'.repeat(64)}}),/read-only/i);
+ state=pAck(state,edit);state=pSettle(state,edit,'succeeded','verified_edit_checkpoint');
  state=pReserve(state,'extra',thirdReader,104);
  assert.throws(()=>pReserve(state,'check',agent.qa,105),/parallel|overlap|read/i);
  state=pAction(state,'dispatch',extra).ledger;state=pAck(state,extra);state=pSettle(state,extra);
@@ -221,4 +225,38 @@ test('reviewed parallel policy cannot use a specialist twice for distinct reads 
  let state=workflow.create(duplicatePlan,parallelAuthority);
  state=workflow.apply(state,parallelAuthority,cmd(state,'reserve',{stepId:'read',agentId:agent.reader,attemptId:hex(401)}),execContext({limit:8})).ledger;
  assert.throws(()=>workflow.apply(state,parallelAuthority,cmd(state,'reserve',{stepId:'notes',agentId:agent.reader,attemptId:hex(402)}),execContext({limit:8})),/already owns/i);
+});
+
+test('schema-2 transport receipt is separate from native final and gates the next dispatch',()=>{
+ let state=pFresh();const read=identity('read',agent.reader,501),notes=identity('notes',agent.other,502);
+ state=pReserve(state,'read',agent.reader,501);state=pReserve(state,'notes',agent.other,502);
+ state=pAction(state,'dispatch',read).ledger;
+ assert.throws(()=>pAction(state,'dispatch',notes),/transport.*pending|receipt.*pending/i);
+ const receipt={...read,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,transportReceiptSha256:'d'.repeat(64)};
+ const foreign={...receipt,assignmentId:hex(99)};
+ assert.throws(()=>pAction(state,'transport_accept',{proof:foreign}),/identity|assignment/i);
+ assert.throws(()=>pAction(state,'transport_accept',{proof:{...proof(read),planFingerprint:parallelPlan.fingerprint}}),/transport.*receipt|evidence/i);
+ const accept=cmd(state,'transport_accept',{proof:receipt}),accepted=workflow.apply(state,parallelAuthority,accept,observe);state=accepted.ledger;
+ assert.equal(accepted.effect,null);assert.equal(accepted.receipt.status,'transport_accepted');assert.equal(pView(state).activeCount,2);
+ const replay=workflow.apply(state,parallelAuthority,accept,observe);assert.equal(replay.replayed,true);assert.equal(replay.effect,null);
+ assert.throws(()=>pSettle(state,read),/acknowledgement/i);
+ assert.throws(()=>pAction(state,'transport_accept',{proof:receipt}),/pending/i);
+ state=pAction(state,'dispatch',notes).ledger;
+ const final=proof(read);state=pAck(state,read);state=pSettle(state,read);
+ assert.equal(pView(state).attempts.find(a=>a.stepId==='read').transportReceiptSha256,receipt.transportReceiptSha256);
+ assert.equal(pView(state).attempts.find(a=>a.stepId==='read').acknowledgementSha256,final.receiptSha256);
+ assert.equal(pView(state).status,'in_progress');
+});
+
+test('schema-2 accepted transport can become uncertain without resending, and legacy cannot acquire a transport receipt',()=>{
+ let state=pFresh();const read=identity('read',agent.reader,601),notes=identity('notes',agent.other,602);
+ state=pReserve(state,'read',agent.reader,601);state=pReserve(state,'notes',agent.other,602);state=pAction(state,'dispatch',read).ledger;
+ state=pAction(state,'transport_accept',{proof:{...read,taskId:parallelPlan.taskId,planFingerprint:parallelPlan.fingerprint,transportReceiptSha256:'d'.repeat(64)}}).ledger;
+ state=pAction(state,'uncertain',read).ledger;
+ assert.equal(pView(state).attempts.find(a=>a.stepId==='read').status,'uncertain');
+ assert.throws(()=>pAction(state,'dispatch',notes),/uncertain/i);
+ assert.throws(()=>pAction(state,'dispatch',read),/new exact reservation/i);
+ state=pAction(state,'cancel').ledger;assert.equal(pView(state).activeCount,1);
+ const old=identity('read',agent.reader,603);let legacy=reserve(fresh(),'read',agent.reader,603);legacy=action(legacy,'dispatch',old).ledger;
+ assert.throws(()=>action(legacy,'transport_accept',{proof:{...old,taskId:plan.taskId,planFingerprint:plan.fingerprint,transportReceiptSha256:'d'.repeat(64)}}),/policy|schema/i);
 });

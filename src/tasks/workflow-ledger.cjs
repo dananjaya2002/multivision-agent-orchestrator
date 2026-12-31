@@ -4,7 +4,7 @@
 const {createHash}=require('node:crypto'),{isDeepStrictEqual}=require('node:util');
 const plans=require('./workflow-plan.cjs');
 const SCHEMA=1,MAX_ATTEMPTS=64,MAX_STEP_ATTEMPTS=3,MAX_EVENTS=384;
-const ACTIVE=new Set(['reserved','dispatch_pending','running','uncertain','blocked']);
+const ACTIVE=new Set(['reserved','dispatch_pending','transport_accepted','running','uncertain','blocked']);
 const EXEC=new Set(['reserve','retry','dispatch']);
 const hex=(value,n)=>typeof value==='string'&&value.length===n&&/^[a-f0-9]+$/.test(value);
 const digest=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -30,19 +30,23 @@ function normalizeProof(value,settlement){
  if(!['succeeded','failed','blocked'].includes(value.outcome)||typeof value.evidenceKind!=='string'||!hex(value.reportSha256,64)||!hex(value.evidenceSha256,64))fail('Invalid verified workflow report receipt');
  return {...bound,outcome:value.outcome,evidenceKind:value.evidenceKind,reportSha256:value.reportSha256,evidenceSha256:value.evidenceSha256};
 }
+function normalizeTransportProof(value){
+ if(!exact(value,[...proofKeys,'transportReceiptSha256'])||!hex(value.taskId,10)||!hex(value.planFingerprint,64)||!hex(value.transportReceiptSha256,64))fail('Invalid workflow transport receipt');
+ return {...identity(value),taskId:value.taskId,planFingerprint:value.planFingerprint,transportReceiptSha256:value.transportReceiptSha256};
+}
 function normalizeCommand(input,withRevision=false){
  if(!plain(input)||!requestId(input.requestId))fail('Invalid workflow request identity');
  const kind=input.kind,base=['requestId','kind',...(withRevision?['expectedRevision']:[])];
  let fields;
  if(kind==='reserve'||kind==='retry')fields=identityKeys.slice(0,3);
  else if(kind==='dispatch'||kind==='uncertain')fields=identityKeys;
- else if(kind==='acknowledge'||kind==='settle')fields=['proof'];
+ else if(kind==='acknowledge'||kind==='settle'||kind==='transport_accept')fields=['proof'];
  else if(kind==='cancel')fields=[];
  else fail('Unknown workflow command');
  if(!exact(input,[...base,...fields])||withRevision&&!integer(input.expectedRevision,0,MAX_EVENTS))fail('Malformed workflow command or revision');
  const command={requestId:input.requestId,kind};
  if(fields[0]==='stepId')return {...command,...identity(input,fields.length===4)};
- if(fields[0]==='proof')return {...command,proof:normalizeProof(input.proof,kind==='settle')};
+ if(fields[0]==='proof')return {...command,proof:kind==='transport_accept'?normalizeTransportProof(input.proof):normalizeProof(input.proof,kind==='settle')};
  return command;
 }
 function normalizeContext(kind,context){
@@ -81,6 +85,7 @@ function checkParallel(p,step,c,attemptId=null){
  if(!p.plan.executionPolicy)return;
  const others=active(p).filter(a=>a.attemptId!==attemptId);
  const blocked=parallelBlock(p,step,others);if(blocked)fail(blocked);
+ if(attemptId!==null&&others.some(a=>a.status==='dispatch_pending'))fail('Parallel workflow transport receipt pending; do not dispatch another step');
  if(c.writerBusy)fail('Shared-checkout writer is not verified idle');
  if(others.length+1+c.externalActive>c.limit)fail('Workflow specialist capacity exhausted');
 }
@@ -124,12 +129,20 @@ function transition(p,command,context){
   checkExternal(p,p.steps.get(a.stepId),a.agentId,context.capacity);checkParallel(p,p.steps.get(a.stepId),context.capacity,a.attemptId);
   a.assignmentId=command.assignmentId;a.status='dispatch_pending';a.dispatchedAt=at;p.assignments.add(a.assignmentId);return a;
  }
+ if(kind==='transport_accept'){
+  if(!p.plan.executionPolicy)fail('Transport receipt requires the reviewed schema-2 workflow policy');
+  const proof=command.proof,a=approvedProof(p,proof);
+  if(a.status!=='dispatch_pending'||p.steps.get(a.stepId).capability!=='read')fail('Transport receipt requires the exact pending read-only dispatch');
+  // Transport acceptance is not final/native assignment acknowledgement and
+  // never satisfies a predecessor or permits settlement.
+  a.transportReceiptSha256=proof.transportReceiptSha256;a.status='transport_accepted';a.transportAcceptedAt=at;return a;
+ }
  if(kind==='uncertain'){
-  const a=bound(p,command);if(a.status!=='dispatch_pending')fail('Only a pending workflow dispatch may become uncertain');a.status='uncertain';a.uncertainAt=at;return a;
+  const a=bound(p,command);if(a.status!=='dispatch_pending'&&!(p.plan.executionPolicy&&a.status==='transport_accepted'))fail('Only a pending or transport-accepted workflow dispatch may become uncertain');a.status='uncertain';a.uncertainAt=at;return a;
  }
  if(kind==='acknowledge'){
   const proof=command.proof,a=approvedProof(p,proof);
-  if(!['dispatch_pending','uncertain'].includes(a.status))fail('No pending or uncertain native workflow dispatch to acknowledge');
+  if(!['dispatch_pending','uncertain','transport_accepted'].includes(a.status))fail('No pending or uncertain native workflow dispatch to acknowledge');
   a.acknowledgementSha256=proof.receiptSha256;a.status='running';a.acknowledgedAt=at;return a;
  }
  const proof=command.proof,a=approvedProof(p,proof),cap=p.steps.get(a.stepId).capability;

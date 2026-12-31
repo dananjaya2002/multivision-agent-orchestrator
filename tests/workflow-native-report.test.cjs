@@ -427,3 +427,42 @@ test('reviewed workflow records a verified native check failure even if QA compl
  const g=await ready(),unverified=settled(g,'qa','test',{outcome:'completed',qa:claim,checks:[]});assert.equal(derive(g,unverified).settlement.outcome,'blocked');
  const h=await ready(),blocked=settled(h,'qa','test',{outcome:'blocked'});assert.equal(derive(h,blocked).settlement.outcome,'blocked');
 });
+
+test('offline transport proof binds the exact committed read intent, prompt, and native terminal without claiming completion',async()=>{
+ const f=await fixture(),t=f.task,plans=require('../src/tasks/workflow-plan.cjs'),role='notetaker',agentId=t.directoryAgentPlan[role].id,attemptId=id(),assignmentId=id();
+ const proposal={schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2},steps:t.workflow.ledger.plan.steps.map(s=>({id:s.id,goal:s.goal,capability:s.capability,dependsOn:s.dependsOn,...(s.agentId?{agentId:s.agentId}:{})}))};
+ t.workflow.ledger=ledger.create(plans.create(proposal,t.workflow.authority),t.workflow.authority);t.state='running';
+ const before=dir.inspect(f.project),ident={stepId:'read',agentId,attemptId},nativeSessionId=crypto.randomUUID(),prompt='Exact reviewed synthetic read prompt '+assignmentId;
+ const worker={name:'reader',paneId:'reader-pane',workspaceId:'workspace',allocationTerminalId:'reader-terminal',nativeSessionId,codexSessionId:nativeSessionId,initializationToken:'ROLE_READY_'+id().slice(0,12),cwd:f.project,agentId,harness:'codex',phase:'ready',projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,permissionProfileIdentity:t.permissionProfilePlan[role],sandboxMode:'read-only'};
+ change(t,{kind:'reserve',...ident},true);T.begin(t,role,assignmentId,'delegate',now());A.start(t,role,assignmentId,before,now());t.specialists=[role];t.assignmentWorkers={[role]:{...worker,assignmentId,promptHash:V.digest(prompt)}};
+ const effect=change(t,{kind:'dispatch',...ident,assignmentId},true).effect;
+ const response={result:{type:'agent_prompted',agent:{name:worker.name,agent:'codex',pane_id:worker.paneId,workspace_id:worker.workspaceId,terminal_id:worker.allocationTerminalId,agent_session:{kind:'id',value:nativeSessionId},cwd:f.project,agent_status:'working',interactive_ready:false}}};
+ const transport=require('../src/tasks/workflow-transport-receipt.cjs'),snapshot=structuredClone(t);
+ const submit=(w=worker,e=effect,p=prompt,r=response)=>transport.record(t,t.workflow.authority,role,w,e,p,r,now());
+ for(const mutation of [
+  ()=>submit({...worker,sandboxMode:'workspace-write'}),
+  ()=>submit(worker,{...effect,assignmentId:id()}),
+  ()=>submit(worker,effect,'Substituted prompt'),
+  ()=>submit(worker,effect,prompt,{result:{...response.result,type:'agent_get'}}),
+  ()=>submit(worker,effect,prompt,{result:{...response.result,agent:{...response.result.agent,terminal_id:'foreign'}}}),
+  ()=>submit(worker,effect,prompt,{result:{...response.result,agent:{...response.result.agent,agent_session:{kind:'id',value:crypto.randomUUID()}}}}),
+  ()=>submit(worker,effect,prompt,{result:{...response.result,agent:{...response.result.agent,agent_session:null}}}),
+  ()=>submit(worker,effect,prompt,{result:{...response.result,agent:{...response.result.agent,agent_status:'blocked'}}})
+ ]){assert.throws(mutation,/transport|identity|assignment|permission|worker|prompt/i);assert.deepEqual(t,snapshot);}
+ const recorded=submit();assert.equal(recorded.receipt.status,'transport_accepted');assert.equal(recorded.effect,null);
+ assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,1);assert.equal(t.workflow.transportReceipts.length,1);
+ assert.equal(t.assignmentResults?.[role],undefined);assert.doesNotThrow(()=>transport.verifyHistory(t,t.workflow.authority));
+ const serialized=JSON.stringify(t.workflow.transportReceipts);assert.equal(serialized.includes(prompt),false);assert.equal(serialized.includes(worker.initializationToken),false);
+ const after=structuredClone(t);assert.throws(()=>submit(),/pending|duplicate/i);assert.deepEqual(t,after);
+ const corrupt=structuredClone(t);corrupt.workflow.transportReceipts[0].promptSha256='0'.repeat(64);assert.throws(()=>transport.verifyHistory(corrupt,corrupt.workflow.authority),/transport.*receipt/i);
+ const missing=structuredClone(t);missing.workflow.transportReceipts=[];assert.throws(()=>transport.verifyHistory(missing,missing.workflow.authority),/transport.*receipt/i);
+ assert.throws(()=>receipts.verify(missing,missing.workflow.authority,before),/transport.*receipt/i);
+ const reportText='Synthetic captured report\nHERDR_ASSIGNMENT_RESULT '+assignmentId+':'+JSON.stringify({outcome:'completed',requests:[]}),assignmentPrompt='TASK '+t.id+' / PROJECT '+t.projectKey+' / ROLE '+role+' / MODE '+t.mode+'\nCURRENT ASSIGNMENT ID: '+assignmentId+'.';
+ F.write(process.env.CODEX_HOME,worker,[...F.initial(worker),...F.turn(worker,t,assignmentId,assignmentPrompt,reportText,[])]);
+ const final=require('../src/evidence/qa-transcript.cjs').assignmentFinal(worker,t,role,process.env.CODEX_HOME);assert.equal(final,reportText);
+ const report=A.parseCapturedReport(t,role,final,before,final),file=R.workerCapture(t,role,final);assert.ok(report);
+ t.workerReports={[role]:file};t.reportsRead={[role]:now()};t.delegations[role]='done';A.record(t,role,report,before,now());T.record(t,role,report,final,file,null,now());
+ const proof=receipts.record(t,t.workflow.authority,role,worker,final,before,now());
+ assert.equal(proof.settlement.outcome,'succeeded');assert.equal(proof.settlement.evidenceKind,'verified_read_report');assert.equal(ledger.view(t.workflow.ledger,t.workflow.authority).activeCount,0);
+ assert.equal(receipts.verify(t,t.workflow.authority,before).verifiedReceipts,1);assert.equal(t.workflow.transportReceipts.length,1);
+});
