@@ -161,3 +161,17 @@ test('real dashboard subprocess IPC returns pass only after matched native proof
  assert.equal(failedProof.result,'failed');assert.match(failedProof.reason,/native CEO and specialist report/);
  for(const reply of [result,unverified,failedProof])assert.deepEqual(Object.keys(reply).sort(),['reason','result']);
 });
+
+test('owned shutdown proof tolerates slow exit and transient status timeout without trusting another endpoint',async()=>{
+ const {waitForOwnedStop}=require('../src/setup/ceo-rehearsal.cjs'),assert=require('node:assert/strict');
+ const owned=s=>s.startsWith('mine ');let elapsed=0,reads=0;
+ const pause=async ms=>{elapsed+=ms;};const now=()=>elapsed;
+ await waitForOwnedStop(()=>{reads++;if(reads===2){elapsed+=1000;throw Object.assign(Error('status timeout'),{code:'ETIMEDOUT'});}return elapsed<9000?'mine status: running':'mine status: not running';},owned,pause,now);
+ assert.ok(elapsed>=9000&&elapsed<=18000);assert.ok(reads<=10);
+ elapsed=0;reads=0;
+ await assert.rejects(waitForOwnedStop(()=>{reads++;return reads===2?'other status: not running':'mine status: running';},owned,pause,now),/endpoint changed/);
+ assert.equal(reads,2);
+ elapsed=0;reads=0;
+ await assert.rejects(waitForOwnedStop(()=>{reads++;elapsed+=19000;return 'mine status: not running';},owned,pause,now),/cleanup was not verified/);
+ assert.equal(reads,1,'late proof must not be reported as a pass');
+});
