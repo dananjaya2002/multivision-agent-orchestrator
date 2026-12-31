@@ -648,6 +648,42 @@ test('native reader start receipt observes the exact bounded Codex transcript an
    x=>{x.effect={...x.effect};},
   ]){const ctx={...txCtx,state:structuredClone(snapshot)},commit=transaction.begin(ctx,selected,peerGoal,before,peerPrompt,now()),x={ctx,effect:commit.effect,prompt:peerPrompt};mutate(x);const savedState=structuredClone(ctx.state);assert.throws(()=>transaction.verifyBeforeEffect(x.ctx,x.effect,x.prompt,now()),/parallel|workflow|owner|capacity|worker|proof|intent/i);assert.deepEqual(ctx.state,savedState);if(x.effect===commit.effect)assert.throws(()=>transaction.verifyBeforeEffect({...txCtx,state:ctx.state},commit.effect,peerPrompt,now()),/single-use intent/i);}
   {const ctx={...txCtx,state:structuredClone(snapshot)},commit=transaction.begin(ctx,selected,peerGoal,before,peerPrompt,now()),untouched=structuredClone(ctx.state);fs.writeFileSync(path.join(f.project,'sample.txt'),'unexpected change');try{assert.throws(()=>transaction.verifyBeforeEffect(ctx,commit.effect,peerPrompt,now()),/checkout|checkpoint|scope|change/i);assert.deepEqual(ctx.state,untouched);}finally{fs.writeFileSync(path.join(f.project,'sample.txt'),'before');}}
+  // Exercise the durable state transaction with a mock-only transport. All
+  // registry writes here are to this test file's disposable HSO_DATA_DIR.
+  const D=require('../src/tasks/workflow-parallel-dispatch.cjs');
+  const request={sessionId:f.sid,taskId:t.id,selected};
+  const originalRegistry=c.readState().sessions;
+  const reset=()=>c.withState(st=>{st.sessions=structuredClone(snapshot.sessions);});
+  const savedTask=()=>c.readState().sessions[f.sid].tasks.find(y=>y.id===t.id);
+  const observedAttempt=()=>ledger.view(savedTask().workflow.ledger,savedTask().workflow.authority).attempts.find(a=>a.attemptId===peerAttempt);
+  const ack={result:{type:'agent_prompted',agent:{name:peer.name,agent:'codex',pane_id:peer.paneId,workspace_id:peer.workspaceId,terminal_id:peer.allocationTerminalId,agent_session:{kind:'id',value:peerSession},cwd:f.project,agent_status:'working',interactive_ready:false}}};
+  const factory=(sendMock,withState=c.withState)=>D.createMockDispatcher({withState,readConfig:()=>config,owner:()=>owner,now,sendMock});
+  try{
+   await reset();let calls=0;
+   const runner=factory(({effect,prompt,worker:destination})=>{calls++;assert.equal(observedAttempt().status,'dispatch_pending');assert.equal(effect.assignmentId,peerAssignment);assert.equal(prompt,peerPrompt);assert.equal(destination.allocationTerminalId,peer.allocationTerminalId);return ack;});
+   const outcomes=await Promise.allSettled([runner(request),runner(request)]);
+   assert.equal(calls,1);assert.equal(outcomes.filter(o=>o.status==='fulfilled'&&o.value.status==='transport_accepted').length,1);
+   assert.equal(observedAttempt().status,'transport_accepted');assert.equal(savedTask().workflow.transportReceipts.length,2);assert.equal(savedTask().workflow.nativeStartReceipts.length,1);
+   assert.equal(ledger.view(savedTask().workflow.ledger,savedTask().workflow.authority).activeCount,2);
+   await assert.rejects(factory(()=>{calls++;})(request),/reservation|already|attempt/i);assert.equal(calls,1);
+   await reset();calls=0;let locks=0;
+   const staleLock=async fn=>{if(++locks===2)await c.withState(st=>{st.sessions[f.sid].workers[peerRole].allocationTerminalId='changed';});return c.withState(fn);};
+   await assert.rejects(factory(()=>{calls++;return ack;},staleLock)(request),/worker|intent|prompt/i);assert.equal(calls,0);assert.equal(observedAttempt().status,'dispatch_pending');
+   await reset();calls=0;const lost=await factory(()=>{calls++;throw Error('mock response lost');})(request);assert.equal(lost.status,'uncertain');assert.equal(calls,1);assert.equal(observedAttempt().status,'uncertain');assert.equal(savedTask().delegations[peerRole],'dispatch_uncertain');assert.equal(savedTask().workflow.transportReceipts.length,1);
+   assert.equal(ledger.view(savedTask().workflow.ledger,savedTask().workflow.authority).activeCount,2);await assert.rejects(factory(()=>{calls++;})(request),/reservation|already|attempt/i);assert.equal(calls,1);
+   await reset();calls=0;const bad=await factory(()=>{calls++;return {...ack,result:{...ack.result,agent:{...ack.result.agent,terminal_id:'foreign'}}};})(request);assert.equal(bad.status,'uncertain');assert.equal(calls,1);assert.equal(savedTask().workflow.transportReceipts.length,1);assert.equal(observedAttempt().status,'uncertain');
+   await reset();calls=0;const rejected=await factory(()=>{calls++;return Promise.reject(Error('mock transport rejected'));})(request);assert.equal(rejected.status,'uncertain');assert.equal(calls,1);assert.equal(observedAttempt().status,'uncertain');
+   await reset();calls=0;let crashLocks=0;
+   await assert.rejects(factory(()=>{calls++;return ack;},fn=>{if(++crashLocks===2)throw Error('synthetic process exited before effect');return c.withState(fn);})(request),/process exited/);assert.equal(calls,0);assert.equal(observedAttempt().status,'dispatch_pending');await assert.rejects(factory(()=>{calls++;})(request),/reservation|already|attempt/i);assert.equal(calls,0);
+   await reset();calls=0;let diskLocks=0;
+   const diskChangeLock=async fn=>{if(++diskLocks===2)fs.writeFileSync(path.join(f.project,'sample.txt'),'unexpected');return c.withState(fn);};
+   try{await assert.rejects(factory(()=>{calls++;return ack;},diskChangeLock)(request),/checkout|checkpoint|change/i);assert.equal(calls,0);assert.equal(observedAttempt().status,'dispatch_pending');}finally{fs.writeFileSync(path.join(f.project,'sample.txt'),'before');}
+   await reset();calls=0;let finishChanged,enteredChanged;const startedChanged=new Promise(resolve=>{enteredChanged=resolve;});const staleResponse=factory(()=>{calls++;enteredChanged();return new Promise(resolve=>{finishChanged=resolve;});})(request);
+   await startedChanged;await c.withState(st=>{const ss=st.sessions[f.sid];ss.workers[peerRole].allocationTerminalId='foreign';ss.tasks.find(y=>y.id===t.id).assignmentWorkers[peerRole].allocationTerminalId='foreign';});finishChanged(ack);const changed=await staleResponse;assert.equal(changed.status,'dispatch_pending_owner_review');assert.equal(calls,1);assert.equal(observedAttempt().status,'dispatch_pending');assert.equal(savedTask().workflow.transportReceipts.length,1);
+   const testMode=process.env.HSO_TEST_MODE;try{delete process.env.HSO_TEST_MODE;assert.throws(()=>factory(()=>{throw Error('must not run');}),/test-only/);}finally{process.env.HSO_TEST_MODE=testMode;}
+   await reset();let unblock,entered;const startedMock=new Promise(resolve=>{entered=resolve;}),pending=factory(()=>{entered();return new Promise(resolve=>{unblock=resolve;});})(request);
+   await startedMock;await c.withState(st=>{const current=st.sessions[f.sid].tasks.find(y=>y.id===t.id);current.cancelRequestedAt=now();change(current,{kind:'cancel'});});unblock(ack);const cancelled=await pending;assert.equal(cancelled.status,'uncertain');assert.equal(savedTask().workflow.transportReceipts.length,1);assert.equal(observedAttempt().status,'uncertain');
+  }finally{await c.withState(st=>{st.sessions=originalRegistry;});}
   const committed=transaction.begin(txCtx,selected,peerGoal,before,peerPrompt,now());
   assert.equal(committed.effect.kind,'native_dispatch_pending');assert.equal(committed.effect.assignmentId,peerAssignment);
   const beforeEffect=structuredClone(f.state),persisted={...txCtx,state:structuredClone(f.state)};assert.equal(transaction.verifyBeforeEffect(persisted,committed.effect,peerPrompt,now()),true);assert.deepEqual(persisted.state,beforeEffect);assert.deepEqual(f.state,beforeEffect);assert.throws(()=>transaction.verifyBeforeEffect(txCtx,committed.effect,peerPrompt,now()),/intent|once|parallel/i);
