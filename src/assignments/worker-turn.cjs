@@ -307,7 +307,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
      if(!workflowProof)throw Error('Workflow native report was not verified and recorded');
      return transcript.slice(-25000)+'\n\nMULTIVISION WORKFLOW OBSERVATION (not worker report): '+JSON.stringify({outcome:workflowProof.settlement.outcome,reason:workflowProof.reason,changed_files:workflowProof.observation.changedCount,step_id:workflowProof.settlement.stepId});
     }
-    const repair=scope.isCheckRole(task,role)&&currentTask?attempts.repairAdvice(currentTask):null;
+    const repair=scope.isCheckRole(task,role)&&currentTask?attempts.checkFollowUp(currentTask):null;
     const edits=currentTask?attempts.completedEditSummary(currentTask,role):null;
     const writeStatus=assignmentReport?.nativeWriteStatus;
     const writeNotice=writeStatus?'\n\nMULTIVISION NATIVE WRITE OBSERVATION (not worker report): '+writeStatus+(writeStatus==='unconfirmed_claim'||writeStatus==='evidence_unavailable'?'. An explicit edit claim was not confirmed. Do not treat this as completed. Use normal verified release only after the current report is collected and lifecycle permits it. Consider at most one narrowly scoped correction using an eligible editor within the existing approved team and assignment limits, or report the blocker to the owner. Do not blindly retry or resend a one-assignment native worker.':'. This observation is not proof of correctness.'):'';
