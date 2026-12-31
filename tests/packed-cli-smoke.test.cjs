@@ -90,6 +90,16 @@ test('offline npm archive installs into an isolated prefix and reports its packa
   const blockers=JSON.parse(launch('setup','blockers'));
   assert.equal(blockers.integration,'no_recorded_blockers');
   assert.deepEqual(blockers.sessions,[]);
+  const explicitBlockers=JSON.parse(launch('setup','blockers','--json'));
+  assert.equal(explicitBlockers.integration,blockers.integration);
+  assert.deepEqual(explicitBlockers.sessions,blockers.sessions);
+  assert.match(launch('setup','blockers','--text'),/No recorded session blockers/);
+  assert.match(launch('task','status','--help'),/exact ten-character hexadecimal ID/);
+  assert.throws(()=>launch('task','status','123456789a','--json'),error=>{
+    assert.equal(error.status,1);
+    assert.equal(JSON.parse(String(error.stdout)).reason,'task_not_found');
+    return true;
+  });
   // Windows PowerShell/CIM may materialize empty OS profile scaffolding in
   // the disposable home. No MultiVision, Codex, or other files may be made.
   const scaffold=fs.readdirSync(home,{recursive:true}).sort();

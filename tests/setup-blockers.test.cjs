@@ -116,3 +116,45 @@ test('unresolved runner launch fences block integration changes even when no tas
   await assert.rejects(ensureIdle(false,{readState:()=>invalid,runnerActive:()=>false}),/verify/i);
  }
 });
+
+test('setup blockers supports explicit text and JSON without changing legacy JSON or saved data',t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'mv-blockers-text-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const data=path.join(root,'data'),file=path.join(data,'state.json'),taskId='aabbccddee';
+ const actualOwner=require('../src/local-owner-id.cjs').localOwnerId();
+ fs.mkdirSync(data);
+ const state={sessions:{[id]:session({ownerId:actualOwner,tasks:[{id:taskId,ownerId:actualOwner,state:'queued',goal:'PRIVATE GOAL'}]})},taskIndex:{[taskId]:{sessionId:id,ownerId:actualOwner}}};
+ fs.writeFileSync(file,JSON.stringify(state));const before=fs.readFileSync(file);
+ const env={...process.env,HSO_DATA_DIR:data,CODEX_HOME:path.join(root,'unused-codex'),PATH:'',Path:'',HERDR_ENV:'',HERDR_PANE_ID:''};
+ const cli=path.join(__dirname,'../src/cli.cjs'),run=(...args)=>{
+  const r=spawnSync(process.execPath,[cli,'setup','blockers',...args],{cwd:root,env,encoding:'utf8',timeout:20000});
+  assert.ifError(r.error);assert.deepEqual(fs.readFileSync(file),before);
+  assert.deepEqual(fs.readdirSync(data),['state.json']);assert.equal(fs.existsSync(env.CODEX_HOME),false);return r;
+ };
+ const legacy=run();assert.equal(legacy.status,0,legacy.stderr);
+ const json=run('--json');assert.equal(json.status,0,json.stderr);
+ const a=JSON.parse(legacy.stdout),b=JSON.parse(json.stdout);
+ assert.deepEqual(a.sessions,b.sessions);assert.equal(b.integration,'blocked');
+ const text=run('--text');assert.equal(text.status,0,text.stderr);
+ assert.match(text.stdout,/Integration: Blocked/);assert.match(text.stdout,new RegExp(tag));assert.match(text.stdout,new RegExp(taskId));
+ assert.match(text.stdout,/multivision task status/);assert.match(text.stdout,/Process IDs are observations/);
+ assert.doesNotMatch(text.stdout,/PRIVATE GOAL/);
+ const bad=run('--text','--json');assert.equal(bad.status,1);assert.match(bad.stderr,/Usage:/);
+});
+
+test('human blocker diagnostics distinguish a missing registry from corrupt evidence',t=>{
+ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{spawnSync}=require('node:child_process');
+ const root=fs.mkdtempSync(path.join(os.tmpdir(),'mv-blockers-unknown-'));
+ t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+ const data=path.join(root,'data'),file=path.join(data,'state.json');
+ const env={...process.env,HSO_DATA_DIR:data,CODEX_HOME:path.join(root,'unused-codex'),PATH:'',Path:''};
+ const run=(...args)=>spawnSync(process.execPath,[require.resolve('../src/cli.cjs'),'setup','blockers',...args],{cwd:root,env,encoding:'utf8',timeout:20000});
+ const empty=run('--text');assert.equal(empty.status,0,empty.stderr);assert.match(empty.stdout,/No recorded session blockers/);assert.equal(fs.existsSync(data),false);
+ fs.mkdirSync(data);fs.writeFileSync(file,'{broken PRIVATE TEXT');
+ const corrupt=run('--text');assert.equal(corrupt.status,0,corrupt.stderr);
+ assert.match(corrupt.stdout,/Integration: Unverified/);assert.match(corrupt.stdout,/Package removal: Unverified/);
+ assert.match(corrupt.stdout,/Saved session evidence could not be verified/);assert.match(corrupt.stdout,/Process inventory unverified/);
+ assert.doesNotMatch(corrupt.stdout,/No recorded session blockers|PRIVATE TEXT/);
+ assert.equal(fs.readFileSync(file,'utf8'),'{broken PRIVATE TEXT');assert.deepEqual(fs.readdirSync(data),['state.json']);
+});

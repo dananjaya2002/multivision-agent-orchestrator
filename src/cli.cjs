@@ -21,7 +21,7 @@ Connections and diagnostics
   ceo-rehearsal --run                Run the local OpenCode coordination check
   compatibility codex prepare        Prepare a separate managed Codex test login
   setup status                        Show integration status
-  setup blockers                      Explain recorded setup/removal blockers
+  setup blockers [--json | --text]    Explain recorded setup/removal blockers
   setup connect [--apply]             Review or connect only MultiVision in Codex
   setup disconnect [--apply]          Review or remove only MultiVision in Codex
   setup register-folder KEY [--apply] Register the current empty folder without Git
@@ -151,6 +151,13 @@ async function main(){
  }
  if(op==='setup'&&id==='opencode'){
   await require('./setup/opencode-demo.cjs').setupOpenCode(rest);
+  return;
+ }
+ if(op==='setup'&&id==='blockers'){
+  if(rest.length===1&&rest[0]==='--help'){console.log('Usage: multivision setup blockers [--json | --text]');return;}
+  if(rest.length>1||rest.some(flag=>!['--json','--text'].includes(flag)))throw new Error('Usage: multivision setup blockers [--json | --text]');
+  result=await require('./setup/setup-lifecycle.cjs').run('setup',['blockers']);
+  console.log(rest[0]==='--text'?require('./setup/blockers-output.cjs').formatBlockers(result):JSON.stringify(result,null,2));
   return;
  }
  if(['init','install','repair','uninstall','setup'].includes(op)){

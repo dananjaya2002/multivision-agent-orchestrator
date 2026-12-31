@@ -6,14 +6,14 @@ const {localOwnerId}=require('../src/local-owner-id.cjs');
 const {sessionTag}=require('../src/session-identity.cjs');
 const cli=require.resolve('../src/cli.cjs');
 const owner=localOwnerId(),sid='synthetic-owner-session',id='123456789a';
-function fixture(t,state){
+function fixture(t,state,overrides={}){
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'mv-cli-status-'));
  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
  const data=path.join(home,'data'),file=path.join(data,'state.json');
  fs.mkdirSync(data);fs.writeFileSync(file,JSON.stringify(state));
  const before=fs.readFileSync(file);
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(HSO_|HERDR_|NODE_OPTIONS$)/i.test(key)));
- Object.assign(env,{HSO_DATA_DIR:data});
+ Object.assign(env,{HSO_DATA_DIR:data},overrides);
  return {run:(...args)=>{
   const r=spawnSync(process.execPath,[cli,...args],{cwd:home,env,encoding:'utf8',timeout:10000});
   assert.ifError(r.error);
@@ -82,4 +82,12 @@ test('human diagnostics provide bounded guidance and command-scoped help without
  assert.doesNotMatch(r.stdout,/PRIVATE/);
  const help=f.run('task','status','--help');
  assert.equal(help.status,0,help.stderr);assert.match(help.stdout,/exact ten-character hexadecimal ID/);
+});
+
+test('saved task status refuses a Herdr agent context before returning owner details',t=>{
+ const f=fixture(t,registry(),{HERDR_PANE_ID:'synthetic-pane'});
+ const r=f.run('task','status',id,'--json');
+ assert.equal(r.status,1);assert.equal(r.stderr,'');
+ assert.equal(JSON.parse(r.stdout).reason,'owner_terminal_required');
+ assert.doesNotMatch(r.stdout,/PRIVATE|123456789a/);
 });
