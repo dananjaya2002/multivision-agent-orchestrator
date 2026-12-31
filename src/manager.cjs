@@ -62,13 +62,14 @@ async function registerSession(payload) {
  return sessionPublic(session);
 }
 function assertCheckoutAvailable(st,id,edit,identity){
+ const {overlaps}=require('./project-identity-comparison.cjs');
  for(const other of Object.values(st.sessions)){
   const sameOwner=st.sessions[id]?.ownerId&&st.sessions[id].ownerId===other.ownerId;
   const tag=sameOwner&&/^[a-f0-9]{10}$/.test(other.tag||'')?' Team '+other.tag+'.':'';
-  if(other.tasks?.some(task=>ACTIVE_TASKS.has(task.state)&&(edit||task.allowFileEdits)&&projects.equal(task.checkoutIdentity,identity)))
+  if(other.tasks?.some(task=>ACTIVE_TASKS.has(task.state)&&(edit||task.allowFileEdits||task.mode==='implementation')&&overlaps(task.checkoutIdentity,identity)))
    throw new Error('Approved task checkout is already in use.'+tag+' Wait for the active task to finish before retrying.');
   if(edit&&other.id!==id&&[other.ceo,...Object.values(other.workers||{})].some(record=>
-   record&&record.phase!=='exited'&&projects.equal(record.checkoutIdentity||record.projectIdentity,identity))){
+   record&&record.phase!=='exited'&&overlaps(record.checkoutIdentity||record.projectIdentity,identity))){
    const pending=(other.tasks||[]).some(task=>ACTIVE_TASKS.has(task.state)||task.state==='awaiting_owner_approval');
    const next=pending?' Wait for its pending work or decide the pending approval in the original owner session.':
     other.endRequestedAt?' Cleanup was requested; wait for verified agent exit. If exit cannot be verified, keep the checkout blocked.':
@@ -226,7 +227,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   const idForTask=fixedTaskId||oneTimeFolder?.taskId||crypto.randomBytes(5).toString('hex');
   if(previousTask)workspace.resolve(previousTask);
   if(inPlace)assertCheckoutAvailable(st,id,edit,project.identity);
-  const binding=await workspace.bind(project,idForTask,edit,arg.task_workspace,taskScope?taskScope.implementation||taskScope.testing:edit,taskScope,{ownerCwd:inPlace?diagnostic?project.identity.path:session.cwd:null,codexEdit:plainExisting&&!plainOpenCode});
+  const binding=await workspace.bind(project,idForTask,edit,arg.task_workspace,taskScope?taskScope.implementation||taskScope.testing:edit,taskScope,{ownerCwd:inPlace?diagnostic?project.identity.path:session.cwd:null,codexEdit:plainExisting&&!plainOpenCode,assertAvailable:identity=>assertCheckoutAvailable(st,id,edit,identity)});
   if(previousTask&&!projects.equal(previousTask.checkoutIdentity,binding.checkoutIdentity))throw new Error('Approved workspace changed before continuation');
   assertCheckoutAvailable(st,id,edit,binding.checkoutIdentity);
   const t={id:idForTask,...binding,goal,projectKey:project.key,projectIdentity:project.identity,ownerId:session.ownerId,

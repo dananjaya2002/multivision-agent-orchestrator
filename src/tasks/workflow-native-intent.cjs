@@ -4,7 +4,7 @@
 // calls Herdr, or accepts a coordinator-supplied checkpoint/capacity object.
 const {isDeepStrictEqual}=require('node:util');
 const authority=require('./workflow-authority.cjs'),ledger=require('./workflow-ledger.cjs'),receipts=require('./workflow-receipts.cjs'),checkpoint=require('./workflow-checkpoint.cjs'),scope=require('./task-scope.cjs');
-const {occupiedKeys}=require('./task-reservations.cjs'),{configuredLimit}=require('../config/specialist-capacity.cjs'),{equal}=require('../project-identity-comparison.cjs'),workerProof=require('./workflow-native-worker.cjs'),V=require('../evidence/execution-receipts.cjs');
+const {occupiedKeys}=require('./task-reservations.cjs'),{configuredLimit}=require('../config/specialist-capacity.cjs'),{overlaps}=require('../project-identity-comparison.cjs'),workerProof=require('./workflow-native-worker.cjs'),V=require('../evidence/execution-receipts.cjs');
 const ACTIVE=new Set(['queued','starting','running','awaiting_report','awaiting_owner_approval']);
 const fail=message=>{throw Error(message);};
 function current(ctx,now,{execution=true}={}){
@@ -14,7 +14,7 @@ function current(ctx,now,{execution=true}={}){
  if(!isDeepStrictEqual(pinned,workflow.authority))fail('Workflow current authority changed; review again');
  const view=ledger.view(workflow.ledger,pinned);
  authority.assertNativePlan(workflow.ledger.plan,task.directoryAgentPlan);
- if(execution)for(const s of Object.values(state.sessions))for(const other of s.tasks||[])if(other!==task&&ACTIVE.has(other.state)&&equal(other.checkoutIdentity,task.checkoutIdentity))fail('Another active task shares the approved checkout; owner inspection required');
+ if(execution)for(const s of Object.values(state.sessions))for(const other of s.tasks||[])if(other!==task&&ACTIVE.has(other.state)&&overlaps(other.checkoutIdentity,task.checkoutIdentity))fail('Another active task shares the approved checkout; owner inspection required');
  return {session,task,workflow,pinned,view};
 }
 function member(task,workflow,stepId,agentId){

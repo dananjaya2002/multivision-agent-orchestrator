@@ -250,7 +250,7 @@ function bindPlainFolder(project,id,edit,approval,taskScope,ownerCwd,codexEdit){
   gitCheckpoint:checkpoint};
 }
 
-async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null,{ownerCwd,codexEdit=false}={}){
+async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null,{ownerCwd,codexEdit=false,assertAvailable=()=>{}}={}){
  if(approval?.directory_work===true&&approval?.edit_in_place===true)return bindGitDirectoryWork(project,id,edit,approval,taskScope,ownerCwd);
  if(approval&&Object.hasOwn(approval,'plain_folder'))return bindPlainFolder(project,id,edit,approval,taskScope,ownerCwd,codexEdit);
  const inPlace=approval?.edit_in_place===true;
@@ -274,6 +274,9 @@ async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null
  let checkoutPath=approval?.path;
  if(approval?.create_branch!==undefined){
   const branch=approval.create_branch,target=provisioningTarget(project,approval);
+  // Check the canonical prospective path under the caller's reservation lock
+  // before creating an owner-approved branch or linked worktree.
+  assertAvailable({schema:1,path:target});
   checkProvisioningBaseline(project,approval.baseline,scopedTask,qaPaths,{privateArtifacts});
   git(project.path,['-c','core.hooksPath='+(process.platform==='win32'?'NUL':'/dev/null'),
    'worktree','add','-b',branch,'--',target,approval.baseline]);
@@ -290,6 +293,7 @@ async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null
  projects.assertDirectory(checkout,checkout.path);
  if(scopedTask&&gitCheckpoint)scope.assertNewPaths(scopedTask,gitCheckpoint);
  if(qaPaths.some(file=>fs.existsSync(path.join(checkout.path,file))))throw new Error(testPathError);
+ assertAvailable(checkout);
  // A read-only task must not need a checkout-local output directory or Git ignore rule.
  const privateReadOnly=!edit&&!needsCheckpoint&&(!scopedTask||!scope.needsCheckpoint(scopedTask));
  const artifactPath=inPlace?inPlaceArtifacts(id,true):privateArtifacts?privateEditArtifactDirectory(id,true):privateReadOnly?privateReadOnlyArtifacts(checkout,id,true):artifactDirectory(checkout,id,true);
