@@ -30,7 +30,10 @@ test('offline npm archive excludes private tooling and has self-contained packag
   assert.equal(lock.packages[''].license, manifest.license);
   for (const name of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) assert.ok(paths.includes(name), name);
   for (const expected of ['README.md', 'src/cli.cjs', 'src/mcp-server.cjs', 'src/hook.cjs',
-    'src/worker-bridge.cjs', 'docs/AGENT-GUIDE.md', 'windows/native-cli/README.md']) assert.ok(paths.includes(expected), expected);
+    'src/worker-bridge.cjs', 'docs/AGENT-GUIDE.md', 'windows/native-cli/README.md',
+    'src/runtimes/runtime-contract.cjs','src/runtimes/codex-discovery.cjs','src/runtimes/codex-executable.cjs',
+    'src/runtimes/directory-runtime-policy.cjs','src/setup/capability-probe-registry.cjs',
+    'src/setup/codex-capability-probe.cjs','src/setup/opencode-capability-probe.cjs']) assert.ok(paths.includes(expected), expected);
   assert.ok(!paths.includes('docs/AGENT-CONFIGURATION.md'));
   assert.deepEqual(paths.filter(name => name.startsWith('windows/')), ['windows/native-cli/README.md']);
   for (const legacy of ['src/diagnose-hooks.cjs', 'src/repair-hooks.cjs']) assert.ok(!paths.includes(legacy), legacy);

@@ -61,3 +61,48 @@ test('managed OpenCode fallback does not accept a redirected installation direct
   assert.equal(findOpenCode({platform:'win32',find:()=>null,localAppData:appData}),null);
  }finally{fs.unlinkSync(expected);}
 });
+
+test('native executable lookup skips relative PATH entries without changing the generic lookup contract',t=>{
+ const root=fixture(t),early=path.join(root,'relative'),late=path.join(root,'absolute');
+ fs.mkdirSync(early);fs.mkdirSync(late);
+ const candidate=path.join(early,'codex.exe'),expected=path.join(late,'codex.exe');
+ fs.writeFileSync(candidate,'fixture',{mode:0o755});fs.writeFileSync(expected,'fixture',{mode:0o755});
+ if(process.platform!=='win32'){fs.chmodSync(candidate,0o755);fs.chmodSync(expected,0o755);}
+ const relative=path.relative(process.cwd(),early);
+ assert.equal(path.isAbsolute(relative),false);
+ const env={PATH:[relative,late].join(path.delimiter)};
+ assert.equal(findExecutable(['codex.exe'],env),path.join(relative,'codex.exe'));
+ assert.equal(discovery.findNativeExecutable(['codex.exe'],env),expected);
+ assert.equal(discovery.findNativeExecutable(['codex.exe'],{PATH:relative}),null);
+ assert.equal(discovery.findNativeExecutable(['../codex.exe'],env),null);
+});
+test('Unix native lookup ignores non-executable shadows instead of masking the real CLI',{skip:process.platform==='win32'},t=>{
+ const root=fixture(t),early=path.join(root,'early'),late=path.join(root,'late');
+ fs.mkdirSync(early);fs.mkdirSync(late);
+ const shadow=path.join(early,'codex'),real=path.join(late,'codex');
+ fs.writeFileSync(shadow,'fixture');fs.chmodSync(shadow,0o644);fs.writeFileSync(real,'fixture');fs.chmodSync(real,0o755);
+ assert.equal(findExecutable(['codex'],{PATH:[early,late].join(path.delimiter)}),shadow);
+ assert.equal(discovery.findNativeExecutable(['codex'],{PATH:[early,late].join(path.delimiter)}),real);
+});
+test('Codex executable selection is centralized, keeps platform name order and rejects relative native paths before launch',t=>{
+ const native=require('../src/runtimes/codex-executable.cjs');
+ assert.equal(native.codexExecutable,codexExecutable);
+ assert.equal(require('../src/runtimes/codex.cjs').executableNames,native.executableNames);
+ const root=fixture(t),candidate=path.join(root,'codex.exe'),calls=[];
+ fs.writeFileSync(candidate,'fixture');
+ assert.equal(native.codexExecutable({platform:'win32',arch:'x64',find:names=>{calls.push(names);return candidate;}}),candidate);
+ assert.deepEqual(calls,[['codex.exe','codex.cmd']]);
+ assert.equal(native.codexExecutable({platform:'win32',arch:'x64',find:()=>path.relative(process.cwd(),candidate)}),null);
+ assert.equal(native.codexExecutable({platform:'linux',find:names=>{assert.deepEqual(names,['codex']);return candidate;}}),candidate);
+ assert.equal(native.codexExecutable({platform:'linux',find:()=>null}),null);
+});
+test('simulated Windows x64 and ARM64 resolve only their exact known native Codex shim layouts',t=>{
+ const {codexExecutable}=require('../src/runtimes/codex-executable.cjs'),root=fixture(t),shim=path.join(root,'codex.cmd');
+ fs.writeFileSync(shim,'synthetic shim is never executed');
+ for(const [arch,triple] of [['x64','x86_64-pc-windows-msvc'],['arm64','aarch64-pc-windows-msvc']]){
+  const binary=path.join(root,'node_modules','@openai','codex-win32-'+arch,'vendor',triple,'bin','codex.exe');
+  fs.mkdirSync(path.dirname(binary),{recursive:true});fs.writeFileSync(binary,'synthetic native file');
+  assert.equal(codexExecutable({platform:'win32',arch,find:()=>shim}),binary);
+ }
+ for(const arch of ['ia32','constructor','__proto__',null])assert.equal(codexExecutable({platform:'win32',arch,find:()=>shim}),null);
+});

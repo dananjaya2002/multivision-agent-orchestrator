@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const c=require('../common.cjs');
 const {configOrUninitialized,nextStep}=require('./config-readiness.cjs');
 const {assessNodeVersion}=require('./node-version-policy.cjs');
-const {findExecutable}=require('../executable-discovery.cjs');
+const {findExecutable,findNativeExecutable}=require('../executable-discovery.cjs');
 // The runtime is independent of project initialization. An empty roster still
 // proves the selected local Herdr endpoint answered.
 async function inspectHerdr(herdr=c.herdr){
@@ -20,7 +20,7 @@ async function inspectHerdr(herdr=c.herdr){
 // or agents, asks for elevated access, or reads capability keys.
 async function check(options={}) {
  const cfg=configOrUninitialized(c);
- const lookup=options.lookup||findExecutable,adapters=require('../agent-adapters.cjs');
+ const lookup=options.lookup||findNativeExecutable,adapters=require('../agent-adapters.cjs');
  const {findOpenCode}=require('../runtimes/opencode-executable.cjs');
  const capabilities=cfg?adapters.list():[];
  const harnesses=cfg?capabilities.map(info=>info.harness):['codex','opencode'];

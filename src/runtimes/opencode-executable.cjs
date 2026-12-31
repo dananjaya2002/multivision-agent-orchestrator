@@ -13,7 +13,7 @@ function installedV2(localAppData){
  return null;
 }
 
-function findOpenCode({platform=process.platform,find=require('../executable-discovery.cjs').findExecutable,localAppData=process.env.LOCALAPPDATA}={}){
+function findOpenCode({platform=process.platform,find=require('../executable-discovery.cjs').findNativeExecutable,localAppData=process.env.LOCALAPPDATA}={}){
   const direct=find(executableNames(platform));
   if(direct&&path.isAbsolute(direct))return {path:direct,source:'PATH'};
   if(platform!=='win32')return null;

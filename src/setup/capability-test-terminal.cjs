@@ -203,9 +203,10 @@ async function openTerminal(context,options={}){
 const windowsPath=x=>typeof x==='string'&&x.length<=1024&&/^[A-Z]:[\\/]/i.test(x)&&!/[\x00-\x1f";%]/.test(x);
 const psQuote=x=>"'"+x.replaceAll("'","''")+"'";
 function findNativeRuntime(runtime,env){
- const {findExecutable}=require('../executable-discovery.cjs');
- if(runtime==='codex')return require('../runtimes/codex-cli.cjs').codexExecutable();
- return require('../runtimes/opencode-executable.cjs').findOpenCode({find:names=>findExecutable(names,env),localAppData:env.LOCALAPPDATA})?.path;
+ const {findNativeExecutable}=require('../executable-discovery.cjs');
+ if(runtime==='codex')return require('../runtimes/codex-cli.cjs').codexExecutable({find:names=>findNativeExecutable(names,env)});
+ if(runtime==='opencode')return require('../runtimes/opencode-executable.cjs').findOpenCode({find:names=>findNativeExecutable(names,env),localAppData:env.LOCALAPPDATA})?.path;
+ return null;
 }
 async function openNativeReview(input={},{
  platform=process.platform,env=process.env,projects=require('../project-directory.cjs'),

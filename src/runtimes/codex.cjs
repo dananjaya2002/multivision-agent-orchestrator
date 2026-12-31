@@ -7,7 +7,7 @@ const saved=()=>require('../sessions/saved-role-session.cjs');
 const cli=require('./codex-cli.cjs');
 const acknowledgment=()=>require('../sessions/role-acknowledgment.cjs');
 const sandboxForRole=(role,mode)=>role==='ceo'?null:mode==='read_only'?'read-only':'workspace-write';
-function executableNames(platform=process.platform){return platform==='win32'?['codex.exe','codex.cmd']:['codex'];}
+const {executableNames}=require('./codex-executable.cjs');
 function baseArgs(role){
  const cfg=c().config(),a=c().roleForName(role),args=[];
  if(cfg.useModelOverrides)args.push('--model',a.model,'-c',`model_reasoning_effort="${a.effort}"`);

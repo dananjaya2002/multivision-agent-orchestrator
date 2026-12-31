@@ -100,7 +100,8 @@ test('native executable resolution loads neither preflight diagnostics nor orche
   const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
   const dir=process.argv[1],suffix=process.platform==='win32'?'.exe':'';
   const codexFile=path.join(dir,'codex'+suffix),openFile=path.join(dir,'opencode'+suffix);
-  fs.writeFileSync(codexFile,'fixture');fs.writeFileSync(openFile,'fixture');
+  fs.writeFileSync(codexFile,'fixture',{mode:0o755});fs.writeFileSync(openFile,'fixture',{mode:0o755});
+  if(process.platform!=='win32'){fs.chmodSync(codexFile,0o755);fs.chmodSync(openFile,0o755);}
   const codex=require('./src/runtimes/codex-cli.cjs'),open=require('./src/runtimes/opencode-executable.cjs');
   assert.equal(codex.codexExecutable(),codexFile);
   assert.deepEqual(open.findOpenCode(),{path:openFile,source:'PATH'});

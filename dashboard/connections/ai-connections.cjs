@@ -2,7 +2,7 @@
 const {codexExecutable}=require('../../src/runtimes/codex-cli.cjs');
 const openCode=require('../../src/runtimes/opencode.cjs');
 const {findOpenCode,parseOpenCodeVersion}=require('../../src/runtimes/opencode-executable.cjs');
-const {findExecutable}=require('../../src/executable-discovery.cjs');
+const {findNativeExecutable}=require('../../src/executable-discovery.cjs');
 const common=require('../../src/common.cjs');
 const {listCodexModels}=require('./model-catalog.cjs');
 const {listOpenCodeModels,listManagedOpenCodeModels}=require('./connection-models.cjs');
@@ -34,7 +34,7 @@ function readiness({id,detected,native,version,integration,models},herdrReachabl
   return 'ready';
 }
 
-async function checkConnections({runtime,projectDir,codex=codexExecutable,find=findExecutable,run=common.runCommand,
+async function checkConnections({runtime,projectDir,codex=codexExecutable,find=findNativeExecutable,run=common.runCommand,
   roster=common.herdr,catalog=listCodexModels,openCodeCatalog=listOpenCodeModels,platform=process.platform,
   verifyOpenCodeV2=pilot.verifyInstallation,verifyDirectOpenCodeV2=pilot.verifyBinary,directProbeDirectory,managedCatalog=listManagedOpenCodeModels,opencodeReadRoles=[],opencodeRoleModels,opencodeEngineerModel,canRunOpenCodeRead=false,canRunOpenCodeEdit=false,contextProbe=require('../../src/runtimes/opencode-v2-context.cjs').contextProfile}={}) {
   if(runtime!==undefined&&!runtimeIds.includes(runtime))throw new Error('Unknown connection runtime');
