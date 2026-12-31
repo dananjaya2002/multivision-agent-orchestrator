@@ -50,3 +50,35 @@ test('a previously ready original observation becoming unavailable cannot be ado
  const h=harness([visible(),null,visible(),visible()]);
  await assert.rejects(h.run(),/identity became unavailable/i);assert.equal(h.reads(),2);
 });
+
+test('a lost name can be restored exactly once only on two stable ready observations of the original unnamed native session',async()=>{
+ const {reconcile}=require('../src/runtimes/opencode-v2-startup-recovery.cjs');
+ const unnamed=()=>visible({roster:[{...live,name:null}]});
+ let ticks=0,reads=0,renames=0,renamed=false;
+ const result=await reconcile(record,{observe:async()=>{reads++;return renamed?visible():unnamed();},active:()=>true,sleep:async ms=>{ticks+=ms;},now:()=>ticks,timeoutMs:1000,intervalMs:100,assertDirectory:(_record,actual)=>assert.equal(actual,record.cwd),rename:async (paneId,expected)=>{assert.equal(reads,2);assert.equal(paneId,record.paneId);assert.equal(expected,record.name);renames++;renamed=true;}});
+ assert.equal(result.result.type,'agent_start_reconciled');assert.equal(result.result.agent.name,record.name);
+ assert.equal(renames,1);assert.equal(reads,4,'two fresh named observations after metadata rename');
+});
+test('lost rename response is observed only, never repeated; collision and wrong session cannot authorize a rename',async()=>{
+ const {reconcile}=require('../src/runtimes/opencode-v2-startup-recovery.cjs');
+ for(const mismatch of [
+  visible({roster:[{...live,name:null,agent_session:{...live.agent_session,value:'ses_foreign_fixture'}}]}),
+  visible({roster:[{...live,name:null},{...live,pane_id:'w1:p9',terminal_id:'foreign'}]}),
+  visible({roster:[{...live,name:'different-owner'}]})
+ ]){
+  let renamed=0;
+  await assert.rejects(reconcile(record,{observe:async()=>mismatch,active:()=>true,sleep:async()=>{},now:()=>0,timeoutMs:1000,intervalMs:100,assertDirectory:()=>{},rename:async()=>{renamed++;}}),/identity|ambiguous|foreign/i);
+  assert.equal(renamed,0);
+ }
+ let ticks=0,renames=0,reads=0;
+ const opts={observe:async()=>{reads++;return visible({roster:[{...live,name:null}]});},active:()=>true,sleep:async ms=>{ticks+=ms;},now:()=>ticks,timeoutMs:500,intervalMs:100,assertDirectory:()=>{},rename:async()=>{renames++;throw Error('rename response lost');}};
+ await assert.rejects(reconcile(record,opts),/not verified|inspect/i);assert.equal(renames,1);assert.equal(ticks,500);
+});
+
+test('an ambiguous rename response is accepted only after independent named readiness and never resent',async()=>{
+ let time=0,reads=0,renames=0;const result=await reconcile(record,{
+  observe:async()=>{reads++;return visible({roster:[{...live,name:renames?record.name:null}]});},active:()=>true,sleep:async ms=>{time+=ms;},now:()=>time,timeoutMs:1000,intervalMs:100,assertDirectory:()=>{},
+  rename:async()=>{renames++;throw Error('response lost after metadata change');}
+ });
+ assert.equal(renames,1);assert.equal(reads,4);assert.equal(result.result.agent.name,record.name);
+});

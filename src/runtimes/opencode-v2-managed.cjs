@@ -385,6 +385,7 @@ async function start(record,timeoutMs,{persistLaunch,active,getStatus,brokerGran
     return {roster,pane,processInfo};
    }catch{return null;}
   },
+  rename:(paneId,name,budget)=>c().herdr(['agent','rename',paneId,name],{timeoutMs:Math.min(5000,budget)}),
   assertDirectory:(_record,cwd)=>projects.assertDirectory(record.checkoutIdentity,cwd),
   timeoutMs:Math.min(timeoutMs,20000),intervalMs:250,sleep:c().sleep
  });
