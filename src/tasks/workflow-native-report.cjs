@@ -33,7 +33,7 @@ function derive(task,role,worker,nativeFinal,after){
   if(claim&&V.verified(task)&&qa.source==='codex_native_events'&&scope.sameCheckout(task.qaFinalCheckpoint,after)&&qa.checkoutFingerprint===observation.afterFingerprint&&qa.indexFingerprint===observation.indexFingerprint&&isDeepStrictEqual(saved.executionReceipt,qa)&&saved.verification==='verified'&&saved.executionSourceSha256===qa.sourceSha256&&qa.claimSha256===V.claimDigest(claim)){
    executionSha256=V.digest(qa);
    if(report.outcome==='completed'&&V.passed(task)){outcome='succeeded';evidenceKind='verified_test_pass';reason='verified_native_command_pass';}
-   else if(report.outcome==='failed'&&claim.passed===false&&qa.checks.some(check=>check.exit_code!==0)){outcome='failed';evidenceKind='verified_test_failure';reason='verified_native_command_failure';}
+   else if(['completed','failed'].includes(report.outcome)&&claim.passed===false&&qa.checks.some(check=>check.exit_code!==0)){outcome='failed';evidenceKind='verified_test_failure';reason='verified_native_command_failure';}
    else reason='contradictory_or_blocked_check_report';
   }else reason='native_command_or_checkout_evidence_unverified';
  }else if(openCode&&(report.outcome!=='completed'||nativeEvidence.writeStatus!=='observed_write'||observation.changedCount===0))

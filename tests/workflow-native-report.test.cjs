@@ -333,3 +333,23 @@ test('manager pins the exact task runtime contract, denies caller pins and binds
  assert.throws(()=>authority.derive(stale,f.sid,changed.id,c.config(),owner),/runtime contract version/i);
  await assert.rejects(manager.requestTask({session_id:f.sid,runtimeContractPlan:{qa:{runtime:'codex',version:2}}}),/private dashboard approval/);
 });
+test('reviewed workflow records a verified native check failure even if QA completed delivering its report',async()=>{
+ async function ready(){const f=await fixture();finish(f,settled(f,'notetaker','read'));finish(f,settled(f,'engineer','edit',{edit:true}));return f;}
+ const claim={passed:false,commands:['node --test'],exitCodes:[1]},checks=[{command:'node --test',argv:['node','--test'],exitCode:1}];
+ const f=await ready(),q=settled(f,'qa','test',{outcome:'completed',qa:claim,checks});
+ assert.equal(V.verified(f.task),true);assert.equal(V.passed(f.task),false);
+ const proof=derive(f,q);assert.equal(proof.settlement.outcome,'failed');assert.equal(proof.settlement.evidenceKind,'verified_test_failure');
+ finish(f,q);const graph=ledger.view(f.task.workflow.ledger,f.task.workflow.authority);
+ assert.equal(graph.steps.find(step=>step.id==='test').status,'failed');
+ assert.equal(f.task.assignmentAttempts.find(a=>a.id===q.assignmentId).status,'completed');
+ assert.equal(receipts.verify(f.task,f.task.workflow.authority,q.after).complete,false);
+ assert.equal(require('../src/tasks/workflow-completion.cjs').valid(f.task),false);
+ const status=require('../src/tasks/workflow-status.cjs').view(f.task);
+ const testStep=status.steps.find(step=>step.id==='test');
+ assert.match(testStep.reason,/report was collected.*check failed/i);
+ assert.match(testStep.reason,/fresh owner review.*correction/i);
+ const prompt=require('../src/tasks/workflow-coordinator-prompt.cjs').message(f.task,f.project);
+ assert.match(prompt,/completed report.*failed check/i);
+ const g=await ready(),unverified=settled(g,'qa','test',{outcome:'completed',qa:claim,checks:[]});assert.equal(derive(g,unverified).settlement.outcome,'blocked');
+ const h=await ready(),blocked=settled(h,'qa','test',{outcome:'blocked'});assert.equal(derive(h,blocked).settlement.outcome,'blocked');
+});
