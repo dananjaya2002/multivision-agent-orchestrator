@@ -277,3 +277,33 @@ test('owner archive review cannot hide cancelled workflow with an unresolved nat
  assert.equal(history.ownerArchivePlan(damaged,owner,{ids:[q.id]}).blocked,1);
  assert.equal(history.ownerArchiveApply(clean,owner,initial).archived,1);
 });
+test('owner-reviewed exact cancelled worker exit closes cleanup but cannot settle or resend the assignment',async()=>{
+ const f=await fixture(),t=f.task,s=f.state.sessions[f.sid],role='notetaker',agentId=t.directoryAgentPlan[role].id,assignmentId=id(),attemptId=id(),ident={stepId:'read',agentId,attemptId};
+ const worker={role,name:require('../src/session-identity.cjs').agentName(s,role),paneId:'recovery-pane',workspaceId:'recovery-workspace',allocationTerminalId:'recovery-terminal',initializationToken:'ROLE_READY_'+id().slice(0,12),nativeSessionId:crypto.randomUUID(),codexSessionId:crypto.randomUUID(),cwd:f.project,agentId,harness:'codex',phase:'exiting',projectIdentity:t.projectIdentity,checkoutIdentity:t.checkoutIdentity,permissionProfileIdentity:t.permissionProfilePlan[role],sandboxMode:'read-only'};
+ change(t,{kind:'reserve',...ident},true);T.begin(t,role,assignmentId,'delegate',now());A.start(t,role,assignmentId,dir.inspect(f.project),now());t.specialists=[role];t.assignmentWorkers={[role]:{...worker,assignmentId}};
+ change(t,{kind:'dispatch',...ident,assignmentId},true);change(t,{kind:'uncertain',...ident,assignmentId});
+ t.state='cancelled';t.cancelRequestedAt=now();t.settledAt=now();change(t,{kind:'cancel'});s.workers={[role]:worker};s.ceo=null;s.runnerPid=null;
+ const status=require('../src/tasks/workflow-status.cjs'),history=require('../src/tasks/task-history.cjs'),recovery=require('../src/team-recovery.cjs'),completion=require('../src/tasks/workflow-completion.cjs');
+ const deps={withState:fn=>fn(f.state),herdr:async args=>args[0]==='agent'?{result:{agents:[]}}:args[1]==='get'?{result:{pane:{pane_id:worker.paneId,workspace_id:worker.workspaceId,terminal_id:worker.allocationTerminalId}}}:{result:{process_info:{pane_id:worker.paneId,shell_pid:123,foreground_process_group_id:123,foreground_processes:[{pid:123,name:'bash'}]}}}};
+ const before=JSON.stringify(t.workflow.ledger);assert.equal(status.view(t).cleanup_pending,true);
+ const mismatched=structuredClone(f.state),other=mismatched.sessions[f.sid],wrong={...deps,withState:fn=>fn(mismatched),herdr:async args=>args[0]==='agent'?{result:{agents:[]}}:args[1]==='get'?{result:{pane:{pane_id:worker.paneId,workspace_id:worker.workspaceId,terminal_id:'replacement-terminal'}}}:{result:{process_info:{pane_id:worker.paneId,shell_pid:123,foreground_process_group_id:123,foreground_processes:[{pid:123,name:'bash'}]}}}};
+ const otherReview=await recovery.recover(owner,s.tag,undefined,undefined,wrong);
+ await recovery.recover(owner,s.tag,otherReview.proof,undefined,wrong);
+ assert.equal(other.status,'closed');assert.equal(other.tasks[0].workflow.cleanup,undefined);assert.equal(status.view(other.tasks[0]).cleanup_pending,true);
+ await assert.rejects(recovery.recover('foreign',s.tag,undefined,undefined,deps),/ownership/);
+ const review=await recovery.recover(owner,s.tag,undefined,undefined,deps);
+ assert.equal(t.workflow.cleanup,undefined);assert.equal(worker.phase,'exiting');
+ await assert.rejects(recovery.recover(owner,s.tag,review.proof+'changed',undefined,deps),/changed after review/);
+ assert.equal(t.workflow.cleanup,undefined);
+ const savedPin=t.assignmentWorkers[role].paneId;t.assignmentWorkers[role].paneId='changed-after-review';await assert.rejects(recovery.recover(owner,s.tag,review.proof,undefined,deps),/changed after review/);t.assignmentWorkers[role].paneId=savedPin;
+ await recovery.recover(owner,s.tag,review.proof,undefined,deps);
+ assert.equal(s.status,'closed');
+ assert.equal(status.view(t).cleanup_pending,false);assert.equal(status.view(t).cleanup_verified,true);
+ assert.equal(status.view(t).status,'cancelled');assert.equal(status.view(t).graph_status,'cancelling');assert.equal(status.view(t).steps.find(step=>step.id==='read').status,'uncertain');assert.equal(status.view(t).completion_verified,false);
+ assert.match(status.view(t).notice,/do not resend/i);assert.equal(completion.valid(t),false);assert.equal(JSON.stringify(t.workflow.ledger),before);
+ assert.equal(history.ownerArchivePlan(f.state,owner,{ids:[t.id]}).records.length,1);
+ assert.throws(()=>change(t,{kind:'reserve',...ident},true),/cancelled/);
+ for(const mutate of [q=>q.assignmentWorkers[role].paneId='different',q=>q.assignmentIds[role]=id(),q=>q.assignmentAttempts[0].invalidatedAt=now(),q=>q.workflow.cleanup.exitVerifiedAt='2000-01-01T00:00:00.000Z',q=>q.workflow.cleanup.fingerprint='f'.repeat(64),q=>q.lifecycleRequest={kind:'other'},q=>q.specialists.push('engineer')]){
+  const q=structuredClone(t);mutate(q);assert.equal(status.view(q).cleanup_pending,true);assert.notEqual(status.view(q).cleanup_verified,true);
+ }
+});

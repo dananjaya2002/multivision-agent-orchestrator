@@ -3,6 +3,7 @@ const path=require('node:path');
 const c=require('./common.cjs');
 const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
 const {observeIdleShell}=require('./lifecycle/worker-exit-proof.cjs');
+const workflowCleanup=require('./tasks/workflow-cleanup.cjs');
 
 const records=s=>[...Object.entries(s.workers||{}),['ceo',s.ceo]].filter(([,r])=>r&&r.phase!=='exited');
 const pending=s=>!Array.isArray(s.tasks)||s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
@@ -28,8 +29,8 @@ function select(state,owner,tag) {
   throw new Error('Another team claims one of these panes.');
  return {s,active};
 }
-const proofFor=(s,checks)=>JSON.stringify([s.id,s.lastHookAt,s.endRequestedAt,checks.map(({r,pid,terminal,prelaunch})=>
- [r.name,r.phase,r.workspaceId,r.paneId,pid,terminal,r.opencodeV2?.shellPid,r.opencodeV2?.taskId,r.opencodeSessionId,r.agentStartedAt,r.exitRequestedAt,prelaunch])]);
+const proofFor=(s,checks)=>{const workflow=workflowCleanup.reviewFingerprint(s);return JSON.stringify([s.id,s.lastHookAt,s.endRequestedAt,checks.map(({r,pid,terminal,prelaunch})=>
+ [r.name,r.phase,r.workspaceId,r.paneId,pid,terminal,r.opencodeV2?.shellPid,r.opencodeV2?.taskId,r.opencodeSessionId,r.agentStartedAt,r.exitRequestedAt,prelaunch]),...(workflow?[workflow]:[])]);};
 
 // A failed profile setup can leave a workspace without a persisted launch pin.
 // Recover only the matching failed attempt, never infer exit from a missing PID.
@@ -282,6 +283,7 @@ async function recover(owner,tag,expected,verify=()=>{},deps=c) {
    else {r.exitShellPid=pid;r.exitVerification='owner_reconciled_foreground_shell';}
   }
   s.endRequestedAt=s.endRequestedAt||at;s.closedAt=at;s.status='closed';
+  workflowCleanup.recordReviewedClosure(s,owner,checks,proof);
   return {team:tag,state:'closed'};
  });
 }
