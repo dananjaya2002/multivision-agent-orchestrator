@@ -57,7 +57,13 @@ test('bound MCP discovery hides credentials and owner-only tools; owner schema i
  const spec=writer.find(x=>x.name==='multivision').inputSchema;
  assert(spec.required.includes('task_scope'));assert(spec.required.includes('allow_file_edits'));
  const owner=processOnce(undefined,'tools/list').response.result.tools;
- assert.equal(owner.length,18);
+ assert.equal(owner.length,19);
+ const workflow=owner.find(t=>t.name==='multivision_workflow_here');
+ assert.ok(workflow);assert.deepEqual(workflow.inputSchema.required,['session_id','session_token','goal','workflow_plan']);
+ assert.equal(workflow.inputSchema.additionalProperties,false);
+ assert.equal(workflow.inputSchema.properties.workflow_plan.additionalProperties,false);
+ assert.deepEqual(workflow.inputSchema.properties.workflow_plan.required,['schema','steps']);
+ assert.equal(workflow.inputSchema.properties.workflow_plan.properties.steps.maxItems,24);
  const teamList=owner.find(t=>t.name==='multivision_list_teams');
  assert.ok(teamList);
  assert.deepEqual(teamList.inputSchema.required,['session_id','session_token']);
@@ -74,10 +80,12 @@ test('bound MCP discovery hides credentials and owner-only tools; owner schema i
  assert.ok(![...tools,...writer,...editor].some(t=>t.name==='multivision_edit_here'));
  assert.ok(!editor.some(t=>t.name==='multivision_work_here'));
  assert.ok(!editor.some(t=>t.name==='multivision_list_teams'));
+ assert.ok(![...tools,...writer,...editor].some(t=>t.name==='multivision_workflow_here'));
  for(const profile of [read,submit,edit]){
   denied(call(profile,'multivision_list_teams'),/Unknown tool/);
   denied(call(profile,'multivision_edit_here'),/Unknown tool/);
   denied(call(profile,'multivision_work_here'),/Unknown tool/);
+  denied(call(profile,'multivision_workflow_here'),/Unknown tool/);
  }
  assert.ok(owner.some(t=>t.name==='multivision_create_here'));
  assert.ok(!tools.some(t=>t.name==='multivision_create_here'));
