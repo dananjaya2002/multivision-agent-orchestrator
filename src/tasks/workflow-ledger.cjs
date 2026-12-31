@@ -73,7 +73,7 @@ function outcome(p){
  if(p.cancelledAt)return active(p).length?'cancelling':'cancelled';
  if(current.every(a=>a?.status==='succeeded'))return 'completed';
  if(current.some(a=>['failed','blocked','uncertain'].includes(a?.status)))return 'needs_attention';
- return active(p).length?'in_progress':'ready';
+ return active(p).length?'in_progress':p.attempts.size>=MAX_ATTEMPTS?'needs_attention':'ready';
 }
 function transition(p,command,context){
  const {kind}=command,at=context.now;
@@ -152,6 +152,7 @@ function view(ledger,authority){
   const a=p.latest.get(step.id);
   return {id:step.id,capability:step.capability,dependsOn:[...step.dependsOn],candidateAgentIds:[...step.candidateAgentIds],status:a?.status||(p.cancelledAt?'cancelled':satisfied(p,step)?'ready':'waiting'),attemptId:a?.attemptId||null,agentId:a?.agentId||null};
  });
- return {revision:ledger.events.length,status:outcome(p),activeCount:active(p).length,readyStepIds:steps.filter(step=>step.status==='ready').map(step=>step.id),steps,attempts:[...p.attempts.values()].map(a=>({...a}))};
+ const attemptBudget={used:p.attempts.size,maximum:MAX_ATTEMPTS,remaining:MAX_ATTEMPTS-p.attempts.size};
+ return {revision:ledger.events.length,status:outcome(p),activeCount:active(p).length,attemptBudget,readyStepIds:attemptBudget.remaining?steps.filter(step=>step.status==='ready').map(step=>step.id):[],steps,attempts:[...p.attempts.values()].map(a=>({...a}))};
 }
 module.exports={create,apply,view,MAX_ATTEMPTS,MAX_STEP_ATTEMPTS,MAX_EVENTS};

@@ -103,3 +103,40 @@ test('workflow attempt budget is global as well as per-step and never resets aft
  assert.equal(workflow.view(state,readAuthority).attempts.length,workflow.MAX_ATTEMPTS);assert.equal(workflow.view(state,readAuthority).activeCount,0);
  assert.throws(()=>call('reserve',{stepId:'read22',agentId:agent.reader,attemptId:hex(100)}),/attempt limit/i);assert.equal(workflow.view(state,readAuthority).attempts.length,64);
 });
+
+test('exhausted global attempt budget cannot advertise ready work after all current attempts settle',()=>{
+ const readAuthority={...authority,allowedCapabilities:['read'],requiredCapabilities:['read']};
+ const steps=Array.from({length:24},(_,i)=>({id:'read'+i,goal:'Read task '+i,capability:'read',dependsOn:[],agentId:agent.reader}));
+ const graph=plans.create({schema:1,steps},readAuthority);let state=workflow.create(graph,readAuthority),n=0;
+ const call=(kind,fields,context=['reserve','retry','dispatch'].includes(kind)?execContext({limit:1}):observe)=>{const result=workflow.apply(state,readAuthority,cmd(state,kind,fields),context);state=result.ledger;return result;};
+ function start(stepId,round){const bound=identity(stepId,agent.reader,++n);call(round?'retry':'reserve',{stepId,agentId:agent.reader,attemptId:bound.attemptId});call('dispatch',bound);const proof={...bound,taskId:graph.taskId,planFingerprint:graph.fingerprint};call('acknowledge',{proof:{...proof,receiptSha256:'a'.repeat(64)}});return proof;}
+ function settle(proof,success){call('settle',{proof:{...proof,outcome:success?'succeeded':'failed',evidenceKind:success?'verified_read_report':'verified_failed_report',reportSha256:'b'.repeat(64),evidenceSha256:'c'.repeat(64)}});}
+ for(let i=0;i<21;i++)for(let round=0;round<3;round++)settle(start('read'+i,round),round===2);
+ const final=start('read21',0),running=workflow.view(state,readAuthority);
+ assert.equal(running.status,'in_progress');assert.equal(running.activeCount,1);
+ assert.deepEqual(running.readyStepIds,[]);assert.equal(running.attemptBudget.remaining,0);
+ settle(final,true);
+ const saved=structuredClone(state),view=workflow.view(state,readAuthority),owner=require('../src/tasks/workflow-status.cjs').view({id:graph.taskId,state:'running',workflow:{schema:1,authority:readAuthority,ledger:state}});
+ assert.equal(view.attempts.length,64);assert.equal(view.activeCount,0);assert.equal(view.status,'needs_attention');
+ assert.deepEqual(view.readyStepIds,[]);assert.equal(view.steps.filter(s=>s.status==='succeeded').length,22);
+ assert.equal(owner.status,'needs_attention');assert.equal(owner.requires_owner_review,true);assert.match(owner.notice,/attempt budget.*exhausted/i);
+ assert.throws(()=>call('reserve',{stepId:'read22',agentId:agent.reader,attemptId:hex(100)}),/attempt limit/i);
+ assert.deepEqual(state,saved);
+ const earlier=state.events[0].command,replay=workflow.apply(state,readAuthority,{...earlier,expectedRevision:state.events.length},execContext({limit:1}));
+ assert.equal(replay.replayed,true);assert.equal(replay.effect,null);assert.deepEqual(replay.ledger,saved);
+ call('cancel',{});assert.equal(workflow.view(state,readAuthority).status,'cancelled');
+});
+
+test('all verified steps can complete using exactly the final allowed attempt',()=>{
+ const readAuthority={...authority,allowedCapabilities:['read'],requiredCapabilities:['read']};
+ const steps=Array.from({length:24},(_,i)=>({id:'read'+i,goal:'Read task '+i,capability:'read',dependsOn:[],agentId:agent.reader}));
+ const graph=plans.create({schema:1,steps},readAuthority);let state=workflow.create(graph,readAuthority),n=0;
+ const call=(kind,fields,context=['reserve','retry','dispatch'].includes(kind)?execContext({limit:1}):observe)=>{state=workflow.apply(state,readAuthority,cmd(state,kind,fields),context).ledger;};
+ for(let i=0;i<24;i++)for(let round=0;round<(i<20?3:1);round++){
+  const id=identity('read'+i,agent.reader,++n),binding={...id,taskId:graph.taskId,planFingerprint:graph.fingerprint},success=i>=20||round===2;
+  call(round?'retry':'reserve',{stepId:id.stepId,agentId:id.agentId,attemptId:id.attemptId});call('dispatch',id);call('acknowledge',{proof:{...binding,receiptSha256:'a'.repeat(64)}});
+  call('settle',{proof:{...binding,outcome:success?'succeeded':'failed',evidenceKind:success?'verified_read_report':'verified_failed_report',reportSha256:'b'.repeat(64),evidenceSha256:'c'.repeat(64)}});
+ }
+ const view=workflow.view(state,readAuthority);assert.equal(view.attemptBudget.remaining,0);assert.equal(view.status,'completed');assert.equal(view.steps.every(s=>s.status==='succeeded'),true);
+ assert.equal(require('../src/tasks/workflow-status.cjs').view({id:graph.taskId,state:'running',workflow:{schema:1,authority:readAuthority,ledger:state}}).status,'awaiting_final_verification');
+});
