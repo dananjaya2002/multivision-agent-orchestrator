@@ -303,3 +303,32 @@ test('unresolved runner fence prevents archiving an otherwise closed incomplete 
  assert.equal(history.ownerArchivePlan(state,owner,{ids:[record.id]}).records.length,0);
  assert.throws(()=>history.ownerArchiveApply(state,owner,plan),/changed/);assert.equal(record.dashboardArchivedAt,undefined);
 });
+
+function earlierClosedLayout(f){
+ const oldId='verified-historical-owner',closedAt='2026-01-01T00:02:00.000Z',terminal='historical-closed-terminal';
+ const old={id:oldId,tag:c.sessionTag(oldId),ownerId:owner,status:'closed',endRequestedAt:'2026-01-01T00:01:00.000Z',closedAt:'2026-01-01T00:03:00.000Z',tasks:[task('eeeeeeeeee')],workers:{},
+  ceo:{phase:'exited',exitedAt:'2026-01-01T00:01:00.000Z',workspaceId:id,paneId,allocationTerminalId:terminal},
+  ownedLayouts:{[id]:{ownerId:oldId,workspaceId:id,createdAt:'2026-01-01T00:00:00.000Z',closedAt,panes:[{paneId,terminalId:terminal}]}}};
+ f.session.ownedLayouts[id].createdAt='2026-01-02T00:00:00.000Z';
+ f.session.ownedLayouts[id].panes[0].terminalId=f.terminal;
+ f.state.sessions[oldId]=old;return old;
+}
+test('owner close reviews the newer exact workspace when an older verified layout reused the same ID',async t=>{
+ const f=workspaceFixture(t),old=earlierClosedLayout(f),previous=structuredClone(old);
+ const plan=await layout.previewOwnerClose(owner,id);
+ assert.equal(plan.workspace.id,id);assert.equal(f.closeCalls,0);
+ assert.equal((await layout.closeOwnerWorkspace(owner,id,plan.proof,()=>{})).state,'closed');
+ assert.equal(f.closeCalls,1);assert.ok(f.session.ownedLayouts[id].closedAt);assert.deepEqual(old,previous);
+});
+test('new workspace close rejects an old terminal reappearance after review',async t=>{
+ const f=workspaceFixture(t),old=earlierClosedLayout(f),plan=await layout.previewOwnerClose(owner,id);
+ old.ownedLayouts[id].panes[0].terminalId=f.terminal;
+ await assert.rejects(layout.closeOwnerWorkspace(owner,id,plan.proof,()=>{}),/changed/i);assert.equal(f.closeCalls,0);
+});
+test('dashboard task detail carries recorded coordinator status separately from historical dispatch',()=>{
+ const done={...task('aabbccddee'),ceoDispatched:true,ceoStatus:'done',harnessPlan:{ceo:'codex'}},session={id:sid,tag:c.sessionTag(sid),ownerId:owner,status:'closed',tasks:[done],workers:{}};
+ const state={sessions:{[sid]:session}};
+ const view=history.dashboardLocalRead(done.id,state,[]).view;
+ assert.equal(view.dashboard.ceo_dispatched,true);assert.equal(view.dashboard.ceo_status,'done');assert.equal(view.monitoring.active,false);
+ done.state='awaiting_report';done.ceoStatus='working';assert.equal(history.dashboardLocalRead(done.id,state,[]).view.dashboard.ceo_status,'working');
+});

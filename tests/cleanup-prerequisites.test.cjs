@@ -140,3 +140,15 @@ test('dependency review revalidates scoped team during both phases of managed re
  assert.equal(review.plan.eligible.length,0);assert.equal(review.view.eligible.length,0);
 });
 test.after(()=>fs.rmSync(process.env.HSO_DATA_DIR,{recursive:true,force:true}));
+
+test('cleanup prerequisite can review a current team after verified closed workspace ID reuse',async()=>{
+ const f=managedFixture(),id='w1',oldId='earlier-owner',terminal='old-terminal';
+ f.session.ownedLayouts[id].createdAt='2026-01-02T00:00:00.000Z';
+ f.session.ownedLayouts[id].panes=[{paneId:'w1:p1',terminalId:'current-terminal'}];
+ f.state.sessions[oldId]={id:oldId,tag:c.sessionTag(oldId),ownerId:owner,status:'closed',endRequestedAt:'2026-01-01T00:01:00.000Z',closedAt:'2026-01-01T00:03:00.000Z',runnerPid:null,tasks:[{state:'completed'}],workers:{},
+  ceo:{phase:'exited',exitedAt:'2026-01-01T00:01:00.000Z',workspaceId:id,paneId:'w1:p1',allocationTerminalId:terminal},
+  ownedLayouts:{[id]:{ownerId:oldId,workspaceId:id,createdAt:'2026-01-01T00:00:00.000Z',closedAt:'2026-01-01T00:02:00.000Z',panes:[{paneId:'w1:p1',terminalId:terminal}]}}};
+ const result=await managedPrerequisites(f.plan,owner,[id],()=>{},f.deps);
+ assert.deepEqual(result[0].review,{kind:'teams',ids:[f.session.tag],workspaceIds:[id]});
+ f.state.sessions[oldId].ceo.phase='ready';assert.deepEqual(await managedPrerequisites(f.plan,owner,[id],()=>{},f.deps),[]);
+});

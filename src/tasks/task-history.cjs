@@ -248,7 +248,7 @@ function ownerTaskView({session,task},projects,inProject,reportOnly){
  const labels=new Map(projects.map(p=>[p.key,p.label||p.key]));
  const view=statusView(session,task),summaryFor=()=>view.workflow,dashboard={project_label:dashboardLabel(task,labels),one_off:task.oneTimeFolder===true,
   working_directory:task.checkoutIdentity?.path||task.worktreePath||task.projectIdentity?.path||null,
-  ceo_dispatched:!!task.ceoDispatched,ceo_runtime:task.harnessPlan?.ceo||null,
+  ceo_dispatched:!!task.ceoDispatched,ceo_status:['idle','done','working','blocked','starting','unknown','waiting_for_response'].includes(task.ceoStatus)?task.ceoStatus:null,ceo_runtime:task.harnessPlan?.ceo||null,
   folder_edit:task.oneTimeFolder===true&&(task.plainFolderEdit===true||task.directoryWork===true),
   in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session,summaryFor),
   attention:dashboardAttention(task,summaryFor),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};

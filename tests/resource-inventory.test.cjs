@@ -219,3 +219,35 @@ test('default workspace claimant lookup is bounded and retains foreign-only conf
  assert.ok(view.sessions[0].workspaces.every(w=>w.origin==='unverified'&&!w.managed));
  assert.ok(workspaceReads<=size*5,`Expected bounded workspace claimant lookups, observed ${workspaceReads} reads for ${size} records`);
 });
+function reusedClosedWorkspace(){
+ const {state,session,old}=makeState();
+ const id='w1',pane='w1:p1',terminal='historical-terminal';
+ old.runnerPid=null;old.endRequestedAt='2026-12-27T00:01:00.000Z';old.closedAt='2026-12-27T00:03:00.000Z';
+ old.ownedLayouts[id]={ownerId:old.id,workspaceId:id,createdAt:'2026-12-27T00:00:00.000Z',closedAt:'2026-12-27T00:02:00.000Z',panes:[{paneId:pane,terminalId:terminal}]};
+ old.ceo={role:'ceo',phase:'exited',exitedAt:'2026-12-27T00:01:00.000Z',workspaceId:id,paneId:pane,allocationTerminalId:terminal};
+ session.ownedLayouts[id].createdAt='2026-12-28T00:00:00.000Z';
+ return {state,session,old};
+}
+test('a new exact managed workspace can reuse a previously verified closed workspace ID',async()=>{
+ const {state,session,old}=reusedClosedWorkspace(),before=structuredClone(state),{data}=await snapshot(state,session);
+ const current=data.sessions.find(s=>s.name==='default').workspaces.find(w=>w.id==='w1');
+ assert.equal(current.origin,'managed');
+ assert.equal(current.agents[0].origin,'managed');
+ assert.equal(current.teams[0].team,session.tag);
+ assert.deepEqual(data.review.teams,[]);
+ assert.ok(!data.review.workspaces.some(w=>w.id==='w1'));
+ assert.equal(old.ownedLayouts.w1.closedAt,'2026-12-27T00:02:00.000Z');
+ assert.deepEqual(state,before);
+});
+for(const ambiguous of ['foreign owner','missing old terminal','same terminal','unordered close','still-live role','unfinished task'])test('reused managed ID is protected when historical proof is ambiguous: '+ambiguous,async()=>{
+ const {state,session,old}=reusedClosedWorkspace();
+ if(ambiguous==='foreign owner')old.ownerId='different-owner';
+ if(ambiguous==='missing old terminal')delete old.ownedLayouts.w1.panes[0].terminalId;
+ if(ambiguous==='same terminal')old.ownedLayouts.w1.panes[0].terminalId=session.ceo.allocationTerminalId;
+ if(ambiguous==='unordered close')old.ownedLayouts.w1.closedAt=session.ownedLayouts.w1.createdAt;
+ if(ambiguous==='still-live role')old.ceo.phase='ready';
+ if(ambiguous==='unfinished task')old.tasks[0].state='awaiting_report';
+ const {data}=await snapshot(state,session);
+ assert.equal(data.sessions.find(s=>s.name==='default').workspaces.find(w=>w.id==='w1').origin,'unverified');
+ assert.ok(data.review.teams.some(t=>t.team===session.tag));
+});

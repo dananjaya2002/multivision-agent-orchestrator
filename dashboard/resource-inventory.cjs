@@ -1,6 +1,6 @@
 'use strict';
 const c=require('../src/common.cjs');
-const {ownerWorkspaceRows}=require('../src/lifecycle/workspace-lifecycle.cjs');
+const {ownerWorkspaceRows,currentWorkspaceClaim}=require('../src/lifecycle/workspace-lifecycle.cjs');
 const recovery=require('../src/team-recovery.cjs');
 const workspacePattern=/^[A-Za-z0-9_-]{1,64}$/;
 const panePattern=/^[A-Za-z0-9:_-]{1,64}$/;
@@ -99,7 +99,7 @@ function projectResourceInventory(state,owner,native,{now=c.ISO}={}){
   for(const w of row.workspaces||[]){
    const layoutClaims=row.default?(claims.layouts.get(w.id)||[]):[];
    const activeClaims=row.default?(claims.byWorkspace.get(w.id)||[]):[];
-   const ownerRow=managed.get(w.id),claim=layoutClaims.length===1?layoutClaims[0]:null;
+   const ownerRow=managed.get(w.id),claim=currentWorkspaceClaim(state,w.id,layoutClaims);
    const owned=defaultVerified&&row.managedDefault&&claim&&ownerRow&&validOwner(state,claim.session,owner)&&
     !claim.layout.closedAt&&claim.layout.ownerId===claim.session.id&&claim.layout.workspaceId===w.id&&
     exactLayout(claim.layout,w.paneIdentity)&&!activeClaims.some(x=>x.session!==claim.session);
