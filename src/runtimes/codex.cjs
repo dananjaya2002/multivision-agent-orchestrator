@@ -16,6 +16,7 @@ function baseArgs(role){
 }
 function modelArgs(role,inventory){
  const a=c().roleForName(role),args=baseArgs(role);
+ if(Object.hasOwn(a,'mcpToolSelection'))throw Error('Reviewed MCP tools require a scoped task launch.');
  args.push(...require('./codex-cli.cjs').mcpOverrideArgs(a.mcpServers,inventory,a.mcpSelectionOnly===true));
  return args.length?['--',...args]:[];
 }
@@ -76,9 +77,13 @@ function teamLaunchArgs(task){
   '--disable','hooks','--disable','multi_agent_v2','--disable','image_generation','--disable','memories',
   '-c','project_doc_max_bytes=0','-c','web_search="disabled"','-c','model_provider="openai"']:[];
 }
-async function launch(record,timeoutMs,{inventory=cli.listMcpServers,brokerGrant,task}={}){
+async function launch(record,timeoutMs,{inventory=cli.listMcpServers,brokerGrant,task,registrationOptions,proxyVerificationOptions}={}){
  if(!Number.isInteger(timeoutMs)||timeoutMs<=3000||timeoutMs>300000)throw new Error('Invalid agent startup timeout');
  const role=c().roleForName(record.role);
+ const scopePolicy=require('./codex-mcp-scope.cjs');
+ const scoped=scopePolicy.scopeForTask(role,task,record.cwd);
+ scopePolicy.assertRecord(record,scoped);
+ if(scoped)await scopePolicy.verifyRegistration(scoped,registrationOptions);
  if(record.brokerMcp&&(!task||typeof task.id!=='string'||!task.id))
   throw new Error('Scoped CEO broker requires an active owner task');
  if(needsBroker(role,task)!==Boolean(record.brokerMcp)||record.brokerMcp&&record.brokerMcp.taskId!==task.id)
@@ -95,12 +100,13 @@ async function launch(record,timeoutMs,{inventory=cli.listMcpServers,brokerGrant
  const batch=process.env.HSO_COMPAT_BATCH_TICKET?require('../setup/compatibility-codex-binding.cjs').launchArgs(record,task,{
   ticket:process.env.HSO_COMPAT_BATCH_TICKET,secret:process.env.HSO_COMPAT_BATCH_SECRET,configPath:c().CONFIG_PATH,
   data:c().DATA_DIR,endpoint:process.env.HERDR_SOCKET_PATH}):null;
+ if(scoped&&batch)throw Error('Reviewed MCP tools are not available in a compatibility diagnostic.');
  const teamArgs=[...teamLaunchArgs(task),...(batch?.before||[])];
  const mcpPolicy=require('../config/owner-mcp.cjs');
  const report=require('../assignments/report-tool.cjs');
  if(record.reportTool===true&&(record.role==='ceo'||task?.directoryWork!==true||require('../config/capability-policy.cjs').capabilitiesFor(role).includes('delegate')))
   throw Error('The private reporting MCP requires an exact non-delegating directory assignment.');
- const injected=[...(record.brokerMcp?[require('../ceo-broker-contract.cjs').NAME]:[]),...(record.reportTool===true?[report.NAME]:[])];
+ const injected=[...(record.brokerMcp?[require('../ceo-broker-contract.cjs').NAME]:[]),...(record.reportTool===true?[report.NAME]:[]),...(scoped?.alias?[scoped.alias]:[])];
  const verifyRows=rows=>{
   if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.name!=='string'||typeof row.enabled!=='boolean')||new Set(rows.map(row=>row.name)).size!==rows.length)
    throw Error('Could not verify managed MCP inventory. No agent was started.');
@@ -115,13 +121,15 @@ async function launch(record,timeoutMs,{inventory=cli.listMcpServers,brokerGrant
   return rows;
  };
  const overrides={...role.mcpServers,...Object.fromEntries(mcpPolicy.PROTECTED_MCP_NAMES.map(name=>[name,false]))};
+ const selectedOverrides=scoped?{}:role.mcpServers;
  const args=role.mcpSelectionOnly===true ?
-  ['--',...await require('./codex-cli.cjs').verifiedMcpSelection(record.cwd,role.mcpServers,[...baseArgs(record.role),...teamArgs],preflightInventory)] :
+  ['--',...await require('./codex-cli.cjs').verifiedMcpSelection(record.cwd,selectedOverrides,[...baseArgs(record.role),...teamArgs],preflightInventory)] :
   !process.env.HSO_MOCK_HERDR
    ?['--',...await cli.verifiedMcpOverrides(record.cwd,overrides,baseArgs(record.role),preflightInventory)]
    :modelArgs(record.role);
  // Keep interactive updates out of managed pane startup without changing owner settings.
  args.push('-c','check_for_update_on_startup=false');
+ if(scoped)args.push(...scopePolicy.proxyArgs(scoped));
  if(record.brokerMcp)args.push(...brokerArgs(record,brokerGrant,batch?.brokerEnv,task));
  if(record.reportTool===true&&record.role!=='ceo'){
   const name=report.NAME,base='mcp_servers.'+name;
@@ -135,11 +143,12 @@ async function launch(record,timeoutMs,{inventory=cli.listMcpServers,brokerGrant
   if(injected.some(name=>!enabled.includes(name))||enabled.some(name=>mcpPolicy.isProtectedMcpServer(name)&&!injected.includes(name)))
    throw Error('Could not verify the exact scoped internal MCP inventory. No agent was started.');
   if(role.mcpSelectionOnly===true){
-   const selected=Object.entries(role.mcpServers||{}).filter(([,value])=>value===true).map(([name])=>name);
+   const selected=Object.entries(selectedOverrides||{}).filter(([,value])=>value===true).map(([name])=>name);
    if(enabled.length!==selected.length+injected.length||[...selected,...injected].some(name=>!enabled.includes(name)))
     throw Error('Could not verify the reviewed MCP selection after scoped injection. No agent was started.');
   }
  }
+ if(scoped)await scopePolicy.verifyProxy(scoped,args.slice(1),proxyVerificationOptions);
  if(batch){
   args.push(...batch.after);
   const effective=await inventory(record.cwd,{launchFlags:args.slice(1),timeoutMs:12000});

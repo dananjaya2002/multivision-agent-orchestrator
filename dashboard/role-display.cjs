@@ -13,7 +13,7 @@ function describeRoles() {
       return {
         role: agent.role, displayName:agent.displayName, directoryOnly:agent.directoryOnly===true, soloEnabled:agent.soloEnabled===true, harness: agent.harness || 'codex', model: agent.model,
         capability: profiles.capabilitiesFor(agent)[0], capabilities:profiles.capabilitiesFor(agent), selectableCapabilities:profiles.selectableCapabilities(agent), permissionProfile: profiles.resolve(agent), effort: agent.effort, coreInstructions, guidance, instructions: guidance?coreInstructions+'\n\n'+ownerGuidanceText(guidance):coreInstructions,
-        mcpServers: agent.mcpServers || {}, mcpSelectionOnly: agent.mcpSelectionOnly === true
+        appsEnabled:agent.appsEnabled!==false,mcpServers: agent.mcpServers || {}, mcpSelectionOnly: agent.mcpSelectionOnly === true,...(Object.hasOwn(agent,'mcpToolSelection')?{mcpToolSelection:require('../src/config/mcp-tool-policy.cjs').publicSelection(agent)}:{})
       };
     })
   };

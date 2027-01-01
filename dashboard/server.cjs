@@ -141,6 +141,30 @@ function sameAgentAccess(current,reviewed){
     current.id===reviewed.id&&current.projectKey===reviewed.projectKey;
 }
 const agentInventoryDirectory=enrollment=>enrollment===null?os.homedir():projectForKey(enrollment.projectKey).path;
+function mcpReviewTarget(request,state=common.readState()){
+ const enrollment=agentAccess(state),owner=common.localOwnerId();
+ if(!ownerToken||ownerMode!=='edit'||!enrollment||enrollment.ownerId!==owner||!canEditAgents(enrollment))
+  throw Object.assign(Error('Open the normal private owner dashboard for the registered project.'),{status:403});
+ const checkout=require('../src/project-identity.cjs').resolve(enrollment.projectKey).identity;
+ const {profileIdentity}=roleSettings.readMcpToolTarget(organization,request,state);
+ return {owner,enrollmentId:enrollment.id,checkout,profileIdentity};
+}
+let scopedMcpReview;
+function scopedMcpToolReview(){
+ if(!scopedMcpReview)scopedMcpReview=require('./connections/mcp-tool-review.cjs').createReview({
+  readTarget:mcpReviewTarget,
+  readRegistration:(server,cwd)=>require('../src/runtimes/codex-mcp-registration.cjs').registeredTransport(server,cwd),
+  inspectCatalog:transport=>require('../src/runtimes/mcp-tool-proxy.cjs').inspectCatalog(transport),
+  persist:(review,selection)=>withState(state=>{
+   const current=mcpReviewTarget(review.request,state),prior=review.target;
+   if(current.owner!==prior.owner||current.enrollmentId!==prior.enrollmentId||current.profileIdentity!==prior.profileIdentity||
+      !require('../src/project-identity-comparison.cjs').equal(current.checkout,prior.checkout))
+    throw Object.assign(Error('The owner role or checkout changed. Refresh and review again.'),{status:409});
+   return roleSettings.applyMcpToolSelection(organization,{role:review.request.role,revision:review.request.revision,selection},state);
+  })
+ });
+ return scopedMcpReview;
+}
 
 async function readJson(request) {
   const chunks = [];
@@ -329,12 +353,13 @@ const server = http.createServer(async (request, response) => {
   const models = request.method === 'GET' && url.pathname === '/api/models';
   const aiConnections = request.method === 'GET' && url.pathname === '/api/ai-connections';
   const mcp = request.method === 'GET' && url.pathname === '/api/mcp-servers';
+  const mcpToolReview = request.method === 'POST' && url.pathname === '/api/mcp-tool-review';
   const applyRole = request.method === 'POST' && url.pathname === '/api/role-settings';
   const rosterChange = request.method === 'POST' && url.pathname === '/api/agent-roster';
   const ceoBrokerApprovalChange = request.method === 'POST' && url.pathname === '/api/ceo-broker-approvals';
   const capabilityApprovals=['GET','POST'].includes(request.method)&&url.pathname==='/api/capability-approvals';
   const specialistCapacity=['GET','POST'].includes(request.method)&&url.pathname==='/api/specialist-capacity';
-  if (!applicationReset && !ownerManagement && !teamRecovery && !extras && !roleTests && !capabilityTests && !capabilityBatches && !capabilityWorkspace && !agentTeams && !teamReviewRoute && !prepareEdit && !reviewEdit && !submit && !settings && !health && !roles && !models && !aiConnections && !mcp && !applyRole && !rosterChange && !ceoBrokerApprovalChange && !capabilityApprovals && !specialistCapacity && !idleCleanupSettings && !archiveTask && !openHerdr && !startHerdr && !cliHooks && !connectionSetup && (request.method !== 'GET' || (url.pathname !== '/api/tasks' && !match))) {
+  if (!applicationReset && !ownerManagement && !teamRecovery && !extras && !roleTests && !capabilityTests && !capabilityBatches && !capabilityWorkspace && !agentTeams && !teamReviewRoute && !prepareEdit && !reviewEdit && !submit && !settings && !health && !roles && !models && !aiConnections && !mcp && !mcpToolReview && !applyRole && !rosterChange && !ceoBrokerApprovalChange && !capabilityApprovals && !specialistCapacity && !idleCleanupSettings && !archiveTask && !openHerdr && !startHerdr && !cliHooks && !connectionSetup && (request.method !== 'GET' || (url.pathname !== '/api/tasks' && !match))) {
     response.writeHead(404).end();
     return;
   }
@@ -618,6 +643,19 @@ const server = http.createServer(async (request, response) => {
         return reply(await recovery.recover(owner,plan.team,plan.proof,verify));
       }catch(error){
         return reply({error:recovery.recoveryMessage(error)},409);
+      }
+    }
+    if(mcpToolReview){
+      const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
+      if(!ownerToken||ownerMode!=='edit')return reply({error:'Open the normal private owner dashboard for the registered project.'},403);
+      try{
+        const enrollment=agentAccess();
+        if(enrollment?.ownerId!==common.localOwnerId()||!canEditAgents(enrollment))return reply({error:'Owner edit access to the registered project is required.'},403);
+        const body=await readJson(request);
+        return reply(await scopedMcpToolReview()(body));
+      }catch(error){
+        const status=[400,403,409].includes(error.status)?error.status:409;
+        return reply({error:error.status===status?error.message:'The scoped MCP review could not be verified. Review the exact local registration again.'},status);
       }
     }
     if(ownerMode==='unbound'&&!(roleTests||capabilityTests||agentTeams||roles||models||mcp||applyRole||rosterChange||openHerdr||ceoBrokerApprovalChange))

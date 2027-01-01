@@ -152,6 +152,15 @@ async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId
   return found[0].role;
  }));
  const taskScope=directoryPlan(config,requiredRoles,team,{git,readOnly,verification}),profile=directoryBinding(config,requiredRoles,team,{git,readOnly,verification});
+ const selectedRoster=require('../config/agent-identity.cjs').directoryRoster(config,taskScope,team);
+ const mcpReview=[];
+ for(const agent of config.agents.filter(a=>Object.hasOwn(selectedRoster,a.role)&&Object.hasOwn(a,'mcpToolSelection'))){
+  const selection=require('../config/mcp-tool-policy.cjs').validateSelection(agent);
+  if(!projects.equal(selection.checkout,identity)||workflowProposal!==undefined)
+   throw Error('The selected specialist has a reviewed MCP tool scope for another directory or an unsupported workflow. Review its tool selection or choose another team.');
+  mcpReview.push(agent.role+': '+selection.server+' — '+(selection.profile.tools.map(t=>t.name).join(', ')||'no tools (disabled)'));
+ }
+ const mcpReviewText=mcpReview.length?'\nReviewed ordinary MCP tool access for this directory (native approvals remain separate):\n'+mcpReview.join('\n'):'';
  const checkpoint=await capture();
  const taskId=crypto.randomBytes(5).toString('hex'),folderProjectId=anchor?.id||taskId;
  const key='folder-'+folderProjectId;
@@ -159,7 +168,7 @@ async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId
   hookAt:session.lastHookAt,goal:goal.trim(),directoryWork:true,...(readOnly?{directoryReadOnly:true}:{}),...(verification?{verificationPolicy:verification}:{}),...(git?{gitDirectory:true}:{}),requiredRoles:[...requiredRoles].sort(),...(team?.soloId?{soloId}:team?{teamId:team.id,...(team.coordinatorRole?{coordinatorRole:team.coordinatorRole}:{})}:{}),profile,fingerprint:checkpoint.fingerprint,expires:Date.now()+120000};
  const workflowReview=workflowProposal===undefined?null:require('./workflow-admission.cjs').prepare(plan,session.ownerId,config,taskScope,team,workflowProposal);
  if(await askOwner((readOnly?'Allow MultiVision read-only inspection in this directory?':'Allow MultiVision to work in this directory?')+'\n'+identity.path+(readOnly?'\nOwner objective: '+plan.goal+'\nNo file edits or test execution are authorized. Eligible readers: '+Object.values(require('../config/agent-identity.cjs').directoryRoster(config,taskScope,team)).filter(a=>a.role!=='ceo').map(a=>a.name+' ('+a.id+')').join(', '):'')+(verification?'\nOwner objective: '+plan.goal+'\nIndependent verification: '+(verification==='required'?'required after the implementation report; use an eligible verifier.':'excluded; do not run checks.'):'')+(team?.soloId?'\nSolo editor: '+team.name+' ('+config.agents.find(a=>a.role===team.members[0].role).model+')':team?'\nTeam: '+team.name+'\nCoordinator: '+team.members.find(m=>m.id===team.coordinator)?.name+' (delegate only for this team)':'')+
-  (release?'\nRelease the previous verified-exited team reservation '+release.tag+' first. No processes or files will be removed.':'')+(workflowReview?.text||''))!==true)
+  (release?'\nRelease the previous verified-exited team reservation '+release.tag+' first. No processes or files will be removed.':'')+mcpReviewText+(workflowReview?.text||''))!==true)
   return {state:'not_submitted',message:'Approval was declined. Nothing was changed.'};
  if(Date.now()>plan.expires)throw new Error('Approval expired. Nothing was submitted.');
  if(workflowReview){require('./workflow-admission.cjs').approve(workflowReview.grant,plan,session.ownerId);plan.workflowReview=workflowReview.grant;}

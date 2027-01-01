@@ -104,6 +104,8 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  if(!require('./config/agent-binding.cjs').availableForTask(roleConfig,currentTask))
   throw Error('Choose this agent through its assigned team or approved solo route.');
  adapters.assertTaskRole(currentTask,role,adapter.id);
+ const mcpScopePolicy=require('./runtimes/codex-mcp-scope.cjs');
+ const mcpScope=mcpScopePolicy.scopeForTask(roleConfig,currentTask,cwd);
  const sandboxMode=currentTask?.permissionProfilePlan||Object.hasOwn(roleConfig,'permissionProfile')
   ?nativeSandbox.launchSandbox(roleConfig,adapter.id,taskMode,currentTask)
   :adapter.sandboxForRole(role,taskMode);
@@ -111,6 +113,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  if(currentTask&&(currentTask.cancelRequestedAt||currentTask.background&&Date.now()>=Date.parse(currentTask.deadlineAt)))
   throw new Error('Task cancelled or deadline expired before agent startup');
  const retrying=!!rec&&rec.phase!=='exited';
+ if(retrying)mcpScopePolicy.assertRecord(rec,mcpScope);
  const plannedAgent=currentTask?.directoryAgentPlan?.[role];
  if(retrying&&plannedAgent&&rec.agentId!==plannedAgent.id)throw Error('Owned pane belongs to a different agent identity; release it normally before reuse');
  if(retrying&&(!!rec.opencodeV2!==!!v2Task||v2Task&&rec.opencodeV2.taskId!==currentTask.id))
@@ -186,6 +189,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
   // Preserve only a terminal identity returned by this exact fresh allocation.
   if(rootPane?.pane_id===paneId&&rootPane.workspace_id===workspaceId&&rootPane.tab_id===tabId&&
    typeof rootPane.terminal_id==='string'&&rootPane.terminal_id.trim())rec.allocationTerminalId=rootPane.terminal_id;
+  if(mcpScope)rec.mcpScopeBinding=mcpScope.binding;
   if(currentTask?.approvedTeam)rec.teamDispatchTaskId=currentTask.id;
   // Fresh ordinary directory workers receive a receipt-only reporting tool; historical workers keep the text protocol.
   if(currentTask?.directoryWork&&role!=='ceo'&&(adapter.id==='codex'||v2Directory))rec.reportTool=true;
@@ -322,7 +326,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
    }
    // A Codex receipt-only reporting tool requires the exact approved directory
    // task even when no coordinator broker exists (e.g. a solo editor).
-   if(rec.reportTool===true&&adapter.id==='codex')options={...options,task:currentTask};
+   if((rec.reportTool===true||mcpScope)&&adapter.id==='codex')options={...options,task:currentTask};
    return rec.resumeSessionId?adapter.resume(rec,startupTimeoutMs,options):adapter.start(rec,startupTimeoutMs,options);
   },
   {maxSamples:Math.ceil(startupTimeoutMs/3000)+1,

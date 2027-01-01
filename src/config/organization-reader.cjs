@@ -34,7 +34,8 @@ function config() {
        adapter.validateFixedQaOverlay?.(a,c,configPath)))adapter.validateRole(a);
     if(a.instructions!==undefined && (typeof a.instructions!=='string'||!a.instructions||path.isAbsolute(a.instructions)||a.instructions.replaceAll(String.fromCharCode(92),'/').split('/').includes('..')))throw new Error('Instructions must stay within roles directory');
     if(a.mcpSelectionOnly!==undefined && typeof a.mcpSelectionOnly!=='boolean')throw new Error('Invalid MCP selection mode');
-    if(a.mcpSelectionOnly===true && (!a.mcpServers || Object.entries(a.mcpServers).some(([name,value])=>value!==true&&!(value===false&&isProtectedMcpServer(name)))))throw new Error('Invalid selected MCP servers');
+    const scopedMcp=require('./mcp-tool-policy.cjs').validateSelection(a);
+    if(a.mcpSelectionOnly===true && (!a.mcpServers || Object.entries(a.mcpServers).some(([name,value])=>value!==true&&!(value===false&&(isProtectedMcpServer(name)||scopedMcp?.profile.tools.length===0&&name===scopedMcp.server)))))throw new Error('Invalid selected MCP servers');
     if(a.mcpServers && (typeof a.mcpServers!=='object'||Array.isArray(a.mcpServers)||Object.entries(a.mcpServers).some(([k,v])=>!/^[a-zA-Z0-9_-]+$/.test(k)||typeof v!=='boolean')))throw new Error('Invalid MCP server settings');
     if(a.appsEnabled!==undefined&&typeof a.appsEnabled!=='boolean')throw new Error('appsEnabled must be boolean for '+a.role);
     if (adapter.id==='codex'&&!/^[A-Za-z0-9._-]+$/.test(a.model)) throw new Error('Invalid model slug for '+a.role);

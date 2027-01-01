@@ -3688,8 +3688,79 @@ function selectedMcpRuntime(role){
   const picked=get('model').value;
   return roleModelGroups(role).find(group=>group.models.some(m=>m.id===picked))?.runtime||role.harness;
 }
-const internalMcpServer=name=>typeof name==='string'&&['multivision','herdr-session','multivision_ceo','multivision_report','mvreport'].includes(name.toLowerCase());
+const internalMcpServer=name=>typeof name==='string'&&(name.toLowerCase().startsWith('mvscope_')||['multivision','herdr-session','multivision_ceo','multivision_report','mvreport'].includes(name.toLowerCase()));
+let mcpToolReviewGeneration=0;
+function addMcpToolReview(role,servers){
+  const host=get('mcp-assignments'),generation=++mcpToolReviewGeneration;
+  const scope=role.mcpToolSelection;
+  if(scope){const summary=document.createElement('p');summary.textContent='Saved tool scope: '+scope.server+' · '+scope.checkout+' · '+(scope.tools?.map(tool=>tool.name).join(', ')||'No tools (server disabled)');host.append(summary);}
+  const guidance=text=>{const message=document.createElement('p');message.className='muted';message.textContent=text;host.append(message);};
+  if(!roleData.canApply||!settings?.project||settings.historyOnly||settings.projectless){guidance('Open the normal owner dashboard for a registered project to review MCP tools.');return;}
+  if(role.harness!=='codex'||selectedMcpRuntime(role)!=='codex'||savedCapabilities(role).includes('delegate')||role.appsEnabled!==false||roleData.useModelOverrides!==true){guidance('Choose a supported non-delegating Codex agent with apps disabled and model overrides enabled before reviewing tools.');return;}
+  if(role.mcpSelectionOnly!==true){guidance('Save an exact server selection before reviewing individual tools.');return;}
+  const enabled=Object.entries(role.mcpServers||{}).filter(([name,value])=>value===true&&!internalMcpServer(name)).map(([name])=>name);
+  if((!scope&&enabled.length>1)||(scope&&enabled.some(name=>name!==scope.server))){guidance('Disable other ordinary servers and save the selection before reviewing tools.');return;}
+  const candidates=(servers||[]).filter(server=>server.enabled===true&&!internalMcpServer(server.name)&&(scope||enabled.length===0||server.name===enabled[0]));
+  if(!candidates.length){guidance('Refresh MCP inventory and select an enabled registered ordinary server compatible with the saved selection.');return;}
+  const box=document.createElement('section'),heading=document.createElement('h3'),note=document.createElement('p'),label=document.createElement('label'),select=document.createElement('select'),prepare=document.createElement('button'),status=document.createElement('p'),steps=document.createElement('div');
+  box.className='mcp-tool-review';
+  heading.textContent='Review individual MCP tools';note.textContent='This reviews the saved agent configuration and does not save model or capability drafts. Only a verified local credential-free stdio server can be reviewed. Unsupported transports cannot be reviewed. Tool selection does not change native sandbox or approval prompts.';
+  label.textContent='Server';select.setAttribute('aria-label','Server to review');for(const server of candidates)select.append(new Option(server.name,server.name));
+  prepare.type='button';prepare.textContent='Review server transport';status.setAttribute('role','status');box.append(heading,note,label,select,prepare,status,steps);host.append(box);
+  const identity={role:role.role,revision:roleData.revision};
+  const current=()=>generation===mcpToolReviewGeneration&&get('role').value===identity.role&&roleData?.revision===identity.revision;
+  const request=data=>read('/api/mcp-tool-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  let token=null,attempt=0;
+  const invalidate=()=>{attempt++;token=null;steps.replaceChildren();};
+  select.addEventListener('change',invalidate);
+  prepare.addEventListener('click',async()=>{
+    invalidate();if(!current()||busy)return;const activeAttempt=attempt;prepare.disabled=true;status.textContent='Reviewing transport; the server has not started.';
+    try{
+      const server=select.value,result=await request({action:'prepare',role:identity.role,revision:identity.revision,server});
+      if(!current()||attempt!==activeAttempt||server!==select.value)return;
+      if(result.stage!=='transport'||result.role!==identity.role||result.server!==server||typeof result.review!=='string'||typeof result.checkout!=='string'||typeof result.transport?.command!=='string'||!Array.isArray(result.transport.args)||result.transport.args.some(arg=>typeof arg!=='string')||typeof result.transport.cwd!=='string'||!/^[a-f0-9]{64}$/i.test(result.transport.commandSha256||'')||(result.transport.scriptSha256&&!/^[a-f0-9]{64}$/i.test(result.transport.scriptSha256)))throw Error('Transport review is unavailable.');
+      token=result.review;const t=result.transport,details=document.createElement('pre'),start=document.createElement('button'),cancel=document.createElement('button');
+      details.textContent='Checkout: '+result.checkout+'\nCommand: '+String(t.command||'')+'\nArguments: '+JSON.stringify(t.args||[])+'\nWorking directory: '+String(t.cwd||'')+'\nCommand SHA-256: '+String(t.commandSha256||'')+(t.scriptSha256?'\nScript SHA-256: '+t.scriptSha256:'');
+      start.type=cancel.type='button';start.textContent='Start reviewed server and inspect tools';cancel.textContent='Cancel';cancel.onclick=()=>{invalidate();status.textContent='Review cancelled.';};
+      steps.replaceChildren(details,start,cancel);status.textContent='Review the exact transport before starting the server.';
+      start.onclick=async()=>{
+        if(!current()||!token)return;const review=token;token=null;start.disabled=true;status.textContent='Starting reviewed server to inspect its catalog…';
+        try{
+          const catalog=await request({action:'catalog',review});if(!current()||attempt!==activeAttempt||server!==select.value)return;
+          if(catalog.stage!=='catalog'||catalog.role!==identity.role||catalog.server!==server||typeof catalog.review!=='string'||!/^[a-f0-9]{64}$/.test(catalog.catalogFingerprint||'')||!Array.isArray(catalog.tools)||catalog.tools.length>256||new Set(catalog.tools.map(tool=>tool?.name)).size!==catalog.tools.length||catalog.tools.some(tool=>!/^[A-Za-z0-9_.-]{1,128}$/.test(tool?.name||'')||!/^[a-f0-9]{64}$/.test(tool.descriptorFingerprint||'')))throw Error('Catalog review is unavailable.');
+          token=catalog.review;const list=document.createElement('fieldset'),legend=document.createElement('legend'),help=document.createElement('p'),apply=document.createElement('button'),cancelCatalog=document.createElement('button');
+          legend.textContent='Select tools';list.append(legend);help.textContent='One ordinary server is supported. Applying replaces previous broad ordinary server selections. Selecting none disables all ordinary MCP servers. Native sandbox and approval prompts do not change.';
+          for(const tool of catalog.tools){const item=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span');input.type='checkbox';input.value=tool.name;text.textContent=tool.name+(tool.description?' — '+tool.description:'');item.append(input,text);list.append(item);}
+          apply.type=cancelCatalog.type='button';apply.textContent='Apply reviewed tools';cancelCatalog.textContent='Cancel';cancelCatalog.onclick=()=>{invalidate();status.textContent='Review cancelled.';};steps.replaceChildren(help,list,apply,cancelCatalog);status.textContent='Catalog fingerprint: '+catalog.catalogFingerprint;
+          apply.onclick=async()=>{
+            if(apply.disabled||!current()||attempt!==activeAttempt||!token)return;
+            const names=[...list.querySelectorAll('input:checked')].map(input=>input.value);
+            if(names.length>32){status.textContent='Select at most 32 tools.';return;}
+            apply.disabled=true;
+            const accepted=await confirmReview('This replaces prior broad ordinary server selections. Only one ordinary server is supported; an empty selection disables all ordinary MCP servers. Native sandbox and approval prompts remain unchanged.',names,{title:'Apply reviewed tools?',accept:'Apply reviewed tools'});
+            if(!accepted||!current()||attempt!==activeAttempt||!token){if(current()&&attempt===activeAttempt)apply.disabled=false;return;}
+            const reviewToken=token;token=null;cancelCatalog.disabled=true;status.textContent='Applying reviewed tools…';
+            try{
+              const result=await request({action:'apply',review:reviewToken,tools:names});
+              if(!current()||attempt!==activeAttempt)return;
+              if(typeof result.revision!=='string')throw Error('Could not verify the saved scope. Refresh agent settings.');
+              roleData.revision=result.revision;
+              role.mcpToolSelection={server,checkout:resultCheckout,tools:catalog.tools.filter(tool=>names.includes(tool.name)),catalogFingerprint:catalog.catalogFingerprint};
+              role.mcpSelectionOnly=true;
+              role.mcpServers=Object.fromEntries(Object.entries(role.mcpServers||{}).filter(([name,value])=>internalMcpServer(name)&&value===false));
+              if(names.length)role.mcpServers[server]=true;
+              mcpChoices={...role.mcpServers};
+              invalidate();showMcpOptions(role);get('role-status').textContent='Reviewed tools saved.';
+            }catch(error){if(current()&&attempt===activeAttempt){invalidate();status.textContent=error.message;}}
+          };
+        }catch(error){if(current()&&attempt===activeAttempt){invalidate();status.textContent=error.message;}}
+      };
+      const resultCheckout=result.checkout;
+    }catch(error){if(current()&&attempt===activeAttempt){invalidate();status.textContent=error.message;}}finally{if(current())prepare.disabled=false;}
+  });
+}
 function showMcpOptions(role) {
+  mcpToolReviewGeneration++;
   get('mcp-assignments').replaceChildren();
   assignments.clear();
   const runtime=selectedMcpRuntime(role),supported=['codex','opencode'].includes(runtime);
@@ -3708,6 +3779,7 @@ function showMcpOptions(role) {
       item.textContent=server.name+' — '+(internalMcpServer(server.name)?'internal managed':server.enabled?'enabled in profile':'disabled in profile');
       get('mcp-assignments').append(item);
     }
+    addMcpToolReview(role,servers);
     return;
   }
   const byName=new Set((servers||[]).map(server=>server.name));
@@ -3731,10 +3803,11 @@ function showMcpOptions(role) {
       control.append(new Option('Inherit ('+(server.enabled?'enabled':'disabled')+')',''),new Option('Enable','true'),new Option('Disable','false'));
     }
     control.value=Object.hasOwn(mcpChoices,name)?String(mcpChoices[name]):role.mcpSelectionOnly?'false':'';
-    control.disabled=!roleData.canApply;
+    control.disabled=!roleData.canApply||!!role.mcpToolSelection;
     assignments.set(name,control);
     get('mcp-assignments').append(caption,control);
   }
+  addMcpToolReview(role,servers);
 }
 function currentMcpChoices() {
   const choices={...mcpChoices};
@@ -3927,8 +4000,8 @@ function readRoleChange(){
     get('role-status').textContent = 'Choose a verified model and effort.';
     return;
   }
-  const selectedMcpServers=role.harness==='codex'&&role.mcpSelectionOnly&&codexMcpInventory()?.servers?selectedMcpNames():undefined;
-  const mcpOverrides=role.harness==='codex'&&!role.mcpSelectionOnly&&codexMcpInventory()?.servers?reviewedMcpOverrides():undefined;
+  const selectedMcpServers=!role.mcpToolSelection&&role.harness==='codex'&&role.mcpSelectionOnly&&codexMcpInventory()?.servers?selectedMcpNames():undefined;
+  const mcpOverrides=!role.mcpToolSelection&&role.harness==='codex'&&!role.mcpSelectionOnly&&codexMcpInventory()?.servers?reviewedMcpOverrides():undefined;
   const mcpServers=selectedMcpServers ? Object.fromEntries(selectedMcpServers.map(name=>[name,true])) : currentMcpChoices();
   const draft = { role: role.role, harness: role.harness, permissionProfile:role.permissionProfile, capabilities:selectedAgentCapabilities(), model, effort: get('effort').value, mcpServers, action,
     ...(selectedMcpServers ? {selectedMcpServers,mcpSelectionOnly:true} : {}),...(mcpOverrides ? {mcpOverrides} : {}) };
