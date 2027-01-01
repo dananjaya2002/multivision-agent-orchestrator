@@ -292,6 +292,13 @@
       </section>
     </section>
     <section class="card diagnostics-card" data-settings-panel="preferences" hidden aria-labelledby="mv-settings-title">
+      <section id="appearance-settings" hidden aria-labelledby="appearance-title">
+        <h2 id="appearance-title">Appearance</h2>
+        <label for="appearance-palette">Palette</label>
+        <select id="appearance-palette"><option value="indigo">Indigo</option><option value="green">Green</option></select>
+        <div id="appearance-scheme-field" hidden><label for="appearance-scheme">Color scheme</label><select id="appearance-scheme"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
+        <p id="appearance-status" role="status"></p>
+      </section>
       <div id="ceo-broker-settings" hidden>
         <h2 id="approval-title" tabindex="-1">Approval profiles</h2>
         <p class="muted" id="ceo-broker-help">Routine applies to new tasks only. Native approvals, task scope, file access and sandbox permissions remain unchanged. Unknown commands still ask.</p>

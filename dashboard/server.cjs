@@ -174,7 +174,7 @@ async function unboundOwnerRequest(request,response,url,match){
     canSubmit:false,allProjectHistory:true,historyOnly:true,projectless:true,canRunDiagnostics:true,
     ceoBrokerApprovals:cfg&&common.CONFIG_PATH===organization&&canEditAgents(null)
       ?roleSettings.ceoBrokerApprovalStatus(organization,true):null,
-    canUseSettings:false,canArchiveTasks:true,canCheckCliHooks:true,canReviewSetup:canReviewSetup(),canOpenHerdr:canOpenHerdr(),herdrTabUnavailable:herdrTabUnavailable(),canStartHerdr:canStartHerdr(),sampleRoles:[]});
+    canUseSettings:false,canUseAppearance:true,canArchiveTasks:true,canCheckCliHooks:true,canReviewSetup:canReviewSetup(),canOpenHerdr:canOpenHerdr(),herdrTabUnavailable:herdrTabUnavailable(),canStartHerdr:canStartHerdr(),sampleRoles:[]});
   if(url.pathname==='/api/workspaces')return reply(await require('./workspace-inventory.cjs').managedWorkspaceInventory(common.readState(),common.localOwnerId()));
   if(url.pathname==='/api/diagnostics'){
     const kind=url.searchParams.get('check');
@@ -248,6 +248,21 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   if(resetShuttingDown){response.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Application reset completed. Run multivision to start again.'}));return;}
+  // Appearance is a narrow local-owner preference, including projectless
+  // dashboards. It cannot edit agent settings, projects or task permissions.
+  if(url.pathname==='/api/dashboard-appearance'){
+    const reply=(data,status=200)=>response.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data));
+    if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private owner dashboard.'},403);
+    if(url.search)return reply({error:'Appearance does not accept URL parameters.'},400);
+    const ui=require('./configuration.cjs'),owner=common.localOwnerId();
+    try{
+      const enrollment=ownerMode==='unbound'?null:profile();
+      const verify=state=>{if(common.localOwnerId()!==owner||enrollment&&(profile(state).id!==enrollment.id||profile(state).ownerId!==owner))throw ui.failure('Dashboard owner changed.',403);};
+      if(request.method==='GET'){const state=common.readState();verify(state);return reply(ui.appearance(state,owner));}
+      const body=await readJson(request);
+      return reply(await withState(state=>{verify(state);return ui.saveAppearance(state,owner,body);}));
+    }catch(error){return reply({error:[400,403,409].includes(error.status)?error.message:'Appearance could not be verified. Refresh and try again.'},[400,403,409].includes(error.status)?error.status:409);}
+  }
   // A resource refresh reads only. It is intentionally outside the mutation
   // serialization gate so overlapping authorized reads can share one scan
   // without delaying unrelated task polling. Recheck the owner before reply.
@@ -1209,6 +1224,7 @@ const server = http.createServer(async (request, response) => {
           canCheckCliHooks:!!ownerToken&&ownerMode!=='preview',canReviewSetup:canReviewSetup(),
           canStartHerdr:canStartHerdr(),
           canUseSettings:!!ownerToken&&ownerMode!=='preview',
+          canUseAppearance:!!ownerToken&&['edit','overview'].includes(ownerMode),
           sampleRoles:ownerToken&&ownerMode==='edit'&&canSubmit?cfg.agents.filter(a=>(a.harness||'codex')==='codex'&&['ceo','notetaker','cto','security','devops'].includes(a.role)).map(a=>a.role):[],
           herdrTabUnavailable:herdrTabUnavailable(),
           ceoBrokerApprovals:ownerToken&&common.CONFIG_PATH===organization
@@ -1377,6 +1393,24 @@ function startDashboard(options = {}) {
       mayRun:()=>server.listening&&!busy});
     server.once('listening',()=>idleCleanup.start());server.once('close',()=>idleCleanup.stop());
   }
+  // Enroll only normal local owner dashboards. The control receipt cannot
+  // authorize browser requests or terminate any other process. Older instances
+  // remain manual-close blockers. Never enroll an alternate configuration.
+  if(ownerToken&&process.platform==='win32'&&!process.env.HSO_DATA_DIR&&!process.env.HSO_CONFIG&&!process.env.HSO_TEST_MODE){
+    server.once('listening',()=>{
+      try{
+        const owner=common.localOwnerId();
+        const controller=require('../src/setup/dashboard-control.cjs').createDashboardControl({data:common.DATA_DIR,root:common.ROOT,owner});
+        const enrollment=controller.register({mode:ownerMode,mayClose:()=>{
+          const entries=require('../src/setup/integration-blockers.cjs').recordedSessions(common.readState(),common.runnerActive);
+          return server.listening&&!busy&&idleCleanup?.status().running!==true&&common.localOwnerId()===owner&&
+            !!entries&&entries.every(row=>row.reasons.every(reason=>reason==='retained_agent'));
+        },close:()=>{console.log('Closing this dashboard at the reviewed removal request.');server.close();}});
+        const timer=setInterval(enrollment.poll,1000);timer.unref();
+        server.once('close',()=>{clearInterval(timer);enrollment.dispose();});
+      }catch{console.warn('[!] Automatic dashboard close is unavailable; close this dashboard from its own terminal before removal.');}
+    });
+  }
   started = true;
   server.listen(0, '127.0.0.1', () => {
     const url = 'http://127.0.0.1:' + server.address().port;
@@ -1385,6 +1419,7 @@ function startDashboard(options = {}) {
       const paint = (code, text) => color ? '\x1b[' + code + 'm' + text + '\x1b[0m' : text;
       console.log('MultiVision dashboard | ' + (ownerMode==='unbound'?'All tasks':ownerMode==='overview'?'All projects':ownerProject));
       console.log('Mode: ' + (ownerMode === 'preview' ? 'Preview' : ['overview','unbound'].includes(ownerMode)?'Normal (task overview)':'Normal'));
+      if(initialView)console.log('View: '+(initialView==='connections'?'AI Connections':'Role Compatibility')+' (terminal status: multivision '+initialView+' --status)');
       console.log(paint(32, '[OK]') + ' Ready on this computer');
       console.log('Open privately: ' + paint(36, url + '/' + (initialView?'?view='+initialView:'') + '#k=' + ownerToken));
     } else {

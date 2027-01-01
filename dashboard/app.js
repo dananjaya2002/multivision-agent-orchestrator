@@ -1,5 +1,6 @@
 'use strict';
 const get = id => document.getElementById(id);
+let appearanceSnapshot=null;
 function bindTheme() {
   if(typeof document==='undefined'||typeof matchMedia!=='function')return;
   const button=get('theme-toggle');
@@ -20,6 +21,7 @@ function bindTheme() {
   system.addEventListener('change',render);
   button.addEventListener('click',()=>{
     const colorScheme=document.documentElement.dataset.scheme==='dark'?'light':'dark';
+    if(settings?.canUseAppearance){void saveAppearance({colorScheme});return;}
     if(!settings?.canUseSettings)return apply(colorScheme);
     run(async()=>{
       if(!dashboardPrefs)throw Error('Refresh Settings before changing the color scheme.');
@@ -506,11 +508,18 @@ function taskTitle(goal) {
 function activityModel(task) {
   const monitoring = task.monitoring || {};
   const members = new Map();
-  if (task.dashboard?.ceo_dispatched) members.set('ceo',{role:'ceo',harness:task.dashboard.ceo_runtime,recorded_status:'dispatched'});
+  const ceoStatus=task.dashboard?.ceo_status;
+  const terminal=['reported','completed','failed','cancelled','incomplete'].includes(task.state ?? task.status);
+  if (task.dashboard?.ceo_dispatched || ceoStatus) members.set('ceo',{
+    role:'ceo',harness:task.dashboard?.ceo_runtime,
+    recorded_status:ceoStatus || (terminal?'unknown':'dispatched')
+  });
   for (const agent of monitoring.roles || []) {
     if (agent.recorded_status || agent.attempt_count || agent.current_report_read || agent.allocation==='released')
       members.set(agent.role,agent);
   }
+  if (members.has('ceo') && ceoStatus) members.set('ceo',{...members.get('ceo'),recorded_status:ceoStatus});
+  else if (terminal && members.get('ceo')?.recorded_status==='dispatched') members.set('ceo',{...members.get('ceo'),recorded_status:'unknown'});
   if (monitoring.active && monitoring.live?.status==='observed') {
     for (const agent of monitoring.live.agents || []) {
       if (agent.live_status==='unallocated') continue;
@@ -1805,10 +1814,37 @@ get('idle-cleanup-form').addEventListener('submit',event=>{
 });
 async function loadDashboardPreferences(){
   configureExtraControls(settings?.canUseSettings===true);
+  if(settings?.canUseAppearance)await loadAppearance();
   if(!settings?.canUseSettings)return;
   try{renderDashboardPreferences(await read('/api/dashboard-preferences'));}
   catch(error){get('preferences-status').textContent=error.message;}
 }
+function renderAppearance(data){
+  if(!data||!['indigo','green'].includes(data.palette)||!['system','light','dark'].includes(data.colorScheme)||typeof data.revision!=='string')throw Error('Appearance is unavailable. Refresh Settings.');
+  appearanceSnapshot=data;
+  document.documentElement.dataset.palette=data.palette;
+  get('appearance-palette').value=data.palette;
+  get('appearance-scheme').value=data.colorScheme;
+  get('appearance-scheme-field').hidden=!!settings?.canUseSettings;
+  get('appearance-settings').hidden=false;
+  applyScheme?.(data.colorScheme);
+}
+async function loadAppearance(){
+  try{renderAppearance(await read('/api/dashboard-appearance'));get('appearance-status').textContent='';}
+  catch(error){get('appearance-settings').hidden=true;get('preferences-status').textContent=error.message;}
+}
+async function saveAppearance(change){
+  if(!settings?.canUseAppearance||!appearanceSnapshot||busy)return;
+  await run(async()=>{
+    try{
+      renderAppearance(await settingsPost('/api/dashboard-appearance',{revision:appearanceSnapshot.revision,...change}));
+      if(dashboardPrefs)dashboardPrefs=await read('/api/dashboard-preferences');
+      get('appearance-status').textContent='Appearance saved.';
+    }catch(error){await loadAppearance();get('appearance-status').textContent=error.message;}
+  });
+}
+get('appearance-palette').addEventListener('change',event=>void saveAppearance({palette:event.target.value}));
+get('appearance-scheme').addEventListener('change',event=>void saveAppearance({colorScheme:event.target.value}));
 function settingsPost(url,data){
   return read(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 }
@@ -1876,6 +1912,7 @@ get('dashboard-preferences').addEventListener('submit',event=>{
       const theme=get('dashboard-theme').value,notifications=Object.fromEntries(['attention','failed','completed'].map(key=>[key,get('notice-'+key).checked]));
       const colorScheme=get('dashboard-color-scheme').value;
       renderDashboardPreferences(await settingsPost('/api/dashboard-preferences',{revision:dashboardPrefs.revision,theme,notifications,colorScheme}));
+      if(settings?.canUseAppearance)await loadAppearance();
       status.textContent='';
     notify('Preferences saved');
     }catch(error){status.textContent=error.message;}

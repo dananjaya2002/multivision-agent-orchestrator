@@ -283,3 +283,33 @@ test('package removal rechecks recorded work after asynchronous process inventor
  await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>({sessions:{a:settled}}),
   processCount:async()=>null}),/verify/i);
 });
+
+test('guided removal may cancel reviewed safe-blocker cleanup before any removal prompts',async t=>{
+ const {opts,calls,root}=fixture(t,[]);
+ opts.idle=async()=>{throw Error('Close other dashboards first')};
+ opts.prepareRemoval=async()=>{calls.push('review declined');return 'cancelled';};
+ assert.deepEqual(await guidedRemove([],opts),{cancelled:true});
+ assert.ok(calls.includes('review declined'));
+ assert.ok(!calls.some(x=>typeof x==='string'&&/Disconnect Codex|Remove Herdr|Remove MultiVision[?]/.test(x)));
+ assert.ok(!calls.some(Array.isArray));
+ assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
+});
+
+test('guided removal re-runs original idle guard after reviewed cleanup; unresolved blockers prevent uninstall',async t=>{
+ for(const clear of [false,true]){
+  const {opts,calls,root}=fixture(t,['n','y']);
+  let closed=false;
+  opts.idle=async()=>{calls.push('strict idle guard');if(!closed)throw Error('Close other dashboards first');};
+  opts.prepareRemoval=async()=>{calls.push('reviewed cleanup');closed=clear;return 'attempted';};
+  if(clear){
+   assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:false});
+   assert.ok(calls.indexOf('strict idle guard')<calls.indexOf('reviewed cleanup'));
+   assert.ok(calls.filter(x=>x==='strict idle guard').length>=2);
+  }else{
+   await assert.rejects(guidedRemove([],opts),/Close other dashboards first/);
+   assert.ok(calls.includes('reviewed cleanup'));
+   assert.ok(!calls.some(Array.isArray));
+   assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
+  }
+ }
+});

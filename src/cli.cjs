@@ -16,8 +16,10 @@ Getting started
   dashboard preview [PROJECT]          Inspect without saving or submitting tasks
 
 Connections and diagnostics
-  connections [PROJECT]              Open the Connections dashboard view (not terminal status)
+  connections [PROJECT]              Open the Connections dashboard view
+  connections --status [--json]       Show basic terminal connection status
   role-tests [PROJECT]               Open the Role Compatibility dashboard view
+  role-tests --status [--json]        Show recorded compatibility results
   ceo-rehearsal --run                Run the local OpenCode coordination check
   compatibility codex prepare        Prepare a separate managed Codex test login
   setup status [--json | --text]      Show integration status
@@ -130,7 +132,7 @@ async function main(){
  require('./setup/herdr-path.cjs').addManagedHerdrToProcessPath();
  if(op==='remove'){
   const removal=await require('./setup/npm-remove.cjs').guidedRemove(process.argv.slice(3));
-  console.log(removal.cancelled?'\nRemoval cancelled.':'  [OK] MultiVision removed\n\nRemoval complete. Project data retained.');
+  console.log(removal.cancelled?'\nRemoval cancelled.':'  [OK] MultiVision removed\n\nRemoval complete. Project files retained.'+(removal.dataRemoved?' Reviewed application data removed.':' MultiVision application data kept.'));
   return;
  }
  if(op==='update'){
@@ -192,6 +194,10 @@ async function main(){
  }
  else if(op==='ceo-rehearsal'){
   process.exitCode=await require('./setup/ceo-rehearsal.cjs').run(process.argv.slice(3));
+  return;
+ }
+ else if(['connections','role-tests'].includes(op)&&id==='--status'){
+  process.exitCode=await require('./diagnostics/cli-connection-status.cjs').run(op,[id,...rest]);
   return;
  }
  else if(op==='dashboard'||op==='connections'||op==='role-tests'||op===undefined){

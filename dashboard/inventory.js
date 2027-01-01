@@ -367,7 +367,7 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
     identity.append(node('summary','Workspace ID'),node('code',session.name+' / '+w.id));
     if(!allowed||reason)item.querySelector('.resource-copy').append(
       node('small',saved?'Review required':allowed?'Check agents':'Protected','resource-flag'));
-    actions(item,reason||(!allowed&&!saved?button.title:''),identity,button);
+    actions(item,reason||(!allowed&&!saved?button.title:saved?'Review saved ownership before closing.':allowed?'Available to review; closing requires confirmation.':''),identity,button);
     for(const agent of agents)renderAgent(item,agent,session,agentsKnown);
     parent.append(item);
   }
@@ -406,7 +406,7 @@ function mountInventory({get, read, run, canShowHerdr, settingsPost, uiButton, i
       options.append(node('summary','Stop options'),stop,stopAll);
       buttons.push(options);
     }else buttons.push(stop);
-    actions(item,verified?(stop.disabled?stop.title:''):'Refresh to verify this session.',...buttons);
+    actions(item,verified?(stop.disabled?stop.title:'Available to review; stopping requires confirmation.'):'Inventory is incomplete or unverified. Refresh to check this session before taking action.',...buttons);
     for(const w of spaces)renderWorkspace(item,w,session,verified,teams);
     tree.append(item);
   }
