@@ -231,9 +231,9 @@ test('a new Codex connection after an absent review blocks all removal',async t=
 
 
 test('app data cleanup is separate, default keep, and runs only after successful npm removal',async t=>{
- for(const [replies,remove,review] of [[[''],false,false],[['y'],false,false],[['YES'],false,false],[['DELETE MULTIVISION DATA'],false,false],[['n',''],false,true],[['N','yes'],false,true],[['no','DELETE MULTIVISION DATA'],true,true],[['n','DELETE MULTIVISION DATA'],true,true]]){
+ for(const [replies,remove,review] of [[[''],false,false],[['y'],false,false],[['YES'],false,false],[['yes'],false,false],[['n',''],false,true],[['n','no'],false,true],[['n','y'],false,true],[['n','DELETE MULTIVISION DATA'],false,true],[['no','yes'],true,true],[['N','YES'],true,true]]){
   const {opts,calls,root,saved}=fixture(t,['n','y',...replies]);
-  const app={root:'fixture-app-data',selected:['state.json','setup'],preserved:['worktrees']};
+  const app={root:'fixture-app-data',selected:['state.json','setup','capability-edit-aaaaaaaaaa','capability-test-workspace','end-bbbbbbbbbb.pending','reports','events.jsonl','dashboard-background','connection-cache'],preserved:['worktrees','unrecognized-project']};
   opts.reviewApplicationData=async()=>app;
   opts.cleanupApplicationData=async reviewed=>{
    assert.equal(reviewed,app);
@@ -244,10 +244,18 @@ test('app data cleanup is separate, default keep, and runs only after successful
   assert.equal(result.dataRemoved===true,remove);
   assert.equal(calls.includes('data cleaned'),remove);
   assert.ok(calls.includes('Keep MultiVision application data? [Y/n] '));
-  assert.equal(calls.some(x=>typeof x==='string'&&x.includes('Type DELETE MULTIVISION DATA')),review);
+  assert.equal(calls.some(x=>typeof x==='string'&&x.includes('Type yes to permanently delete')),review);
+  if(review){
+   const output=calls.filter(x=>typeof x==='string').join('\n');
+   assert.match(output,/Settings and task history/);
+   assert.match(output,/Compatibility test data/);
+   assert.match(output,/Reports and diagnostics/);
+   assert.match(output,/Project files and worktrees/);
+   assert.doesNotMatch(output,/capability-edit-aaaaaaaaaa|end-bbbbbbbbbb\.pending|state\.json|unrecognized-project/);
+  }
   assert.equal(fs.readFileSync(saved,'utf8'),'retain');
  }
- const {opts,calls}=fixture(t,['n','y','DELETE MULTIVISION DATA']);
+ const {opts,calls}=fixture(t,['n','y','n','yes']);
  opts.run=async()=>{throw Error('npm failed');};
  opts.reviewApplicationData=async()=>assert.fail('must not review cleanup after failed uninstall');
  opts.cleanupApplicationData=async()=>assert.fail('must not delete data after failed uninstall');

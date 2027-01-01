@@ -305,11 +305,21 @@ async function guidedRemove(args,{
     }
     write('Optional local data cleanup (permanent)');
     write('  Location: '+data.root);
-    write('  Delete: '+data.selected.join(', '));
-    write('  Keep: '+(data.preserved.join(', ')||'unrelated projects and independent integrations'));
-    write('  Close Herdr first. Existing project files and worktrees are not deleted.');
-    const consent=await ask('Type DELETE MULTIVISION DATA to permanently delete the reviewed data; Enter keeps it: ');
-    if(consent==='DELETE MULTIVISION DATA'){
+    // Summarize the already-reviewed selection only; never use these labels
+    // to decide which files may be removed.
+    const groups=[
+     ['Settings and task history',/^(setup|state\.json|capability\.key|reset-backups|end-[a-f0-9]{10}\.pending)$/],
+     ['Compatibility test data and test workspaces',/^(capability-|managed-codex-compatibility$|opencode-v2-pilot$|opencode-demo$)/],
+     ['Reports and diagnostics',/^(reports|diagnostics|events\.jsonl|cleanup-latest\.json|cleanup\.jsonl(?:\.1)?)$/],
+     ['Connection caches and dashboard data',/^(connection-cache|clients|dashboard-control|dashboard-background)$/]
+    ];
+    const labels=groups.filter(([,pattern])=>data.selected.some(name=>pattern.test(name))).map(([label])=>label);
+    if(data.selected.some(name=>!groups.some(([,pattern])=>pattern.test(name))))labels.push('Other reviewed application data');
+    write('  Permanently delete: '+labels.join('; ')+'.');
+    write('  Keep: Project files and worktrees, checkout archives, user artifacts and unrecognized data.');
+    write('  Close Herdr first. This cleanup cannot be undone.');
+    const consent=await ask('Type yes to permanently delete the reviewed application data; Enter keeps it: ');
+    if(/^yes$/i.test(consent||'')){
      await cleanupApplicationData(data);
      write('  [OK] Reviewed MultiVision application data removed. Reinstallation will use fresh settings.');
      return {...outcome,dataRemoved:true};
