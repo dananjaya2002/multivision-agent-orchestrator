@@ -54,11 +54,12 @@ function selectDirectoryTeam(state,owner,config,teamId,soloId){
  const coordinatorRole=members.find(m=>m.id===team.coordinator)?.sourceRole;
  return {id:team.id,name:team.name,coordinator:team.coordinator,members,...(coordinatorRole?{coordinatorRole}:{})};
 }
-function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
+function directoryPlan(config,requiredRoles=[],team=null,{git=false,readOnly=false}={}){
  config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
  const profiles=require('../config/capability-policy.cjs');
  const allowed=agent=>team?team.members.some(m=>m.role===agent.role):agent.directoryOnly!==true;
  if(team?.soloId){
+  if(readOnly)throw Error('The read-only directory route requires a delegating team.');
   const [agent]=config.agents.filter(allowed);
   if(team.members.length!==1||soloReason(config,agent)||require('../config/agent-binding.cjs').rosterId(agent.role)!==team.soloId||
      requiredRoles.length)throw Error('Solo work accepts only the selected editor.');
@@ -67,13 +68,18 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
  }
  requiredRoles=resolveRequestedRoles({...config,agents:config.agents.filter(allowed)},requiredRoles);
  const nativeSupported=agent=>runtimePolicy.supports(config,agent,{git});
- const supported=agent=>allowed(agent)&&nativeSupported(agent);
+ const supported=agent=>allowed(agent)&&nativeSupported(agent)&&(!readOnly||agent.role==='ceo'||(agent.harness||'codex')==='codex'&&profiles.capabilitiesFor(agent).length===1&&profiles.capabilitiesFor(agent)[0]==='read');
  runtimePolicy.assertLimits(config.agents.filter(supported));
- if(team&&config.agents.some(a=>allowed(a)&&!nativeSupported(a)))throw Error('A selected team member has no supported native directory workflow. Review its capabilities and runtime; no task was submitted.');
+ if(!readOnly&&team&&config.agents.some(a=>allowed(a)&&!nativeSupported(a)))throw Error('A selected team member has no supported native directory workflow. Review its capabilities and runtime; no task was submitted.');
  for(const [role,capability] of [['ceo','delegate']]){
   const agent=config.agents.find(a=>a.role===role);
   if(!agent||!supported(agent)||!profiles.capabilitiesFor(agent).includes(capability))
    throw new Error('General directory work for the assigned '+role+' runtime is not verified. Select a supported native Codex assignment or wait for that runtime support; no task was submitted.');
+ }
+ if(readOnly){
+  if(!config.agents.some(a=>a.role!=='ceo'&&supported(a)))throw Error('The assigned team has no supported read-only agent. Nothing was submitted.');
+  if(requiredRoles.some(role=>role==='ceo'||!config.agents.some(a=>a.role===role&&supported(a))))throw Error('An explicitly requested specialist is unavailable for this read-only directory workflow.');
+  return {implementation:false,testing:false,directory_work:true,required_roles:[...requiredRoles].sort(),excluded_roles:config.agents.filter(a=>a.role!=='ceo'&&!supported(a)).map(a=>a.role).sort()};
  }
  if(!config.agents.some(a=>a.role!=='ceo'&&supported(a)&&profiles.capabilitiesFor(a).includes('edit')))throw new Error('The assigned team has no supported edit-capable agent. Nothing was submitted.');
  const checkers=config.agents.filter(a=>supported(a)&&runtimePolicy.independentChecker(a)).map(a=>a.role).sort();
@@ -86,11 +92,20 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false}={}){
  return {implementation:true,testing,directory_work:true,...(testing?{testing_optional:true,...(candidates.length>1?{testing_roles:candidates}:{testing_role:candidates[0]})}:{}),required_roles:[...requiredRoles].sort(),
   excluded_roles:config.agents.filter(a=>a.role!=='ceo'&&(!supported(a)||!testing&&profiles.capabilitiesFor(a).every(cap=>cap==='test'))).map(a=>a.role).sort()};
 }
-function directoryBinding(config,requiredRoles=[],team=null,{git=false}={}){
+function directoryBinding(config,requiredRoles=[],team=null,{git=false,readOnly=false}={}){
  config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
- const scope=directoryPlan(config,requiredRoles,team,{git});
+ const scope=directoryPlan(config,requiredRoles,team,{git,readOnly});
  return JSON.stringify({scope,filePolicy:require('../config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,profiles:require('../config/capability-policy.cjs').plan(config),
   routine:require('../config/capability-approvals.cjs').plan(config),
   models:require('../config/agent-identity.cjs').directoryRoster(config,scope,team),team,git,overrides:config.useModelOverrides});
 }
-module.exports={soloReason,selectDirectoryTeam,directoryPlan,directoryBinding,resolveRequestedRoles};
+function directoryReadiness(state,owner,config,teamId){
+ let directoryReady=false,readOnlyReady=false;
+ try{
+  const selected=selectDirectoryTeam(state,owner,config,teamId);
+  try{directoryPlan(config,[],selected);directoryReady=true;}catch{}
+  try{directoryPlan(config,[],selected,{readOnly:true});readOnlyReady=true;}catch{}
+ }catch{}
+ return {directoryReady,readOnlyReady};
+}
+module.exports={soloReason,selectDirectoryTeam,directoryPlan,directoryBinding,resolveRequestedRoles,directoryReadiness};

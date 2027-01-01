@@ -47,7 +47,7 @@ function normalize(input,allowEdits,configuredRoles){
  if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!keys.has(k))||!own(input,'implementation')||!own(input,'testing')||typeof input.implementation!=='boolean'||typeof input.testing!=='boolean')throw new Error('task_scope requires explicit implementation and testing booleans and known fields');
  const known=configuredRoles===undefined?null:new Set(configuredRoles);
  const required=roleList(input.required_roles,'required_roles',known),excluded=roleList(input.excluded_roles,'excluded_roles',known);
- if(own(input,'directory_work')&&(input.directory_work!==true||!input.implementation||input.opencode_read||input.opencode_edit))
+ if(own(input,'directory_work')&&(input.directory_work!==true||!input.implementation&&input.testing||input.opencode_read||input.opencode_edit))
   throw new Error('Invalid private directory-work scope.');
  if(input.implementation&&!input.directory_work&&!required.includes('engineer'))required.push('engineer');
  if(own(input,'testing_optional')&&(input.testing_optional!==true||!input.testing||!input.implementation||input.opencode_read||input.opencode_edit))throw new Error('Optional testing is restricted to normal directory implementation.');

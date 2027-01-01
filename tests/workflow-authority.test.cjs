@@ -125,3 +125,39 @@ test('custom verifier is required only by the reviewed objective and cannot be r
   }
  }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });
+test('owner-reviewed current-folder inspection uses only selected read-only agents and private artifacts',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),cfg=JSON.parse(original);
+ cfg.agents=[{role:'lead',capability:'delegate',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'ceo.md'},
+  {role:'researcher',capability:'read',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'notetaker.md'},
+  {role:'maker',capability:'edit',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'engineer.md'}];
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(cfg));
+ try{
+  const owner=c.localOwnerId(),catalog=require('../src/config/team-catalog.cjs'),lead=catalog.rosterId('lead'),researcher=catalog.rosterId('researcher'),maker=catalog.rosterId('maker'),teamId='ab123456ab123456';
+  await c.withState(state=>{state.dashboardAgentPlans={...state.dashboardAgentPlans,[owner]:{agents:[],teams:[{id:teamId,name:'Research team',mode:'delegating',agents:[lead,researcher,maker],coordinator:lead}],defaultTeamEnabled:false}};});
+  const folder=path.join(root,'research-directory');fs.mkdirSync(folder);fs.writeFileSync(path.join(folder,'sample.txt'),'Synthetic reference\n');const id='workflow_directory_readonly_123';await manager.registerSession({session_id:id,cwd:folder});
+  const models=async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),goal='Inspect the reference and report findings without making changes.';
+  const denied=await here.workHere(id,goal,async message=>{assert.match(message,/read.only/i);return false;},models,[researcher],teamId,undefined,undefined,{readOnly:true});
+  assert.equal(denied.state,'not_submitted');assert.equal(c.readState().sessions[id].tasks.length,0);
+  const accepted=await here.workHere(id,goal,async message=>{assert.match(message,/read.only/i);return true;},models,[researcher],teamId,undefined,undefined,{readOnly:true});
+  assert.equal(accepted.state,'queued');const task=c.readState().sessions[id].tasks[0],scope=require('../src/tasks/task-scope.cjs'),profile=require('../src/config/permission-profiles.cjs'),coord=require('../src/config/task-coordinator.cjs'),workspace=require('../src/tasks/task-workspace.cjs');
+  assert.equal(task.mode,'read_only');assert.equal(task.allowFileEdits,false);assert.equal(task.artifactStorage,'private_read_only');assert.equal(task.checkoutMode,'direct');assert.ok(task.approvedAt);assert.equal(task.gitCheckpoint,null);
+  assert.deepEqual(Object.keys(task.directoryAgentPlan).sort(),['ceo','researcher']);assert.equal(scope.testing(task),false);assert.equal(scope.allowed(task,'maker'),false);assert.deepEqual(scope.assignmentIdentity(task,'researcher'),{agentId:researcher,purpose:'read'});
+  const selected=coord.forTask(c.config(),task);for(const role of ['ceo','researcher'])assert.equal(profile.launchSandbox(selected.agents.find(a=>a.role===role),'codex',task.mode,task),'read-only');
+  assert.match(scope.scopeText(task),/read.only/i);assert.doesNotMatch(scope.scopeText(task),/Delegate requested creation and edits/);
+  assert.equal(workspace.resolve(task).path,folder);assert.ok(!task.artifactPath.startsWith(folder+path.sep));assert.deepEqual(fs.readdirSync(folder),['sample.txt']);assert.equal(fs.readFileSync(path.join(folder,'sample.txt'),'utf8'),'Synthetic reference\n');
+  assert.throws(()=>scope.assignmentIdentity(task,'maker'));assert.throws(()=>workspace.resolve({...task,allowFileEdits:true}));
+  for(const change of [t=>delete t.taskScope,t=>delete t.directoryReadOnly,t=>t.directoryAgentPlan.researcher.capabilities=['read','edit'],t=>t.directoryCapabilityPlan.researcher=['edit'],t=>t.directoryAgentPlan.researcher.id=t.directoryAgentPlan.ceo.id,t=>t.directoryAgentPlan.researcher.runtime='opencode']){
+   const changed=structuredClone(task);change(changed);assert.throws(()=>scope.allowed(changed,'researcher'));assert.throws(()=>workspace.resolve(changed));
+  }
+  // Parse a disposable synthetic native transcript through the actual evidence
+  // collector and report history. No Codex process or tool was launched.
+  const A=require('../src/assignments/assignment-evidence.cjs'),T=require('../src/assignments/assignment-attempts.cjs'),M=require('../src/tasks/task-milestones.cjs'),F=require('./execution-fixture.cjs'),R=require('../src/tasks/report-files.cjs'),crypto=require('node:crypto');
+  const at=new Date().toISOString(),assignmentId=crypto.randomBytes(12).toString('hex'),worker={name:'synthetic-researcher',paneId:'pane-researcher',workspaceId:'workspace',initializationToken:'ROLE_READY_'+crypto.randomBytes(6).toString('hex'),codexSessionId:crypto.randomUUID(),cwd:folder,agentId:researcher,harness:'codex',phase:'ready',projectIdentity:task.projectIdentity,checkoutIdentity:task.checkoutIdentity,permissionProfileIdentity:task.permissionProfilePlan.researcher,sandboxMode:'read-only'};
+  assert.throws(()=>A.start(task,'maker',assignmentId,null,at),/excluded/);
+  T.begin(task,'researcher',assignmentId,'delegate',at);A.start(task,'researcher',assignmentId,null,at);task.specialists=['researcher'];task.assignmentWorkers={researcher:{...worker,assignmentId}};
+  const final='The reference contains the synthetic sample. No files changed.\nHERDR_ASSIGNMENT_RESULT '+assignmentId+':{"outcome":"completed","requests":[]}',prompt='TASK '+task.id+' / PROJECT '+task.projectKey+' / ROLE researcher / MODE read_only\nCURRENT ASSIGNMENT ID: '+assignmentId+'.',codexHome=path.join(root,'read-only-codex-fixture');fs.mkdirSync(codexHome);
+  F.write(codexHome,worker,[...F.initial(worker),...F.turn(worker,task,assignmentId,prompt,final,[])]);const captured=require('../src/evidence/qa-transcript.cjs').assignmentFinal(worker,task,'researcher',codexHome);assert.equal(captured,final);
+  assert.equal(A.parseCapturedReport(task,'researcher',final.replace('"requests":[]','"requests":[],"qa":{"passed":true,"commands":["node --test"],"exitCodes":[0]}'),null,null),null);
+  const report=A.parseCapturedReport(task,'researcher',captured,null,captured);assert.ok(report);const reportFile=R.workerCapture(task,'researcher',captured);task.workerReports={researcher:reportFile};task.reportsRead={researcher:at};task.delegations.researcher='done';assert.equal(A.record(task,'researcher',report,null,at),true);T.record(task,'researcher',report,captured,reportFile,null,at);assert.equal(A.completed(task,'researcher'),true);assert.deepEqual(M.completionGaps(task),[]);assert.equal(M.view(task).rows.find(r=>r.id==='qa_contract').status,'excluded');assert.equal(task.qaEvidence,undefined);assert.deepEqual(fs.readdirSync(folder),['sample.txt']);
+ }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
+});

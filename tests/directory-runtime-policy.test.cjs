@@ -28,3 +28,15 @@ test('reviewed directory runtime lanes never infer solo, coordinator or native Q
  assert.throws(()=>r.assertLimits([open,{...open,role:'second-editor'}]),/at most one reviewed OpenCode/);
  assert.doesNotThrow(()=>r.assertLimits([ceo,engineer,qa,open]));
 });
+
+test('explicit read-only directory scope can select a team without an editor and never includes test or edit authority',()=>{
+ const lead={...ceo,role:'lead',capability:'delegate'},researcher={...reader,role:'researcher',capability:'read'},config={agents:[lead,researcher,engineer,qa],useModelOverrides:true};
+ const team={id:'abcdef1234567890',coordinatorRole:'lead',members:[{role:'ceo'},{role:'researcher'}]};
+ assert.throws(()=>p.directoryPlan(config,[],team),/no supported edit-capable/); // preserve ordinary delivery behavior
+ const scope=p.directoryPlan(config,['researcher'],team,{readOnly:true}),normalized=require('../src/tasks/task-scope-syntax.cjs').normalize(scope,false,config.agents.map(a=>a.role));
+ assert.equal(normalized.directory_work,true);assert.equal(normalized.implementation,false);assert.equal(normalized.testing,false);assert.deepEqual(normalized.required_roles,['researcher']);assert.ok(normalized.excluded_roles.includes('engineer')&&normalized.excluded_roles.includes('qa'));
+ assert.throws(()=>p.directoryPlan(config,['engineer'],team,{readOnly:true}));
+ assert.throws(()=>require('../src/tasks/task-scope-syntax.cjs').normalize({...scope,testing:true},false));
+ assert.throws(()=>require('../src/tasks/task-scope-syntax.cjs').normalize(scope,true));
+ assert.notEqual(p.directoryBinding(config,[],{...team,members:[...team.members,{role:'engineer'}]},{readOnly:true}),p.directoryBinding(config,[],{...team,members:[...team.members,{role:'engineer'}]}));
+});

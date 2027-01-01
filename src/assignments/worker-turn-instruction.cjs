@@ -6,7 +6,7 @@ function standard({task,role,rec,detail,reviewHandoff,assignmentId,adapter,scope
  return [
     `TASK ${task.id} / PROJECT ${task.projectKey} / ROLE ${role} / MODE ${task.mode}`,
     `Assigned working directory: ${rec.cwd}`,
-    task.checkoutMode==='plain_folder'?'Return the report in this chat. Do not write report or artifact files.':
+    task.directoryReadOnly||task.checkoutMode==='plain_folder'?'Return the report in this chat. Do not write report or artifact files.':
       `Task artifact directory: ${task.artifactPath}. Write local outputs there only when already authorized. Return your durable task report in the normal broker workflow.`,
     `Delegated objective: ${detail}`,
     reviewHandoff,

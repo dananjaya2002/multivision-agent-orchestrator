@@ -4,6 +4,7 @@
 const path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 // Grants are owner- and directory-bound; no MCP argument can invent a path or a grant.
 const TRUST_SCOPE='create-in-empty-folder-v1';
+const readOnlyFingerprint=identity=>crypto.createHash('sha256').update(JSON.stringify(['directory-read-only-v1',identity.schema,identity.path,identity.device,identity.inode])).digest('hex');
 function trustKey(owner,identity){
  const real=process.platform==='win32'?identity.path.toLowerCase():identity.path;
  return crypto.createHash('sha256').update(JSON.stringify([owner,real])).digest('hex');
@@ -76,4 +77,4 @@ function assertTrust(state,plan){
 }
 return {assertFresh,assertEditable,savedTrust,assertTrust};
 }
-module.exports={TRUST_SCOPE,trustKey,engineerPlan,editModels,createFolderApprovalGuards};
+module.exports={TRUST_SCOPE,trustKey,readOnlyFingerprint,engineerPlan,editModels,createFolderApprovalGuards};

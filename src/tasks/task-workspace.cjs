@@ -250,7 +250,19 @@ function bindPlainFolder(project,id,edit,approval,taskScope,ownerCwd,codexEdit){
   gitCheckpoint:checkpoint};
 }
 
+function bindReadOnlyDirectory(project,id,edit,approval,taskScope,ownerCwd,assertAvailable){
+ if(edit||approval.directory_work!==true||approval.directory_read_only!==true||!taskScope?.directory_work||taskScope.implementation||taskScope.testing||
+    Object.keys(approval).some(k=>!['path','directory_work','directory_read_only','folder_fingerprint'].includes(k))||
+    !projects.samePath(approval.path,ownerCwd)||!projects.samePath(approval.path,project.path))throw Error('Read-only directory work requires the exact owner-approved folder.');
+ const checkout=projects.directory(ownerCwd);projects.assertDirectory(project.identity,checkout.path);
+ if(require('./folder-approval-policy.cjs').readOnlyFingerprint(checkout)!==approval.folder_fingerprint)throw Error('Directory identity changed after owner review.');
+ assertAvailable(checkout);
+ const artifactPath=privateReadOnlyArtifacts(checkout,id,true);
+ return {checkoutMode:'direct',directoryWork:true,directoryReadOnly:true,worktreePath:checkout.path,checkoutIdentity:checkout,
+  artifactStorage:'private_read_only',artifactPath,artifactIdentity:projects.directory(artifactPath),gitCheckpoint:null};
+}
 async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null,{ownerCwd,codexEdit=false,assertAvailable=()=>{}}={}){
+ if(approval?.directory_read_only===true)return bindReadOnlyDirectory(project,id,edit,approval,taskScope,ownerCwd,assertAvailable);
  if(approval?.directory_work===true&&approval?.edit_in_place===true)return bindGitDirectoryWork(project,id,edit,approval,taskScope,ownerCwd);
  if(approval&&Object.hasOwn(approval,'plain_folder'))return bindPlainFolder(project,id,edit,approval,taskScope,ownerCwd,codexEdit);
  const inPlace=approval?.edit_in_place===true;
@@ -305,6 +317,7 @@ async function bind(project,id,edit,approval,needsCheckpoint=edit,taskScope=null
 function resolve(task,project=projects.assertTask(task)){
  if(!task.checkoutIdentity||!task.worktreePath)throw new Error('Approved task workspace binding missing');
  projects.assertDirectory(task.checkoutIdentity,task.worktreePath);
+ if(task.directoryReadOnly===true&&(!scope.get(task)||!task.directoryWork||!task.oneTimeFolder||!task.approvedAt||task.mode!=='read_only'||task.allowFileEdits!==false||scope.implementation(task)||scope.testing(task)||task.checkoutMode!=='direct'||task.artifactStorage!=='private_read_only'||task.gitCheckpoint))throw Error('Read-only directory task lost its approved binding.');
  const plain=task.checkoutMode==='plain_folder',existing=task.plainFolderEdit===true;
  const inPlace=task.checkoutMode==='in_place';
  if(plain&&task.directoryWork===true){

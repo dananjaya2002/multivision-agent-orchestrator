@@ -70,7 +70,7 @@ test('bound MCP discovery hides credentials and owner-only tools; owner schema i
  assert.equal(teamList.annotations.readOnlyHint,true);
  assert.ok(![...tools,...writer].some(t=>t.name==='multivision_list_teams'));
  const workHere=owner.find(t=>t.name==='multivision_work_here');
- assert.ok(workHere);assert.deepEqual(workHere.inputSchema.required,['session_id','session_token','goal']);
+ assert.ok(workHere);assert.deepEqual(workHere.inputSchema.required,['session_id','session_token','goal']);assert.equal(workHere.inputSchema.properties.read_only.const,true);
  assert.ok(![...tools,...writer].some(t=>t.name==='multivision_work_here'));
  const folderEdit=owner.find(t=>t.name==='multivision_edit_here');
  assert.ok(folderEdit);

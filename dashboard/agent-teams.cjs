@@ -79,8 +79,8 @@ function view(state,owner,cfg,{canEdit=false,evidence}={}){
  const teams=current.teams.map(team=>{
   const members=team.agents.map(id=>all.find(agent=>agent.id===id));
   const coordinator=members.find(agent=>agent?.id===team.coordinator);
-  let directoryReady=false;try{const here=require('../src/tasks/directory-team-policy.cjs'),selected=here.selectDirectoryTeam(state,owner,cfg,team.id);here.directoryPlan(cfg,[],selected);directoryReady=true;}catch{}
-  return {...team,coordinatorName:coordinator?.name??null,directoryReady,
+  const {directoryReady,readOnlyReady}=require('../src/tasks/directory-team-policy.cjs').directoryReadiness(state,owner,cfg,team.id);
+  return {...team,coordinatorName:coordinator?.name??null,directoryReady,readOnlyReady,
    eligibility:members.every(agent=>agent?.eligible)&&
     (team.mode==='solo'||coordinator?.checks.some(row=>row.capability==='delegate'&&row.eligible))?'verified-capabilities':'not-verified'};
  });

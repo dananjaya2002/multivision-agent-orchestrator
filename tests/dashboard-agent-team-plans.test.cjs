@@ -220,3 +220,8 @@ test('starter development template uses a unique explicitly delegate-capable coo
  const ambiguous={...config,agents:[...config.agents,{...config.agents[0],role:'other-lead'}]};
  assert.equal(plans.view({},owner,ambiguous).templates.find(t=>t.id==='quick-build').available,false);
 });
+test('saved research team is compatible for read-only inspection even without a writer',()=>{
+ const config={useModelOverrides:true,agents:[{role:'lead',capability:'delegate',harness:'codex',model:'lead',effort:'low',instructions:'ceo.md'},{role:'investigator',capability:'read',harness:'codex',model:'reader',effort:'low',instructions:'notetaker.md'}]},state={},owner='fixture',lead=plans.rosterId('lead'),reader=plans.rosterId('investigator');
+ const saved=plans.save(state,owner,{action:'save-team',revision:plans.view(state,owner,config).revision,id:null,name:'Research group',mode:'delegating',agents:[lead,reader],coordinator:lead},config);
+ assert.equal(saved.teams[0].directoryReady,false);assert.equal(saved.teams[0].readOnlyReady,true);assert.equal(saved.teams[0].eligibility,'not-verified');
+});
