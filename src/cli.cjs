@@ -16,11 +16,11 @@ Getting started
   dashboard preview [PROJECT]          Inspect without saving or submitting tasks
 
 Connections and diagnostics
-  connections [PROJECT]              Open dashboard Connections
-  role-tests [PROJECT]               Open dashboard Role Compatibility
+  connections [PROJECT]              Open the Connections dashboard view (not terminal status)
+  role-tests [PROJECT]               Open the Role Compatibility dashboard view
   ceo-rehearsal --run                Run the local OpenCode coordination check
   compatibility codex prepare        Prepare a separate managed Codex test login
-  setup status                        Show integration status
+  setup status [--json | --text]      Show integration status
   setup blockers [--json | --text]    Explain recorded setup/removal blockers
   setup connect [--apply]             Review or connect only MultiVision in Codex
   setup disconnect [--apply]          Review or remove only MultiVision in Codex
@@ -157,11 +157,14 @@ async function main(){
   await require('./setup/opencode-demo.cjs').setupOpenCode(rest);
   return;
  }
- if(op==='setup'&&id==='blockers'){
-  if(rest.length===1&&rest[0]==='--help'){console.log('Usage: multivision setup blockers [--json | --text]');return;}
-  if(rest.length>1||rest.some(flag=>!['--json','--text'].includes(flag)))throw new Error('Usage: multivision setup blockers [--json | --text]');
-  result=await require('./setup/setup-lifecycle.cjs').run('setup',['blockers']);
-  console.log(rest[0]==='--text'?require('./setup/blockers-output.cjs').formatBlockers(result):JSON.stringify(result,null,2));
+ if(op==='setup'&&['status','blockers'].includes(id)){
+  const help='Usage: multivision setup '+id+' [--json | --text]';
+  if(rest.length===1&&rest[0]==='--help'){console.log(help);return;}
+  if(rest.length>1||rest.some(flag=>!['--json','--text'].includes(flag)))throw new Error(help);
+  result=await require('./setup/setup-lifecycle.cjs').run('setup',[id]);
+  const text=rest[0]==='--text'||(!rest.length&&process.stdout.isTTY===true);
+  const format=id==='blockers'?require('./setup/blockers-output.cjs').formatBlockers:require('./setup/connect-output.cjs').formatStatus;
+  console.log(text?format(result):JSON.stringify(result,null,2));
   return;
  }
  if(['init','install','repair','uninstall','setup'].includes(op)){
