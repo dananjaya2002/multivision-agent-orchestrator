@@ -111,7 +111,7 @@ async function editHere(id,goal,existingFiles,askOwner,recover,listCodexModels){
   task_workspace:{path:identity.path,plain_folder:true,folder_fingerprint:plan.fingerprint,existing_files:filenames}},
   null,null,plan);
 }
-const {soloReason,selectDirectoryTeam,directoryPlan,directoryBinding,resolveRequestedRoles}=require('./directory-team-policy.cjs');
+const {soloReason,selectDirectoryTeam,directoryPlan,directoryBinding,resolveRequestedRoles,directoryReadiness}=require('./directory-team-policy.cjs');
 async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId,soloId,workflowProposal,{readOnly=false,verification}={}){
  if(typeof readOnly!=='boolean'||readOnly&&(soloId!==undefined||workflowProposal!==undefined))throw Error('Read-only inspection requires a delegating team without a structured delivery plan.');
  const state=c.readState(),session=state.sessions[id],{identity,anchor}=assertEditable(id,session);
@@ -195,4 +195,4 @@ async function checkModels(config,editScope,listCodexModels){
    throw new Error('OpenCode Engineer model unavailable. Check the local provider or assign a Codex Engineer. Nothing was queued.');
  }
 }
-module.exports={soloReason,submit,editHere,workHere,directoryPlan,directoryBinding,selectDirectoryTeam,resolveRequestedRoles,assertFresh,assertEditable,assertTrust,engineerPlan,editModels,forget};
+module.exports={soloReason,submit,editHere,workHere,directoryPlan,directoryBinding,selectDirectoryTeam,resolveRequestedRoles,directoryReadiness,assertFresh,assertEditable,assertTrust,engineerPlan,editModels,forget};
