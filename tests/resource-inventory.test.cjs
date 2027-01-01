@@ -170,3 +170,52 @@ test('partial inventory offers only individual review for anchored historical pa
  row.workspaces[0].paneIdentity[0].terminal='managed-terminal';row.agents=[{pane:'w1:p2',workspaceId:'w1',runtime:'codex',status:'idle',terminal:'new-2'}];
  assert.equal(project().sessions[0].workspaces[0].savedReviewAvailable,undefined);
 });
+
+// The roster is synthetic and deliberately large. Count claim reads rather
+// than imposing wall-clock assertions that are unstable on busy machines.
+test('claim lookup work grows with records, not each native agent times every saved claim',()=>{
+ const size=240,records={},agents=[],workspaces=[];let nameReads=0;
+ for(let i=0;i<size;i++){
+  const workspaceId='w'+i,pane=workspaceId+':p1',name='saved-'+i,terminal='saved-terminal-'+i;
+  const record={role:'ceo',phase:'ready',workspaceId,paneId:pane,allocationTerminalId:terminal};
+  Object.defineProperty(record,'name',{enumerable:true,get(){nameReads++;return name;}});
+  records['foreign-'+i]={id:'foreign-'+i,ownerId:'foreign-owner',workers:{},ceo:record};
+  workspaces.push({id:workspaceId,label:'Native '+i,paneCount:1});
+  agents.push({workspaceId,pane,runtime:'codex',status:'idle',nativeName:i%4===0?name:'native-'+i,
+   terminal:i%4===0||i%4===1?terminal:'native-terminal-'+i});
+ }
+ const named={name:'named',default:false,running:true,inspection:'verified',workspaceInspection:'verified',agentInspection:'verified',workspaces,agents};
+ const result=projectResourceInventory({sessions:records},owner,{sessions:[named],invalid:0},{now});
+ assert.equal(result.partial,false);assert.equal(result.sessions[0].workspaces.length,size);
+ for(const [i,w] of result.sessions[0].workspaces.entries()){
+  assert.equal(w.origin,'native');assert.equal(w.agents.length,1);
+  assert.equal(w.agents[0].origin,i%4<2?'unverified':'native'); // bare pane is not global
+ }
+ assert.ok(nameReads<=size*5,`Expected bounded claim lookups, observed ${nameReads} name reads for ${size} records`);
+});
+
+test('multiple matching keys identify one claim, but a distinct conflicting claim remains unverified',()=>{
+ const {state,session,foreign}=makeState();
+ const row={name:'default',default:true,running:true,managedDefault:true,workspaceInspection:'verified',agentInspection:'verified',inspection:'verified',
+  workspaces:[{id:'w1',label:'Managed',paneCount:1,paneIdentity:[{pane:'w1:p1',terminal:'managed-terminal'}]}],
+  agents:[{workspaceId:'w1',pane:'w1:p1',nativeName:session.ceo.name,terminal:'managed-terminal',runtime:'codex',status:'idle'}]};
+ const project=()=>projectResourceInventory(state,owner,{sessions:[row],invalid:0},{now}).sessions[0].workspaces[0].agents[0];
+ assert.equal(project().origin,'managed'); // one record matches name, terminal and pane
+ foreign.ceo={role:'ceo',phase:'ready',name:'other-name',allocationTerminalId:'managed-terminal',workspaceId:'different',paneId:'different:p1'};
+ assert.equal(project().origin,'unverified'); // second distinct terminal claimant
+ foreign.ceo.phase='exited';assert.equal(project().origin,'managed'); // retired claim is excluded
+});
+test('default workspace claimant lookup is bounded and retains foreign-only conflicts',()=>{
+ const size=240,sessions={},workspaces=[];let workspaceReads=0;
+ for(let i=0;i<size;i++){
+  const id='w'+i,record={role:'ceo',phase:'ready',name:'foreign-'+i,paneId:id+':p1',allocationTerminalId:'terminal-'+i};
+  Object.defineProperty(record,'workspaceId',{enumerable:true,get(){workspaceReads++;return id;}});
+  sessions['foreign-'+i]={ownerId:'foreign',workers:{},ceo:record};
+  workspaces.push({id,label:'Synthetic '+i,paneCount:1});
+ }
+ const row={name:'default',default:true,running:true,managedDefault:true,inspection:'verified',workspaceInspection:'verified',agentInspection:'verified',workspaces,agents:[]};
+ const view=projectResourceInventory({sessions},owner,{sessions:[row],invalid:0},{now});
+ assert.equal(view.sessions[0].workspaces.length,size);
+ assert.ok(view.sessions[0].workspaces.every(w=>w.origin==='unverified'&&!w.managed));
+ assert.ok(workspaceReads<=size*5,`Expected bounded workspace claimant lookups, observed ${workspaceReads} reads for ${size} records`);
+});
