@@ -5,7 +5,7 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {spawnSync}=require('node:child_process');
 const cli=require.resolve('../src/cli.cjs');
 
-test('setup status is readable in the owner terminal and preserves piped JSON',t=>{
+test('setup status is readable in the owner terminal and preserves piped JSON',{skip:process.platform!=='win32'&&'Windows integration status fixture'},t=>{
  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'mv-cli-setup-status-')));
  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
  const config=path.join(root,'organization.json'),data=path.join(root,'data'),home=path.join(root,'codex');
@@ -85,4 +85,3 @@ test('setup status renders a projectless installed profile and an unavailable sc
  assert.match(result,/Scheduled cleanup integration is not included in this build/);
  assert.doesNotMatch(result,/Not configured|Failed/);
 });
-

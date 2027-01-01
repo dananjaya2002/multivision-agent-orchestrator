@@ -53,7 +53,7 @@ The normal dashboard (`.\multivision.cmd dashboard`) creates private settings fr
 
 In **Agent Management**, select an agent and choose a compatible model from AI Connections. The normal owner dashboard can manage this shared team before you register any project. The normal owner dashboard rechecks model availability before saving. Switching Engineer to a local model enables edits to explicitly approved tracked files; choosing a Codex model can restore its prior permissions. In Agents & Teams, create custom agents and teams, select an eligible Codex member as coordinator, and edit configured agents. Default Team members cannot be removed; disable the team instead. Custom agents can be removed only when no saved team or active task depends on them.
 
-**Connections** shows runtime availability. Use `multivision connections [PROJECT]` to open Connections or `multivision role-tests [PROJECT]` to open Model compatibility. Both open a private dashboard without automatically launching a test.
+**Connections** shows runtime availability. Use `multivision connections [PROJECT]` to open Connections or `multivision role-tests [PROJECT]` to open Model compatibility. Both open a private dashboard without automatically launching a test. Use `multivision connections --status` for basic discovery or `multivision role-tests --status` for saved compatibility results. These read-only commands do not launch a dashboard or run new model tests.
 
 In **Connections → Model compatibility**, expand **Test workspace**, refresh its status, and create the reviewed synthetic fixture if needed. Select a supported runtime and model, choose **Review compatibility test**, and confirm **Run approved compatibility test**. The four independent checks cover Read and report, Edit, Run checks (one fixed synthetic check) and Delegate and collect. During a running batch, **View live test** attaches to the exact verified temporary Herdr session when ready. Results and activity remain after verified cleanup. A blocked or unavailable capability is not a pass, and a successful test never grants additional project permissions or establishes general OpenCode coordinator support. See the [agent guide](AGENT-GUIDE.md#owner-approved-test-workspace) for workspace reset and native review, and [selective reset](AGENT-GUIDE.md#selective-reset-and-team-maintenance) for Diagnostics & maintenance.
 
@@ -61,29 +61,24 @@ AI Connections shows the last locally saved check after a restart. Saved model n
 
 MultiVision-managed Codex launches defer startup update checks. Update Codex separately between runs. Folder trust and command approvals still require the owner; MultiVision does not answer those prompts.
 
-### Approval profiles
+### Capability approvals and Auto-review
 
-Open **Settings → Preferences → Approval profile** or use the current profile
-button in **Tasks**. Finish active tasks before switching profiles.
-**Standard** keeps normal Codex prompts. **Routine** selects the task-scoped
-broker for future Codex coordinator tasks across this installation. Confirm
-once to save it. Switch back to Standard to restore normal prompts.
-The preference is stored on the Codex CEO in the private MultiVision
-organization file. It leaves global Codex settings unchanged.
+Open **Settings** and review the capability approval settings. New setup offers
+Auto-review enabled by default for eligible task-scoped coordination, with
+explicit owner confirmation. Existing installations retain their saved choices.
+Turn it off to review coordination requests manually. Settings are pinned when
+a task is accepted and do not authorize an existing task to do more.
 
-Routine skips the extra Codex prompt for `list_workers`, `request_worker`,
-`worker_status`, `delegate_worker`, `read_worker_report`, `release_worker`,
-and `decide_handover`. The broker still enforces the approved task, workspace,
-roles, worker limits, edit scope, and release evidence. For evidence-tracked
-tasks, Routine permits up to two eligible `retry_worker` dispatches per task,
-across all roles; further retries are blocked pending owner review. Standard
-keeps native prompts and existing per-role limits. Other
-servers, shell approvals, folder trust, and sandbox settings are unchanged.
-Remove the setting (or set it to `false`) for future launches to opt out.
+Auto-review can approve supported coordination and newly reviewed initial
+workflow reservations within the exact approved scope. New policy retries and
+unreviewed changes require manual review. Previously accepted policies keep
+their reviewed terms. Native runtime approvals, folder trust, shell checks,
+sandbox rules and external MCP permissions remain independent; Auto-review
+does not answer all native prompts or grant unrestricted access.
 
 The preview dashboard (`.\multivision.cmd dashboard preview`) lets you inspect settings without editing them, and cannot submit tasks.
 
-In the normal interactive bare `multivision` launcher, **Ctrl+C** asks **Do you want to continue the Herdr session? [Y/n]**. Press Enter or Y to close the dashboard and leave Herdr running, or N to request a verified safe server stop. An existing, active or uncertain Herdr server is kept. The explicit `multivision dashboard` command still uses its separate dashboard-only stop confirmation. For an npm installation, use `multivision remove` rather than raw npm uninstall: it reviews MultiVision-owned Codex integration, optionally offers removal of a receipt-verified idle MultiVision-installed Herdr package, and keeps project data and independent native integrations. Close other MultiVision processes first. After the package is removed, the wizard asks Keep MultiVision application data? [Y/n]. Enter or Y retains the data. N opens a review of settings, task history, compatibility data, caches and diagnostic records. Type yes only to confirm permanent cleanup for a fresh installation. Stop Herdr before cleanup. Project folders, Git worktrees, checkout archives, user artifacts and unrecognized locations are preserved.
+In the normal interactive bare `multivision` launcher, **Ctrl+C** asks **Do you want to continue the Herdr session? [Y/n]**. Press Enter or Y to close the dashboard and leave Herdr running, or N to request a verified safe server stop. An existing, active or uncertain Herdr server is kept. The explicit `multivision dashboard` command still uses its separate dashboard-only stop confirmation. On Windows, `multivision start` starts or reuses a background dashboard, `multivision status` lists its instances, and `multivision stop [INSTANCE_ID]` stops a verified instance. Stop offers to stop Herdr only if ownership and idleness are verified; a pre-existing Herdr server is kept. For an npm installation, use `multivision remove` rather than raw npm uninstall: it reviews MultiVision-owned Codex integration, optionally offers removal of a receipt-verified idle MultiVision-installed Herdr package, and keeps project data and independent native integrations. Close other MultiVision processes first. After the package is removed, the wizard asks Keep MultiVision application data? [Y/n]. Enter or Y retains the data. N opens a review of settings, task history, compatibility data, caches and diagnostic records. Type yes only to confirm permanent cleanup for a fresh installation. Stop Herdr before cleanup. Project folders, Git worktrees, checkout archives, user artifacts and unrecognized locations are preserved.
 
 Neither mode asks for startup confirmation or manual enrollment. The normal dashboard lists your tasks across all projects and one-off folders. The plain command always opens the combined history, even with only one registered project, and still lets you manage agents. Use an explicit project key for task submission. Add a project key only to start a task (or to open project-scoped Preview), for example `.\multivision.cmd dashboard demo` or `.\multivision.cmd dashboard preview demo`. The launcher creates or reuses private, seven-day access for the selected project and mode. For scoped tasks, the dashboard uses your explicitly selected Herdr session or confirms the already running local endpoint. If it cannot confirm one, it stops before submitting the task. Don't share the link. The link is colored in supported terminals; `NO_COLOR=1` keeps it plain.
 

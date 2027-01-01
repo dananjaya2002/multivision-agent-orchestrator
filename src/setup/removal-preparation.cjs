@@ -137,4 +137,3 @@ function createRemovalPreparation({root,owner,ownerId,readState,runnerActive,pro
  return {offer};
 }
 module.exports={createRemovalPreparation,assertCompatibilityIdle};
-

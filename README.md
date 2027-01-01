@@ -48,6 +48,8 @@ multivision
 
 Doctor and preflight provide read-only readiness checks. Preflight checks the roster without starting agents. Resolve reported blockers before assigning work. On a fresh installation, the last command runs the guided setup first and opens the owner dashboard only after it completes. Existing installations open directly. Keep its local URL private.
 
+On Windows, use `multivision start` to run the dashboard in the background, `multivision status` to inspect it, and `multivision stop` to stop the verified instance. For read-only terminal checks, use `multivision connections --status` and `multivision role-tests --status`; these do not start models.
+
 In **Settings → Connections**, check the tools you intend to use. Open a fresh connected Codex chat in a disposable folder and try:
 
 > Use MultiVision to have a specialist read the README and report the first setup step. Leave all files unchanged.
