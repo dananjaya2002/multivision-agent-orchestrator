@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const {isOwnerMcpServer}=require('./owner-mcp.cjs');
+const {isProtectedMcpServer,selectedProtectedMcp}=require('./owner-mcp.cjs');
 const {harnessId,assertAdapterContract}=require('../runtimes/runtime-policy.cjs');
 
 // The resolver comes from trusted composition, never organization JSON or a task.
@@ -26,14 +26,16 @@ function config() {
     if(a.ceoBrokerRoutineApprovals!==undefined&&(typeof a.ceoBrokerRoutineApprovals!=='boolean'||
        a.ceoBrokerRoutineApprovals&&(a.role!=='ceo'||adapter.id!=='codex')))
       throw new Error('ceoBrokerRoutineApprovals is a boolean opt-in for the Codex CEO only');
-    if(Object.hasOwn(a.mcpServers||{},'multivision_ceo'))
-      throw new Error('multivision_ceo is reserved for the task-scoped CEO broker');
+    const protectedSelection=selectedProtectedMcp(a.mcpServers);
+    if(protectedSelection)
+      throw new Error(protectedSelection+' is reserved for '+(protectedSelection==='multivision_ceo'?'the task-scoped CEO broker':'MultiVision owner or internal runtime tools'));
     // An exact private fixed-check overlay is not a supported normal OpenCode QA assignment.
     if(adapter.validateRole&&!(adapter.id==='opencode'&&a.role==='qa'&&
        adapter.validateFixedQaOverlay?.(a,c,configPath)))adapter.validateRole(a);
     if(a.instructions!==undefined && (typeof a.instructions!=='string'||!a.instructions||path.isAbsolute(a.instructions)||a.instructions.replaceAll(String.fromCharCode(92),'/').split('/').includes('..')))throw new Error('Instructions must stay within roles directory');
     if(a.mcpSelectionOnly!==undefined && typeof a.mcpSelectionOnly!=='boolean')throw new Error('Invalid MCP selection mode');
-    if(a.mcpSelectionOnly===true && (!a.mcpServers || Object.values(a.mcpServers).some(value=>value!==true) || Object.keys(a.mcpServers).some(isOwnerMcpServer)))throw new Error('Invalid selected MCP servers');
+    const scopedMcp=require('./mcp-tool-policy.cjs').validateSelection(a);
+    if(a.mcpSelectionOnly===true && (!a.mcpServers || Object.entries(a.mcpServers).some(([name,value])=>value!==true&&!(value===false&&(isProtectedMcpServer(name)||scopedMcp?.profile.tools.length===0&&name===scopedMcp.server)))))throw new Error('Invalid selected MCP servers');
     if(a.mcpServers && (typeof a.mcpServers!=='object'||Array.isArray(a.mcpServers)||Object.entries(a.mcpServers).some(([k,v])=>!/^[a-zA-Z0-9_-]+$/.test(k)||typeof v!=='boolean')))throw new Error('Invalid MCP server settings');
     if(a.appsEnabled!==undefined&&typeof a.appsEnabled!=='boolean')throw new Error('appsEnabled must be boolean for '+a.role);
     if (adapter.id==='codex'&&!/^[A-Za-z0-9._-]+$/.test(a.model)) throw new Error('Invalid model slug for '+a.role);

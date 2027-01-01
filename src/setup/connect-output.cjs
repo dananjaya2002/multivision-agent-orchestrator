@@ -59,4 +59,27 @@ async function confirmConnect(input=process.stdin, output=process.stdout, prompt
   }
 }
 
-module.exports = {formatPlan,formatResult,confirmConnect};
+
+const statusLabels={owned:'Owned by MultiVision',absent:'Not configured',partial:'Partially configured',foreign:'Not owned by MultiVision',disabled:'Disabled',unavailable:'Unavailable',unverified:'Unverified',not_checked:'Not checked'};
+const statusFiles={'hooks.json':'Codex session hooks','config.toml':'Codex MCP registration','herdr-broker.rules':'Codex broker rules'};
+const visible=value=>String(value).replace(/[\x00-\x1f\x7f]/g,char=>JSON.stringify(char).slice(1,-1));
+function formatStatus(report) {
+  const lines=['MultiVision setup status','Organization configuration: '+(report.config?visible(report.config):'Not initialized'),'',
+    'Registered projects: '+report.projects.length];
+  if(!report.projects.length)lines.push('  No registered projects.');
+  else for(const project of report.projects)lines.push('  '+visible(project.key)+': '+visible(project.path));
+  lines.push('','Codex integration');
+  for(const file of report.files){
+    const name=file.file.split(/[/\\]/).at(-1);
+    lines.push('  '+(statusFiles[name]||'Integration file')+': '+(statusLabels[file.state]||'Unverified'),
+      '    '+visible(file.file));
+  }
+  const cleanupLabel=report.cleanupTask==='absent'?'Not installed':statusLabels[report.cleanupTask]||'Unverified';
+  lines.push('','Scheduled cleanup: '+cleanupLabel);
+  if(report.cleanupTaskReason)lines.push('  '+visible(report.cleanupTaskReason));
+  lines.push('','Inspect blockers: multivision setup blockers',
+    'Machine-readable output: multivision setup status --json');
+  return lines.join('\n');
+}
+
+module.exports = {formatPlan,formatResult,confirmConnect,formatStatus};

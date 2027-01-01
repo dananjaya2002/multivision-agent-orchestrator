@@ -6,8 +6,7 @@ const managedExitReason='Managed agent exit has not been verified';
 const reviewReason=error=>String(error?.message||'The target could not be verified.').slice(0,220);
 const records=session=>[session.ceo,...Object.values(session.workers||{})].filter(r=>r&&r.phase!=='exited');
 function soleOwner(state,id){
- const matches=Object.values(state.sessions||{}).filter(session=>Object.hasOwn(session.ownedLayouts||{},id));
- return matches.length===1?matches[0]:null;
+ return require('../src/lifecycle/workspace-lifecycle.cjs').currentWorkspaceClaim(state,id)?.session||null;
 }
 
 const workspaceScope=roles=>[...new Set(roles.map(r=>r.workspaceId))].sort();

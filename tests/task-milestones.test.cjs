@@ -109,3 +109,17 @@ test('summary reports counts without transcript or command content',()=>{
  const t=completed();const s=require('../src/tasks/task-milestones.cjs').summary(t);
  assert.equal(s.schema,1);assert.equal(s.counts.passed,5);assert.deepEqual(s.required_gaps,[]);
 });
+
+test('ledger sync and dashboard summary omit response-only attempt projection while full view preserves it',t=>{
+ const scope=require('../src/tasks/task-scope.cjs'),attempts=require('../src/assignments/assignment-attempts.cjs'),M=require('../src/tasks/task-milestones.cjs');
+ const task={...base(),allowFileEdits:true,approvedAt:start,directoryWork:true,directoryReportPolicy:'coordinator-v1',evidenceSchema:1,
+  taskScope:scope.normalize({implementation:true,testing:true,testing_optional:true,directory_work:true,testing_role:'qa'},true,['engineer','qa']),
+  directoryCapabilityPlan:{engineer:['read','edit'],qa:['read','test']},specialists:['engineer','qa'],assignmentAttempts:[{id:'a'.repeat(24),role:'engineer',status:'failed',startedAt:start}]};
+ let calls=0;const original=attempts.view;t.mock.method(attempts,'view',value=>{calls++;return original(value);});
+ M.syncTrackedTasks(registry(task),start);assert.equal(calls,0);
+ const saved=structuredClone(task.milestoneLedger);
+ const summary=M.summary(task);assert.equal(calls,0);assert.deepEqual(task.milestoneLedger,saved);
+ const detail=M.view(task);assert.equal(calls,1);assert.equal(detail.assignment_attempts.attempts.length,1);
+ assert.deepEqual(summary.required_gaps,detail.required_gaps);
+ M.syncTrackedTasks(registry(task),later);assert.equal(calls,1);assert.deepEqual(task.milestoneLedger,saved);
+});

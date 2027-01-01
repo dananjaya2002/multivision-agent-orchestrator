@@ -255,3 +255,80 @@ test('history groups repeated folder paths without losing ownership, archive eli
  const archive=history.dashboardLocalList(state,projects,{archived:true});assert.equal(archive.total,1);assert.equal(archive.tasks[0].task_id,rows[2].id);assert.deepEqual(archive.summary,active.summary);
  assert.ok(!JSON.stringify(active).includes('foreign-folder'));assert.ok(!JSON.stringify(archive).includes('foreign-folder'));
 });
+
+test('archive review scales with the owner history snapshot and preserves exact capped results',()=>{
+ const n=300,rows=Array.from({length:n},(_,i)=>({...task((i+1).toString(16).padStart(10,'0'),owner,'incomplete'),settledAt:'settled'}));
+ let reads=0;const counted=new Proxy(rows,{get(target,key,receiver){if(typeof key==='string'&&/^[0-9]+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ const s={sessions:{closed:{status:'closed',endRequestedAt:'ended',runnerPid:null,workers:{},tasks:counted}}};
+ const plan=history.ownerArchivePlan(s,owner,{all:true});
+ assert.equal(plan.records.length,100);assert.equal(plan.blocked,n-100);
+ assert.deepEqual(plan.records.map(t=>t.id),rows.slice(0,100).map(t=>t.id));
+ assert.ok(reads<=10*n,'archive review must not repeatedly scan every historical row: '+reads);
+ assert.ok(rows.every(t=>!t.dashboardArchivedAt));
+});
+test('archive planning never resolves an ambiguous owner task or a conflicting index',()=>{
+ const id='0123456789',a=task(id),b=task(id);
+ const state={sessions:{one:{tasks:[a]},two:{tasks:[b]}},taskIndex:{[id]:{sessionId:'one',ownerId:owner}}};
+ const before=structuredClone(state);
+ assert.throws(()=>history.ownerArchivePlan(state,owner,{ids:[id]}),/not found|ambiguous/i);
+ assert.throws(()=>history.ownerArchivePlan(state,owner,{all:true}),/not found|ambiguous/i);
+ assert.deepEqual(state,before);
+ state.sessions.two.tasks=[task('1111111111','foreign')];state.taskIndex[id].sessionId='two';
+ assert.throws(()=>history.ownerArchivePlan(state,owner,{ids:[id]}),/not found|ambiguous/i);
+});
+
+test('dashboard history reuses pure recorded session checks without caching changing live runner or owner state',t=>{
+ const n=300,rows=Array.from({length:n},(_,i)=>({...task((i+1).toString(16).padStart(10,'0'),owner,'incomplete'),settledAt:'settled'}));
+ let reads=0;const counted=new Proxy(rows,{get(target,key,receiver){if(typeof key==='string'&&/^[0-9]+$/.test(key))reads++;return Reflect.get(target,key,receiver);}});
+ const session={status:'closed',endRequestedAt:'ended',runnerPid:12345,workers:{},tasks:counted};
+ const state={sessions:{closed:session}};let running=false,probes=0;
+ t.mock.method(c,'runnerActive',pid=>{assert.equal(pid,12345);probes++;return running;});
+ const result=history.dashboardLocalList(state,[],{archived:false});
+ assert.equal(result.total,n);assert.equal(result.tasks.length,100);assert.ok(result.tasks.every(row=>row.can_archive));
+ assert.ok(reads<=10*n,'dashboard repeatedly scanned same historical session: '+reads);
+ assert.equal(probes,100,'live runner is rechecked for every archive eligibility observation');
+ running=true;const next=history.dashboardLocalList(state,[],{archived:false});
+ assert.ok(next.tasks.every(row=>!row.can_archive));assert.equal(probes,200);
+ running=false;rows.push(task('abcdefabcd',owner,'awaiting_owner_approval'));
+ const third=history.dashboardLocalList(state,[],{archived:false});
+ assert.ok(third.tasks.every(row=>!row.can_archive));
+});
+
+test('unresolved runner fence prevents archiving an otherwise closed incomplete task',t=>{
+ t.mock.method(c,'runnerActive',()=>false);
+ const record={...task('abcdef1234',owner,'incomplete'),settledAt:'settled'};
+ const session={status:'closed',endRequestedAt:'ended',runnerPid:null,workers:{},tasks:[record]};
+ const state={sessions:{closed:session}},plan=history.ownerArchivePlan(state,owner,{ids:[record.id]});assert.equal(plan.records.length,1);
+ session.runnerPid=72;session.runnerLaunch={id:'ab'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ assert.equal(history.ownerArchivePlan(state,owner,{ids:[record.id]}).records.length,0);
+ assert.throws(()=>history.ownerArchiveApply(state,owner,plan),/changed/);assert.equal(record.dashboardArchivedAt,undefined);
+});
+
+function earlierClosedLayout(f){
+ const oldId='verified-historical-owner',closedAt='2026-01-01T00:02:00.000Z',terminal='historical-closed-terminal';
+ const old={id:oldId,tag:c.sessionTag(oldId),ownerId:owner,status:'closed',endRequestedAt:'2026-01-01T00:01:00.000Z',closedAt:'2026-01-01T00:03:00.000Z',tasks:[task('eeeeeeeeee')],workers:{},
+  ceo:{phase:'exited',exitedAt:'2026-01-01T00:01:00.000Z',workspaceId:id,paneId,allocationTerminalId:terminal},
+  ownedLayouts:{[id]:{ownerId:oldId,workspaceId:id,createdAt:'2026-01-01T00:00:00.000Z',closedAt,panes:[{paneId,terminalId:terminal}]}}};
+ f.session.ownedLayouts[id].createdAt='2026-01-02T00:00:00.000Z';
+ f.session.ownedLayouts[id].panes[0].terminalId=f.terminal;
+ f.state.sessions[oldId]=old;return old;
+}
+test('owner close reviews the newer exact workspace when an older verified layout reused the same ID',async t=>{
+ const f=workspaceFixture(t),old=earlierClosedLayout(f),previous=structuredClone(old);
+ const plan=await layout.previewOwnerClose(owner,id);
+ assert.equal(plan.workspace.id,id);assert.equal(f.closeCalls,0);
+ assert.equal((await layout.closeOwnerWorkspace(owner,id,plan.proof,()=>{})).state,'closed');
+ assert.equal(f.closeCalls,1);assert.ok(f.session.ownedLayouts[id].closedAt);assert.deepEqual(old,previous);
+});
+test('new workspace close rejects an old terminal reappearance after review',async t=>{
+ const f=workspaceFixture(t),old=earlierClosedLayout(f),plan=await layout.previewOwnerClose(owner,id);
+ old.ownedLayouts[id].panes[0].terminalId=f.terminal;
+ await assert.rejects(layout.closeOwnerWorkspace(owner,id,plan.proof,()=>{}),/changed/i);assert.equal(f.closeCalls,0);
+});
+test('dashboard task detail carries recorded coordinator status separately from historical dispatch',()=>{
+ const done={...task('aabbccddee'),ceoDispatched:true,ceoStatus:'done',harnessPlan:{ceo:'codex'}},session={id:sid,tag:c.sessionTag(sid),ownerId:owner,status:'closed',tasks:[done],workers:{}};
+ const state={sessions:{[sid]:session}};
+ const view=history.dashboardLocalRead(done.id,state,[]).view;
+ assert.equal(view.dashboard.ceo_dispatched,true);assert.equal(view.dashboard.ceo_status,'done');assert.equal(view.monitoring.active,false);
+ done.state='awaiting_report';done.ceoStatus='working';assert.equal(history.dashboardLocalRead(done.id,state,[]).view.dashboard.ceo_status,'working');
+});

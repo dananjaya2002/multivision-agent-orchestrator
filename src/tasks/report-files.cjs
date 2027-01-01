@@ -51,6 +51,12 @@ function readWorker(task,role,file){
  const result=readFile(directory(task),file,n=>n.startsWith(role+'-read-')&&/^\d+\.txt$/.test(n.slice(role.length+6)),2*1024*1024);
  if(result===null)throw new Error('Owned worker report unavailable');return result;
 }
+function readReleaseArchive(task,receipt){
+ if(!/^[a-f0-9]{24}$/.test(receipt?.id||'')||!/^[a-z][a-z0-9_-]{0,23}$/.test(receipt?.role||'')||receipt.report?.file!==receipt.role+'-release-'+receipt.id+'.txt')throw Error('Invalid workflow reader release archive reference');
+ const dir=directory(task),result=readFile(dir,path.join(dir,receipt.report.file),n=>n===receipt.report.file,2*1024*1024);
+ if(result===null||Buffer.byteLength(result)!==receipt.report.bytes||require('node:crypto').createHash('sha256').update(result).digest('hex')!==receipt.report.sha256)throw Error('Workflow reader release archive integrity mismatch');
+ return result;
+}
 function writeOwned(task,name,content){
  if(typeof content==='string')content=content.replace(/mvceo_[a-f0-9]{64}/g,'[redacted broker grant]');
  if(!/^(?:REPORT\.md|[a-z][a-z0-9_-]{0,23}\.txt)$/.test(name))throw new Error('Invalid owned report name');
@@ -78,4 +84,4 @@ function gitState(task,checkpoint){
   fingerprint:checkpoint.fingerprint||null,recorded_at:checkpoint.recordedAt||null};
  fs.writeFileSync(file,JSON.stringify(safe,null,2)+'\n',{encoding:'utf8',mode:0o600});return file;
 }
-module.exports={ROOT,directory,ensure,workerCapture,gitState,readFinal,readWorker,writeOwned};
+module.exports={ROOT,directory,ensure,workerCapture,gitState,readFinal,readWorker,readReleaseArchive,writeOwned};

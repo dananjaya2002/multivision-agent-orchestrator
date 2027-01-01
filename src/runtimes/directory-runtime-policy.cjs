@@ -7,7 +7,8 @@ const {isBuiltIn}=require('./runtime-contract.cjs');
 const policies=Object.freeze({
  codex:Object.freeze({
   supports:(_config,agent)=>profiles.supportsDirectoryRuntime(agent),
-  coordinator:agent=>profiles.supportsDirectoryRuntime(agent),
+  coordinator:agent=>profiles.supportsDirectoryRuntime(agent)||
+   profiles.capabilitiesFor(agent).length===1&&profiles.capabilitiesFor(agent)[0]==='delegate',
   solo:agent=>agent.role!=='ceo'&&profiles.supportsDirectoryRuntime(agent)&&profiles.capabilitiesFor(agent).includes('edit'),
   check:agent=>{if(agent.role==='ceo'||!profiles.supportsDirectoryRuntime(agent))return false;const caps=profiles.capabilitiesFor(agent);return caps.includes('test')&&!caps.includes('edit');}
  }),

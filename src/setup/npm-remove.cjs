@@ -6,6 +6,8 @@ const {runCommand}=require('../process-command.cjs');
 const {runWindows,packageProcesses}=require('./package-process-inventory.cjs');
 const {singleLine}=require('./preflight-output.cjs');
 const {reviewData,deleteData}=require('./npm-remove-data.cjs');
+const {recordedSessions}=require('./integration-blockers.cjs');
+const {createRemovalPreparation,assertCompatibilityIdle}=require('./removal-preparation.cjs');
 const receipt='.multivision-herdr-files';
 const same=(a,b)=>a.toLowerCase()===b.toLowerCase();
 const regular=p=>fs.lstatSync(p,{throwIfNoEntry:false})?.isFile()===true;
@@ -88,19 +90,25 @@ async function stopIdleHerdrServer(review,stop,env=process.env,{count=herdrProce
 // Removing the package is stricter than just changing its integration settings.
 // A retained dashboard or worker must not lose the files it is still using.
 async function ensurePackageIdle(root,{ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
- readState=()=>require('../common.cjs').readState(),processCount=packageProcesses}={}){
+ readState=()=>require('../common.cjs').readState(),runnerActive=pid=>require('../common.cjs').runnerActive(pid),processCount=packageProcesses}={}){
  await ensureIdle();
- const sessions=readState()?.sessions;
- if(!sessions||typeof sessions!=='object'||Array.isArray(sessions))
-  throw new Error('Cannot verify saved MultiVision sessions.');
- for(const session of Object.values(sessions)){
-  if(!session||typeof session!=='object'||(session.workers!=null&&(typeof session.workers!=='object'||Array.isArray(session.workers))))
-   throw new Error('Cannot verify saved MultiVision workers.');
-  if([session.ceo,...Object.values(session.workers||{})].filter(Boolean).some(role=>role.phase!=='exited'))
+ function reviewCurrent(){
+  const state=readState();
+  assertCompatibilityIdle(state);
+  const entries=recordedSessions(state,runnerActive);
+  if(!entries)throw new Error('Cannot verify saved MultiVision sessions or workers. Run multivision setup blockers for details.');
+  if(entries.some(entry=>entry.reasons.some(reason=>reason!=='retained_agent')))
+   throw new Error('Finish active MultiVision work before removing the package. Run multivision setup blockers for details.');
+  if(entries.some(entry=>entry.reasons.includes('retained_agent')))
    throw new Error('Close or verify exit of the retained MultiVision agents before removing the package. Run multivision setup blockers for details.');
  }
- if(await processCount(root)!==0)
+ reviewCurrent();
+ const count=await processCount(root);
+ if(!Number.isSafeInteger(count)||count<0)throw new Error('Cannot verify MultiVision package processes.');
+ if(count!==0)
   throw new Error('Close other MultiVision dashboards, sessions and MCP processes before removing the package. Run multivision setup blockers for details.');
+ // Native process inspection is asynchronous. Recheck durable work afterwards.
+ reviewCurrent();
 }
 const removePathScript=[
  "$ErrorActionPreference='Stop'",
@@ -158,7 +166,7 @@ async function guidedRemove(args,{
  root, prefix, npm, ask=prompt=>askOwner(prompt,input,output), lock, idle, previewCodex, applyCodex, verifyCodex,
  plan=()=>herdrPlan(env.LOCALAPPDATA), reviewHerdrIdle=herdrIdle, reviewHerdrStop=review=>reviewIdleHerdrServer(review,env),
  stopHerdr=(review,stop)=>stopIdleHerdrServer(review,stop,env), removeManaged=review=>removeHerdr(review,env.LOCALAPPDATA),
- run=runCommand,reviewApplicationData,cleanupApplicationData
+ run=runCommand,reviewApplicationData,cleanupApplicationData,prepareRemoval
 }={}){
  if(args.length)throw new Error('Usage: multivision remove');
  if(platform!=='win32'||input.isTTY!==true||output.isTTY!==true||
@@ -175,6 +183,20 @@ async function guidedRemove(args,{
  if(!verified())throw new Error('This global npm installation could not be verified.');
  npm ||= path.join(path.dirname(process.execPath),'node_modules','npm','bin','npm-cli.js');
  if(!regular(npm)||!exact(npm))throw new Error('Bundled npm could not be verified.');
+ // Only the native default guard enables preparation automatically. Legacy
+ // injected idle fixtures and overridden data/config keep their old contract.
+ if(!idle&&!prepareRemoval&&!env.HSO_DATA_DIR&&!env.HSO_CONFIG&&!env.HSO_TEST_MODE&&
+    env.LOCALAPPDATA&&path.isAbsolute(env.LOCALAPPDATA)&&same(c.DATA_DIR,path.join(env.LOCALAPPDATA,'HerdrSessionOrchestrator'))){
+  prepareRemoval=async options=>{
+   const owner=c.localOwnerId(),team=require('../team-recovery.cjs');
+   const control=require('./dashboard-control.cjs').createDashboardControl({data:c.DATA_DIR,root,owner});
+   return createRemovalPreparation({root,owner,ownerId:c.localOwnerId,readState:c.readState,runnerActive:c.runnerActive,
+    processInventory:require('./package-process-inventory.cjs').packageProcessInventory,control,
+    reviewTeams:team.reviewAllTeams,applyTeams:team.applyAllTeams,
+    verifyEndpoint:()=>require('../../dashboard/herdr-sessions.cjs').createSessionFinder({env}).defaultWorkspaceRoster(),
+    verifyInstallation:verified}).offer(options);
+  };
+ }
  idle ||= ()=>ensurePackageIdle(root);
  lock ||= c.withStateLock;
  previewCodex ||= lifecycle.previewCodexDisconnectionForPackageRemoval;
@@ -184,7 +206,15 @@ async function guidedRemove(args,{
   try { return await verifyCodex(); }
   catch(error) { throw new Error('MultiVision was not uninstalled because its Codex integration could not be verified: '+error.message); }
  }
- await idle();
+ try{await idle();}
+ catch(error){
+  if(!prepareRemoval)throw error;
+  const outcome=await prepareRemoval({ask,write});
+  if(outcome==='cancelled')return {cancelled:true};
+  if(outcome!=='attempted')throw error;
+  // No close result can bypass the original integration and process guard.
+  await idle();
+ }
  const reviewed=await previewCodex();
  if(!reviewed||typeof reviewed.revision!=='string')throw new Error('Codex integration could not be verified.');
  const codexConnected=!reviewed.summary.files.every(file=>file.state==='absent');
@@ -275,11 +305,21 @@ async function guidedRemove(args,{
     }
     write('Optional local data cleanup (permanent)');
     write('  Location: '+data.root);
-    write('  Delete: '+data.selected.join(', '));
-    write('  Keep: '+(data.preserved.join(', ')||'unrelated projects and independent integrations'));
-    write('  Close Herdr first. Existing project files and worktrees are not deleted.');
-    const consent=await ask('Type DELETE MULTIVISION DATA to permanently delete the reviewed data; Enter keeps it: ');
-    if(consent==='DELETE MULTIVISION DATA'){
+    // Summarize the already-reviewed selection only; never use these labels
+    // to decide which files may be removed.
+    const groups=[
+     ['Settings and task history',/^(setup|state\.json|capability\.key|reset-backups|end-[a-f0-9]{10}\.pending)$/],
+     ['Compatibility test data and test workspaces',/^(capability-|managed-codex-compatibility$|opencode-v2-pilot$|opencode-demo$)/],
+     ['Reports and diagnostics',/^(reports|diagnostics|events\.jsonl|cleanup-latest\.json|cleanup\.jsonl(?:\.1)?)$/],
+     ['Connection caches and dashboard data',/^(connection-cache|clients|dashboard-control|dashboard-background)$/]
+    ];
+    const labels=groups.filter(([,pattern])=>data.selected.some(name=>pattern.test(name))).map(([label])=>label);
+    if(data.selected.some(name=>!groups.some(([,pattern])=>pattern.test(name))))labels.push('Other reviewed application data');
+    write('  Permanently delete: '+labels.join('; ')+'.');
+    write('  Keep: Project files and worktrees, checkout archives, user artifacts and unrecognized data.');
+    write('  Close Herdr first. This cleanup cannot be undone.');
+    const consent=await ask('Type yes to permanently delete the reviewed application data; Enter keeps it: ');
+    if(/^yes$/i.test(consent||'')){
      await cleanupApplicationData(data);
      write('  [OK] Reviewed MultiVision application data removed. Reinstallation will use fresh settings.');
      return {...outcome,dataRemoved:true};

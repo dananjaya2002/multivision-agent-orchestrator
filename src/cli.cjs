@@ -12,39 +12,50 @@ const usage=()=>`MultiVision for Windows (multivision)
 Getting started
   init [--check]                       Guided Herdr and Codex setup
   project init KEY [PROJECT_DIR]       Set up one project (directory must be absolute)
-  dashboard [PROJECT]                  Open the dashboard without starting Herdr
+  start [PROJECT]                      Start or reuse a private background dashboard (Windows)
+  status [--json]                     Show registered background dashboard status
+  stop [INSTANCE_ID]                   Stop one verified dashboard; optionally stop its Herdr server
+  dashboard [--foreground] [PROJECT]   Open/reuse the dashboard without starting Herdr
   dashboard preview [PROJECT]          Inspect without saving or submitting tasks
 
 Connections and diagnostics
-  connections [PROJECT]              Open dashboard Connections
-  role-tests [PROJECT]               Open dashboard Role Compatibility
+  connections [PROJECT]              Open the Connections dashboard view
+  connections --status [--json]       Show basic terminal connection status
+  role-tests [PROJECT]               Open the Role Compatibility dashboard view
+  role-tests --status [--json]        Show recorded compatibility results
   ceo-rehearsal --run                Run the local OpenCode coordination check
   compatibility codex prepare        Prepare a separate managed Codex test login
-  setup status                        Show integration status
-  setup blockers                      Explain recorded setup/removal blockers
+  setup status [--json | --text]      Show integration status
+  setup blockers [--json | --text]    Explain recorded setup/removal blockers
   setup connect [--apply]             Review or connect only MultiVision in Codex
   setup disconnect [--apply]          Review or remove only MultiVision in Codex
   setup register-folder KEY [--apply] Register the current empty folder without Git
   setup opencode                      Prepare an isolated local OpenCode demo
   doctor | preflight [--json | --text]
 
+Tasks and sessions
+  task list [--json]                   Discover exact saved owner task IDs
+  task status TASK_ID [--json]         Inspect exact saved owner task status
+  session status SESSION_TAG [--json] Inspect exact saved owner session blockers
+  sessions | task-index | task-report <task-id> | status <session-id>
+
 Maintenance
   remove                              Review optional cleanup and remove the npm installation
   update <local-package.tgz> --sha256 <checksum>
 ${require('./setup/setup-lifecycle.cjs').schedulerAvailable()?'  install | repair | uninstall [--apply]  Full integration with scheduler (source checkout)':'  Scheduled cleanup installation is not included in this build.'}
   sweep | cleanup-status | managed-spaces [PROJECT] | cleanup-spaces | reconcile-ceo SESSION_TAG
+  reconcile-task TASK_ID              Review cancellation of a verified unstarted admission
 
 Local AI and advanced operations
   local-ai status | models | run [MODEL] [--opencode FILE] [--profile DIR]
   local-ai verify-session SESSION --opencode FILE --profile DIR
   local-ai start [COMPOSE_FILE SERVICE] [--apply]
   client-enroll PROJECT read|submit|edit | client-list | client-revoke SESSION_ID
-  sessions | task-index | task-report <task-id> | status <session-id>
   report <session-id> <task-id> | end <session-id> | release <session-id> <role>
 
 Compatibility: setup wizard [--check] and init KEY [PROJECT_DIR] still work.`;
 async function confirm(prompt){const rl=readline.createInterface({input:process.stdin,output:process.stdout});return new Promise(resolve=>rl.question(prompt,answer=>{rl.close();resolve(answer.trim());}));}
-function confirmReconciliation(stdin,stdout,expected) {
+function confirmReconciliation(stdin,stdout,expected,action='record the verified CEO exit') {
  if(stdin.readableEnded||stdin.destroyed)return Promise.resolve(null);
  const rl=readline.createInterface({input:stdin,output:stdout});
  return new Promise(resolve=>{
@@ -55,7 +66,7 @@ function confirmReconciliation(stdin,stdout,expected) {
    resolve(null);
   });
   rl.once('SIGINT',cancel);
-  rl.question(`Type ${expected} to record the verified CEO exit: `,answer=>{
+  rl.question(`Type ${expected} to ${action}: `,answer=>{
    resolve(answer);
    rl.close();
   });
@@ -85,6 +96,21 @@ async function reconcileCeo(args,{stdin,stdout,env}=process) {
  return recovery.reconcile(tag,true,review);
 }
 
+async function reconcileTask(args,{stdin,stdout,env}=process,deps){
+ if(env.HERDR_ENV||env.HERDR_PANE_ID||env.HERDR_WORKSPACE_ID||env.HERDR_TAB_ID||
+  stdin.isTTY!==true||stdout.isTTY!==true)
+  throw new Error('Task reconciliation requires an interactive owner terminal outside Herdr');
+ if(args.length!==1||!/^[a-fA-F0-9]{10}$/.test(args[0])||args[0].length!==10)
+  throw new Error('Usage: multivision reconcile-task TASK_ID (ten hexadecimal characters)');
+ const supplied=args[0],taskId=supplied.toLowerCase();
+ const recovery=require('./recovery/reconcile-unstarted-task.cjs');
+ const review=await recovery.preview(taskId,deps);
+ stdout.write(JSON.stringify(review.summary,null,2)+'\n');
+ const expected='CANCEL '+supplied;
+ const answer=await confirmReconciliation(stdin,stdout,expected,'cancel the verified unstarted task');
+ if(answer!==expected)throw new Error('Task reconciliation cancelled: confirmation did not exactly match');
+ return recovery.reconcile(taskId,true,review,deps);
+}
 async function main(){
  const [op,id,...rest]=process.argv.slice(2);let result;
  if(op==='--version'||op==='-v'){
@@ -109,7 +135,7 @@ async function main(){
  require('./setup/herdr-path.cjs').addManagedHerdrToProcessPath();
  if(op==='remove'){
   const removal=await require('./setup/npm-remove.cjs').guidedRemove(process.argv.slice(3));
-  console.log(removal.cancelled?'\nRemoval cancelled.':'  [OK] MultiVision removed\n\nRemoval complete. Project data retained.');
+  console.log(removal.cancelled?'\nRemoval cancelled.':'  [OK] MultiVision removed\n\nRemoval complete. Project files retained.'+(removal.dataRemoved?' Reviewed application data removed.':' MultiVision application data kept.'));
   return;
  }
  if(op==='update'){
@@ -134,6 +160,16 @@ async function main(){
  }
  if(op==='setup'&&id==='opencode'){
   await require('./setup/opencode-demo.cjs').setupOpenCode(rest);
+  return;
+ }
+ if(op==='setup'&&['status','blockers'].includes(id)){
+  const help='Usage: multivision setup '+id+' [--json | --text]';
+  if(rest.length===1&&rest[0]==='--help'){console.log(help);return;}
+  if(rest.length>1||rest.some(flag=>!['--json','--text'].includes(flag)))throw new Error(help);
+  result=await require('./setup/setup-lifecycle.cjs').run('setup',[id]);
+  const text=rest[0]==='--text'||(!rest.length&&process.stdout.isTTY===true);
+  const format=id==='blockers'?require('./setup/blockers-output.cjs').formatBlockers:require('./setup/connect-output.cjs').formatStatus;
+  console.log(text?format(result):JSON.stringify(result,null,2));
   return;
  }
  if(['init','install','repair','uninstall','setup'].includes(op)){
@@ -163,6 +199,15 @@ async function main(){
   process.exitCode=await require('./setup/ceo-rehearsal.cjs').run(process.argv.slice(3));
   return;
  }
+ else if(['connections','role-tests'].includes(op)&&id==='--status'){
+  process.exitCode=await require('./diagnostics/cli-connection-status.cjs').run(op,[id,...rest]);
+  return;
+ }
+ else if(op==='start'||op==='stop'||op==='status'&&(!id||id==='--json')){
+  const background=require('./setup/dashboard-background.cjs');
+  await background[op](process.argv.slice(3));
+  return;
+ }
  else if(op==='dashboard'||op==='connections'||op==='role-tests'||op===undefined){
   const owner=require('./setup/dashboard-owner.cjs');
   if(op!==undefined&&compatibility.status!=='supported')console.warn('[!] '+compatibility.message);
@@ -173,11 +218,13 @@ async function main(){
   const legacy=op==='dashboard'&&((!rest.length&&['--client','--allow-role-settings'].includes(id))||
    (!id&&!owner.isOwnerTerminal()&&process.env.HSO_CLIENT_CREDENTIAL_FILE));
   const shortcut=op==='connections'||op==='role-tests'?op:undefined;
-  const options=legacy?undefined:await owner.prepareOwnerDashboard(process.argv.slice(3));
+  const foreground=op==='dashboard'&&id==='--foreground';
+  const options=legacy?undefined:await owner.prepareOwnerDashboard(process.argv.slice(foreground?4:3));
   if(options===null){
    console.log('Dashboard setup cancelled. No project was saved.');
    return;
   }
+  if(!legacy&&op!==undefined&&!foreground&&await require('./setup/dashboard-background.cjs').reuse(options,shortcut))return;
   const herdr=!legacy&&options.ownerMode!=='preview'
    ? require('./setup/herdr-lifecycle.cjs').createHerdrLifecycle() : null;
   const dashboard=require('../dashboard/server.cjs').startDashboard({...options,herdrLifecycle:herdr,initialView:shortcut});
@@ -258,6 +305,7 @@ async function main(){
    return;
   }
  }
+ else if(op==='task'||op==='session'){process.exitCode=require('./diagnostics/cli-owner-inspection.cjs').run(process.argv.slice(3),process,op);return;}
  else if(op==='sessions')result=Object.values(c.readState().sessions).map(m.sessionPublic);
  else if(op==='task-index')result=Object.values(c.readState().sessions).flatMap(s=>(s.tasks||[]).map(t=>({task_id:t.id,project:t.projectKey,status:t.state,created_at:t.createdAt,report_path:t.reportPath||null})));
  else if(op==='task-report'){const t=Object.values(c.readState().sessions).flatMap(s=>s.tasks||[]).find(t=>t.id===id);if(!t)throw new Error('Unknown task ID');result={task_id:t.id,status:t.state,report_path:t.reportPath||null};}
@@ -268,6 +316,7 @@ async function main(){
  else if(op==='sweep'){result=await runner.sweep();process.exitCode=result.exit_code;}
  else if(op==='cleanup-status')result=require('./diagnostics/cleanup-log.cjs').latest();
  else if(op==='reconcile-ceo')result=await reconcileCeo(process.argv.slice(3));
+ else if(op==='reconcile-task')result=await reconcileTask(process.argv.slice(3));
  else if(op==='cleanup-spaces'){
   if(process.env.HERDR_ENV==='1'||!process.stdin.isTTY)throw new Error('Legacy space cleanup must be reviewed interactively in the owner PowerShell terminal outside Herdr');
   if(id||rest.length)throw new Error('cleanup-spaces takes no arguments; arbitrary workspace IDs are not accepted');
@@ -293,4 +342,4 @@ async function main(){
  console.log(JSON.stringify(result,null,2));
 }
 if(require.main===module)main().catch(e=>{console.error('ERROR: '+e.message);process.exitCode=1;});
-module.exports={reconcileCeo};
+module.exports={reconcileCeo,reconcileTask};

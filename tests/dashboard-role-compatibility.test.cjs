@@ -83,3 +83,25 @@ test('Codex exposes exact native Engineer and QA probes independently of the cur
  const unavailable=rows(describeRoleCompatibility(agents,{...catalog,canRunCodexWork:false}).models[0]);
  assert.equal(unavailable.engineer.workflow,null);assert.equal(unavailable.qa.workflow,null);
 });
+test('direct role diagnostics follow assigned capabilities, never legacy role labels',()=>{
+ const {directRoleCapability}=require('../dashboard/connections/role-compatibility.cjs');
+ const roster=[{role:'maker',harness:'codex',capability:'edit',model:'gpt-fixture'},
+  {role:'verifier',harness:'codex',capability:'test',model:'gpt-fixture'},
+  {role:'engineer',harness:'codex',capabilities:['test'],model:'gpt-fixture'},
+  {role:'reader',harness:'codex',capability:'read',capabilities:['edit'],model:'gpt-fixture'},
+  {role:'combined',harness:'codex',capability:'read',capabilities:['read','test'],model:'gpt-fixture'},
+  {role:'invalid',harness:'codex',capability:'unknown',model:'gpt-fixture'}];
+ const catalog={id:'codex',readiness:'ready',models:[{id:'gpt-fixture'}],canRunCodexText:true,canRunCodexWork:true};
+ const projected=describeRoleCompatibility(roster,catalog).models[0].roles;
+ assert.deepEqual(projected.map(x=>[x.role,x.capability,x.workflow]),[
+  ['maker','edit','edit'],['verifier','test','test'],['engineer','test','test'],['reader','edit','edit'],
+  ['combined','read','read'],['combined','test','test']]);
+ assert.equal(directRoleCapability(roster[0],'codex'),'edit');
+ assert.equal(directRoleCapability(roster[0],'codex','delegate'),null);
+ assert.equal(directRoleCapability(roster[3],'codex','read'),null);
+ assert.equal(directRoleCapability(roster[4],'codex'),null);
+ assert.equal(directRoleCapability(roster[4],'codex','test'),'test');
+ assert.equal(directRoleCapability(roster[4],'copilot','test'),null);
+ assert.equal(directRoleCapability(roster[5],'codex'),null);
+ assert.equal(directRoleCapability({role:'lead',harness:'codex',capability:'delegate'},'opencode','delegate'),null);
+});

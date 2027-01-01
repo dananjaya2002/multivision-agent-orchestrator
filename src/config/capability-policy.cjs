@@ -64,6 +64,7 @@ function identity(agent){
  if(agent.ceoBrokerRoutineApprovals===true)settings.push('ceo-broker-routine-approvals-v1');
  if(Object.hasOwn(agent,'capability'))settings.push(['capability-v1',agent.capability]);
  if(Object.hasOwn(agent,'capabilities'))settings.push(['directory-capabilities-v1',capabilitiesFor(agent)]);
+ if(Object.hasOwn(agent,'mcpToolSelection'))settings.push(['mcp-tool-selection-v1',require('./mcp-tool-policy.cjs').validateSelection(agent)]);
  return createHash('sha256').update(JSON.stringify(settings)).digest('hex');
 }
 function plan(config){

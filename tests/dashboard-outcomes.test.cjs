@@ -42,6 +42,9 @@ test('authenticated dashboard exposes saved outcomes and only flags an actual ap
    });
   });
   const noHeader=await fetch(base+'/api/tasks');assert.equal(noHeader.status,403);
+  const localPath=base+'/api/dashboard-local-preferences',clientHeaders={'X-Herdr-Dashboard':'1'};
+  assert.equal((await fetch(localPath,{headers:clientHeaders})).status,403);
+  assert.equal((await fetch(localPath,{method:'POST',headers:{...clientHeaders,Origin:base,'Content-Type':'application/json'},body:'{}'})).status,403);
   const get=async route=>{const r=await fetch(base+route,{headers:{'X-Herdr-Dashboard':'1'},signal:AbortSignal.timeout(10000)});assert.equal(r.status,200,route);return r.json();};
   const index=await fetch(base+'/');assert.match(await index.text(),/AI Connections/);
   const rows=(await get('/api/tasks')).tasks;

@@ -187,6 +187,8 @@ function pendingV2Transition(task,r,all){
 }
 function finalize(t,r,receipt,now){
  if(!sameWorker(r,receipt)||r.phase!=='exited'||!r.exitRequestedAt||!r.exitedAt||!Number.isInteger(r.exitShellPid)||r.exitShellPid<=0)throw new Error('Owned specialist exit is not verified');
+ const readerExit=require('./resource-reader-exit.cjs').capture(t,r,receipt,now);
+ if(readerExit)receipt.readerExit=readerExit;
  receipt.status='verified';receipt.exitRequestedAt=r.exitRequestedAt;receipt.exitVerifiedAt=r.exitedAt;
  const start=Date.parse(r.agentStartedAt),end=Date.parse(r.exitedAt);
  receipt.runtimeMs=Number.isFinite(start)&&Number.isFinite(end)&&end>=start?end-start:null;

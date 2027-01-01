@@ -53,3 +53,18 @@ test('generated bounded DAGs retain every predecessor and canonical fingerprint 
   for(const s of steps)assert.deepEqual(plan.steps.find(p=>p.id===s.id).dependsOn,[...s.dependsOn].sort());
  }),{numRuns:100});
 });
+
+test('explicit reviewed schema-2 policy is canonical, limits parallel candidates to read-only, and cannot enter the native serial lane',()=>{
+ const legacy=create(fresh(),scope());
+ assert.equal(legacy.fingerprint,'7dd615834fae8cfc81588ac11bb8a040080aee0c2ddd7e2f6396c1c36a201e53');
+ const draft={...fresh(),schema:2,executionPolicy:{mode:'parallel-read-only',maxReaders:2}},approved=scope();approved.members.push({id:ids.foreign,capabilities:['read']});draft.steps.push(step('notes','read'));
+ const plan=create(draft,approved);
+ assert.equal(plan.schema,2);assert.deepEqual(plan.executionPolicy,{mode:'parallel-read-only',maxReaders:2});
+ assert.deepEqual(plan.steps.find(s=>s.id==='notes').candidateAgentIds,[ids.reader,ids.foreign]);
+ assert.deepEqual(assertCurrent(JSON.parse(JSON.stringify(plan)),approved),plan);
+ const altered=structuredClone(plan);altered.executionPolicy.maxReaders=1;assert.throws(()=>assertCurrent(altered,approved),/policy|plan/i);
+ const missing=structuredClone(draft);delete missing.executionPolicy;assert.throws(()=>create(missing,approved),/policy|proposal/i);
+ const tooWide=structuredClone(draft);tooWide.executionPolicy.maxReaders=3;assert.throws(()=>create(tooWide,approved),/policy/i);
+ const wrong=structuredClone(draft);wrong.steps.at(-1).agentId=ids.writer;assert.throws(()=>create(wrong,approved),/eligible/i);
+ assert.throws(()=>require('../src/tasks/workflow-authority.cjs').assertNativePlan(plan,{}),/native.*policy|native.*schema|native.*serial/i);
+});

@@ -307,7 +307,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
      if(!workflowProof)throw Error('Workflow native report was not verified and recorded');
      return transcript.slice(-25000)+'\n\nMULTIVISION WORKFLOW OBSERVATION (not worker report): '+JSON.stringify({outcome:workflowProof.settlement.outcome,reason:workflowProof.reason,changed_files:workflowProof.observation.changedCount,step_id:workflowProof.settlement.stepId});
     }
-    const repair=scope.isCheckRole(task,role)&&currentTask?attempts.repairAdvice(currentTask):null;
+    const repair=scope.isCheckRole(task,role)&&currentTask?attempts.checkFollowUp(currentTask):null;
     const edits=currentTask?attempts.completedEditSummary(currentTask,role):null;
     const writeStatus=assignmentReport?.nativeWriteStatus;
     const writeNotice=writeStatus?'\n\nMULTIVISION NATIVE WRITE OBSERVATION (not worker report): '+writeStatus+(writeStatus==='unconfirmed_claim'||writeStatus==='evidence_unavailable'?'. An explicit edit claim was not confirmed. Do not treat this as completed. Use normal verified release only after the current report is collected and lifecycle permits it. Consider at most one narrowly scoped correction using an eligible editor within the existing approved team and assignment limits, or report the blocker to the owner. Do not blindly retry or resend a one-assignment native worker.':'. This observation is not proof of correctness.'):'';
@@ -338,24 +338,7 @@ async function runWorkerTurn({session,task,action,role,message,env,all,nativeFai
    compactEdit?require('../runtimes/opencode-v2-managed.cjs').existingFolderPrompt(task,assignmentId):
    scope.nativeDirectoryEdit(task,role)?require('../runtimes/opencode-v2-managed.cjs').directoryPrompt(task,role,detail,
     rec.reportTool===true?assignments.assignmentInstruction(assignmentId,role,false,'opencode',scope.coordinatorReports(task)):'Report actual changes and blockers. End with HERDR_ASSIGNMENT_RESULT '+assignmentId+':{"outcome":"completed","requests":[]}. Use blocked or failed if incomplete.'
-   ):[
-    `TASK ${task.id} / PROJECT ${task.projectKey} / ROLE ${role} / MODE ${task.mode}`,
-    `Assigned working directory: ${rec.cwd}`,
-    task.checkoutMode==='plain_folder'?'Return the report in this chat. Do not write report or artifact files.':
-      `Task artifact directory: ${task.artifactPath}. Write local outputs there only when already authorized. Return your durable task report in the normal broker workflow.`,
-    `Delegated objective: ${detail}`,
-    reviewHandoff,
-    'Do not work outside this project or disclose secrets. Follow local AGENTS.md and the current harness permission prompts. Never auto-approve, launch subagents, or use hosted connectors.',
-    'You are a managed child. Owner SessionStart credentials are intentionally absent; do not request or invent them, and do not use owner orchestration MCP tools. Their absence is not a task blocker.',
-    scoped?scope.workerPolicy(task,role):task.mode==='read_only'
-      ? 'STRICT READ-ONLY: no file edits, tests that write, builds, deployments, pushes, Git changes, or infrastructure changes.'
-      : 'IMPLEMENTATION was approved in the isolated task worktree. QA may write tests after Engineer handoff. Do not stage, commit, reset, stash, deploy, push, merge, edit permissions, or modify production. Ask for approvals if required.',
-    verification.required(task)&&scope.isCheckRole(task,role)&&!scope.coordinatorReports(task)?'Use authorized shell execution tools in the current assignment; report the exact command string and actual exit code for each claimed check, in execution order including repeated commands. Structured native execution events must corroborate the result. Do not claim browser/tool checks without a supported receipt; report limitations. Do not bypass normal approvals.':null,
-    scope.nativeReadPath(task,role)?'Use the native OpenCode read tool once on this approved file: '+scope.nativeReadPath(task,role)+'. Report the observed result.':null,
-    task.approvedTeam?'Analyze exactly the owner-supplied text below without reading files, running commands, invoking other tools, or requesting replacement agents.':null,
-    task.opencodeCeoProbeMarker&&env.ceoMcpBinding?.runtime==='opencode-v2'?require('../runtimes/opencode-v2-ceo-probe.cjs').workerMarkerInstruction(task.opencodeCeoProbeMarker):null,
-    scoped?assignments.assignmentInstruction(assignmentId,role,scope.isCheckRole(task,role),rec.reportTool===true?adapter.id:false,scope.coordinatorReports(task),scope.coordinatorReports(task)?Object.values(task.directoryAgentPlan||{}).filter(a=>a.role!==role&&scope.allowed(task,a.role)).map(a=>({agent_id:a.id,name:a.name,capabilities:a.capabilities})):null):'Return a concise report with evidence, tests actually run, and limitations. QA must include one machine-readable line HERDR_QA_RESULT: followed by JSON with passed (boolean), commands (nonempty array of commands actually executed), and exitCodes (matching array of integer exit codes). Report failures accurately; never claim unrun tests.'
-  ].join('\n\n');
+   ):require('./worker-turn-instruction.cjs').standard({task,role,rec,detail,reviewHandoff,assignmentId,adapter,scoped,env});
   await c.withState(async st=>{
     const active=assertCurrentTask(st,env,task.id),t=active.task;
     const routineRetry=attempts.routineRetryEnabled(t,active.session.ceo);

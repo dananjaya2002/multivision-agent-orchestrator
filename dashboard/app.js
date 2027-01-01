@@ -1,5 +1,6 @@
 'use strict';
 const get = id => document.getElementById(id);
+let appearanceSnapshot=null;
 function bindTheme() {
   if(typeof document==='undefined'||typeof matchMedia!=='function')return;
   const button=get('theme-toggle');
@@ -20,6 +21,7 @@ function bindTheme() {
   system.addEventListener('change',render);
   button.addEventListener('click',()=>{
     const colorScheme=document.documentElement.dataset.scheme==='dark'?'light':'dark';
+    if(settings?.canUseAppearance){void saveAppearance({colorScheme});return;}
     if(!settings?.canUseSettings)return apply(colorScheme);
     run(async()=>{
       if(!dashboardPrefs)throw Error('Refresh Settings before changing the color scheme.');
@@ -506,11 +508,18 @@ function taskTitle(goal) {
 function activityModel(task) {
   const monitoring = task.monitoring || {};
   const members = new Map();
-  if (task.dashboard?.ceo_dispatched) members.set('ceo',{role:'ceo',harness:task.dashboard.ceo_runtime,recorded_status:'dispatched'});
+  const ceoStatus=task.dashboard?.ceo_status;
+  const terminal=['reported','completed','failed','cancelled','incomplete'].includes(task.state ?? task.status);
+  if (task.dashboard?.ceo_dispatched || ceoStatus) members.set('ceo',{
+    role:'ceo',harness:task.dashboard?.ceo_runtime,
+    recorded_status:ceoStatus || (terminal?'unknown':'dispatched')
+  });
   for (const agent of monitoring.roles || []) {
     if (agent.recorded_status || agent.attempt_count || agent.current_report_read || agent.allocation==='released')
       members.set(agent.role,agent);
   }
+  if (members.has('ceo') && ceoStatus) members.set('ceo',{...members.get('ceo'),recorded_status:ceoStatus});
+  else if (terminal && members.get('ceo')?.recorded_status==='dispatched') members.set('ceo',{...members.get('ceo'),recorded_status:'unknown'});
   if (monitoring.active && monitoring.live?.status==='observed') {
     for (const agent of monitoring.live.agents || []) {
       if (agent.live_status==='unallocated') continue;
@@ -1173,6 +1182,7 @@ function isCapabilityApprovalSnapshot(value){
   value.checks.every(c=>typeof c.id==='string'&&typeof c.command==='string'&&typeof c.label==='string'&&typeof c.enabled==='boolean');
 }
 const enabledCheckIds=snapshot=>snapshot.checks.filter(c=>c.enabled).map(c=>c.id);
+const validApprovalEffective=value=>!!value&&value.native==='runtime-managed'&&['routine','manual'].includes(value.coordination)&&['routine-limited','manual'].includes(value.workflow)&&typeof value.workflowReviewAvailable==='boolean';
 const checkDraftDirty=()=>!!capabilityApprovals&&!!checkDraft&&JSON.stringify([...checkDraft].sort())!==JSON.stringify(enabledCheckIds(capabilityApprovals).sort());
 function setRoutineState(button,enabled){
  button.setAttribute('aria-checked',String(enabled));button.querySelector('.routine-state').textContent=enabled?'On':'Off';
@@ -1182,6 +1192,7 @@ function syncApprovalControls(){
  const disabled=busy||!available;
  for(const cap of Object.keys(approvalIds))get(approvalIds[cap]).disabled=disabled;
  get('ceo-broker-summary').disabled=disabled;
+ get('enable-scoped-workflow').disabled=disabled;
  for(const input of get('capability-check-list').querySelectorAll('input'))input.disabled=disabled;
  const dirty=checkDraftDirty();
  get('capability-check-save').disabled=disabled||!dirty;
@@ -1209,11 +1220,14 @@ function renderCapabilityApprovals({preserveDraft=false}={}){
   setRoutineState(get(approvalIds[cap]),snapshot?.profiles[cap]===true||!snapshot&&cap==='delegate'&&legacy?.enabled===true);
   const support=snapshot?.support?.[cap];
   get('approval-support-'+cap).textContent=snapshot?
-   (support==='unavailable'||typeof support!=='string'?'Runtime approval unavailable. Permission still required.':support):
-   cap==='delegate'?"Manage routine actions for this task's workers. Routine permits up to two eligible retries per task; further retries require owner review.":'';
+   (support==='unavailable'||typeof support!=='string'?'Runtime approval unavailable. Permission still required.':support.replace(/\bRoutine\b/g,'Auto-review').replace(/\broutine\b/g,'auto-review')):
+   cap==='delegate'?'Legacy worker coordination preference. Native prompts remain in effect.':'';
  }
+ const effective=validApprovalEffective(snapshot?.effective)?snapshot.effective:null;
+ get('approval-effective').textContent=effective?'Native approvals: runtime-managed. Coordination: '+(effective.coordination==='routine'?'Auto-review':'manual')+'. Workflow: '+(effective.workflow==='routine-limited'?'scoped Auto-review':'manual')+'.':'Effective runtime support is not available; native prompts remain managed by the runtime.';
+ get('enable-scoped-workflow').hidden=!(snapshot?.canChange&&effective?.workflowReviewAvailable===true);
  setRoutineState(get('ceo-broker-summary'),snapshot?.profiles.delegate===true||!snapshot&&legacy?.enabled===true);
- get('overview-routine').textContent='Routine workflow · '+(!exists?'Unavailable':snapshot?.profiles.delegate===true||!snapshot&&legacy?.enabled===true?'On':'Off');
+ get('overview-routine').textContent='Auto-review · '+(!exists?'Unavailable':snapshot?.profiles.delegate===true||!snapshot&&legacy?.enabled===true?'On':'Off');
  get('capability-check-catalog').hidden=!snapshot;
  if(snapshot){
   if(!preserveDraft||!checkDraft)checkDraft=new Set(enabledCheckIds(snapshot));
@@ -1235,15 +1249,15 @@ async function loadCapabilityApprovals(){
 }
 get('approval-settings-link').addEventListener('click',event=>{
  event.preventDefault();location.hash='#configuration';route();
- document.querySelector('[data-settings-view="preferences"]').click();get('approval-title').focus();
+ document.querySelector('[data-settings-view="automation"]').click();get('approval-title').focus();
 });
-const delegateReview='Automatically approve listing, requesting, assigning, checking and releasing workers, reading reports and deciding handovers. Routine permits up to two eligible retries per task; further retries require owner review.';
-async function saveCapabilityApprovalChange(reviewed,profiles,enabledChecks,status,{preserveDraft=false}={}){
+const delegateReview='Eligible coordination actions are reviewed within the approved task scope. New scoped workflow retries, unknown actions and scope expansion require review; previously approved legacy tasks retain their prior bounded retry terms.';
+async function saveCapabilityApprovalChange(reviewed,profiles,enabledChecks,status,{preserveDraft=false,reviewScopedWorkflow=false}={}){
  if(!capabilityApprovals||reviewed.revision!==capabilityApprovals.revision||busy)return;
  await run(async()=>{
   status.textContent='Saving approval preferences.';
   try{
-   const value=await read('/api/capability-approvals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:reviewed.revision,profiles,enabledChecks})});
+   const value=await read('/api/capability-approvals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:reviewed.revision,profiles,enabledChecks,...(reviewScopedWorkflow?{reviewScopedWorkflow:true}:{})})});
    if(!isCapabilityApprovalSnapshot(value))throw Error('Could not verify saved approvals. Refresh Settings.');
    capabilityApprovals=value;status.textContent='';
    notify(status===get('capability-check-status')?'Approved checks saved':'Approval preferences saved','success','Applies to new tasks only.');
@@ -1256,9 +1270,9 @@ async function toggleRoutine(cap,workflow=false){
  if(reviewed){
   if(!reviewed.canChange||busy)return;
   const enabled=!reviewed.profiles[cap],support=reviewed.support?.[cap];
-  const text=(enabled?'Enable':'Disable')+' Routine for '+approvalLabels[cap]+' across this installation? '+
+  const text=(enabled?'Enable':'Disable')+' Auto-review for '+approvalLabels[cap]+' across this installation? '+
    (cap==='delegate'&&enabled?delegateReview+' ':cap==='test'&&enabled?'Only explicitly approved check commands are eligible; repository scripts can run in any approved project. ':'')+
-   (enabled&&typeof support==='string'?'Current support: '+support+'. ':'')+
+   (enabled&&typeof support==='string'?'Current support: '+support.replace(/\bRoutine\b/g,'Auto-review').replace(/\broutine\b/g,'auto-review')+' ':'')+
    'Changes apply to new tasks on their next managed launch; already queued or running tasks keep their approvals. Native approvals, sandbox and task scope remain unchanged.';
   if(!await confirmReview(text))return;
   await saveCapabilityApprovalChange(reviewed,{...reviewed.profiles,[cap]:enabled},enabledCheckIds(reviewed),status,{preserveDraft:checkDraftDirty()});
@@ -1267,7 +1281,7 @@ async function toggleRoutine(cap,workflow=false){
  const legacy=settings?.ceoBrokerApprovals;
  if(approvalRequestKnown||cap!=='delegate'||!legacy?.canChange||busy)return;
  const enabled=!legacy.enabled;
- if(!await confirmReview((enabled?'Use Routine for future tasks across this installation? '+delegateReview:'Disable Routine for future tasks across this installation? Worker actions will use standard prompts.')+' File and shell permissions stay unchanged.'))return;
+ if(!await confirmReview((enabled?'Use legacy Auto-review for future tasks across this installation? Legacy evidence-tracked paths may approve up to two eligible retries; other retries require review.':'Disable Auto-review for future tasks across this installation? Worker actions will use standard prompts.')+' File and shell permissions stay unchanged.'))return;
  if(settings?.ceoBrokerApprovals?.revision!==legacy.revision||busy)return;
  await run(async()=>{
   status.textContent='Saving approval profile.';
@@ -1275,12 +1289,18 @@ async function toggleRoutine(cap,workflow=false){
    const result=await read('/api/ceo-broker-approvals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled,revision:legacy.revision})});
    settings.ceoBrokerApprovals={...legacy,enabled:result.enabled,revision:result.revision};
    status.textContent='';
-   notify(result.enabled?'Routine approvals enabled':'Standard prompts restored','success','Applies to new tasks only.');
+   notify(result.enabled?'Auto-review enabled':'Standard prompts restored','success','Applies to new tasks only.');
   }catch(error){const refreshed=await read('/api/config').catch(()=>null);settings.ceoBrokerApprovals=refreshed?.ceoBrokerApprovals??{...legacy,canChange:false};status.textContent=error.message;}
   finally{renderCapabilityApprovals();}
  });
 }
 get('ceo-broker-summary').addEventListener('click',()=>void toggleRoutine('delegate',true));
+get('enable-scoped-workflow').addEventListener('click',async()=>{
+ const reviewed=capabilityApprovals;
+ if(!reviewed?.canChange||!validApprovalEffective(reviewed.effective)||reviewed.effective.workflowReviewAvailable!==true||busy)return;
+ if(!await confirmReview('Enable scoped workflow Auto-review for future tasks? Only eligible initial actions within the approved workflow scope are covered. Retries, unknown actions and scope expansion still require review. Accepted tasks keep their existing settings. Native prompts and sandbox permissions remain managed by the runtime.'))return;
+ await saveCapabilityApprovalChange(reviewed,{...reviewed.profiles},enabledCheckIds(reviewed),get('ceo-broker-status'),{preserveDraft:checkDraftDirty(),reviewScopedWorkflow:true});
+});
 for(const cap of Object.keys(approvalIds))get(approvalIds[cap]).addEventListener('click',()=>void toggleRoutine(cap));
 get('capability-check-save').addEventListener('click',async()=>{
  const reviewed=capabilityApprovals;
@@ -1341,7 +1361,7 @@ async function configuration() {
     get('new-task').hidden = !settings.canSubmit;
     get('dashboard-new-task').hidden = !settings.canSubmit;
     await loadDashboardPreferences();
-    if(location.hash==='#configuration'&&document.querySelector('[data-settings-view="preferences"]')?.getAttribute('aria-pressed')==='true')void loadSpecialistCapacity(true);
+    if(location.hash==='#configuration'&&document.querySelector('[data-settings-view="automation"]')?.getAttribute('aria-pressed')==='true')void loadSpecialistCapacity(true);
   } catch (error) {
     herdrConfigState = 'failed';
     showHerdrAvailability();
@@ -1646,7 +1666,9 @@ function configureExtraControls(allowed){
   get('run-sample').disabled=!roles.length;
   if(!roles.length)get('sample-status').textContent='Open a normal dashboard for a project with a compatible Codex role to run the sample.';
   else get('sample-status').textContent='';
-  get('dashboard-preferences').hidden=!allowed||!dashboardPrefs;
+  get('dashboard-preferences').hidden=!dashboardPrefs;
+  get('dashboard-color-scheme').hidden=!allowed;
+  document.querySelector('label[for="dashboard-color-scheme"]').hidden=!allowed;
 }
 function renderDashboardNotices(){
   const element=get('dashboard-notices');
@@ -1673,7 +1695,7 @@ function renderDashboardPreferences(data){
   get('dashboard-theme').value=data.theme;
   applyScheme?.(data.colorScheme);
   for(const [key,enabled] of Object.entries(data.notifications))get('notice-'+key).checked=enabled;
-  configureExtraControls(true);
+  configureExtraControls(settings?.canUseSettings===true);
   renderDashboardNotices();
 }
 let capacitySnapshot=null,capacitySaving=false,capacityLoadVersion=0;
@@ -1805,10 +1827,47 @@ get('idle-cleanup-form').addEventListener('submit',event=>{
 });
 async function loadDashboardPreferences(){
   configureExtraControls(settings?.canUseSettings===true);
-  if(!settings?.canUseSettings)return;
-  try{renderDashboardPreferences(await read('/api/dashboard-preferences'));}
-  catch(error){get('preferences-status').textContent=error.message;}
+  if(settings?.canUseAppearance)await loadAppearance();
+  if(!settings?.canUseSettings&&!settings?.canUseAppearance){dashboardPrefs=null;configureExtraControls(false);get('preferences-status').textContent='Dashboard preferences are unavailable in this view.';return;}
+  get('preferences-status').textContent='Loading dashboard preferences…';
+  try{renderDashboardPreferences(await read(preferencesEndpoint()));get('preferences-status').textContent='';}
+  catch(error){dashboardPrefs=null;configureExtraControls(settings?.canUseSettings===true);get('preferences-status').textContent=error.message;}
 }
+function preferencesEndpoint(){return settings?.canUseSettings?'/api/dashboard-preferences':'/api/dashboard-local-preferences';}
+function renderAppearance(data){
+  if(!data||!['indigo','green'].includes(data.palette)||!['system','light','dark'].includes(data.colorScheme)||typeof data.revision!=='string')throw Error('Appearance is unavailable. Refresh Settings.');
+  appearanceSnapshot=data;
+  document.documentElement.dataset.palette=data.palette;
+  get('appearance-palette').value=data.palette;
+  get('appearance-scheme').value=data.colorScheme;
+  get('appearance-scheme-field').hidden=!!settings?.canUseSettings;
+  get('appearance-settings').hidden=false;
+  applyScheme?.(data.colorScheme);
+}
+async function loadAppearance(){
+  try{renderAppearance(await read('/api/dashboard-appearance'));get('appearance-status').textContent='';}
+  catch(error){get('appearance-settings').hidden=true;get('preferences-status').textContent=error.message;}
+}
+async function saveAppearance(change){
+  if(!settings?.canUseAppearance||!appearanceSnapshot||busy)return;
+  await run(async()=>{
+    try{
+      renderAppearance(await settingsPost('/api/dashboard-appearance',{revision:appearanceSnapshot.revision,...change}));
+      if(dashboardPrefs){
+        const previous=dashboardPrefs;
+        let current;
+        try{current=await read(preferencesEndpoint());}
+        catch(error){dashboardPrefs=null;configureExtraControls(settings?.canUseSettings===true);get('preferences-status').textContent='Preferences unavailable: '+error.message;throw error;}
+        const unchanged=current.theme===previous.theme&&['attention','failed','completed'].every(key=>current.notifications?.[key]===previous.notifications?.[key]);
+        if(unchanged)dashboardPrefs=current;
+        else get('preferences-status').textContent='Preferences changed in another dashboard. Your draft is preserved; refresh the connection to review the saved settings before saving.';
+      }
+      get('appearance-status').textContent='Appearance saved.';
+    }catch(error){await loadAppearance();get('appearance-status').textContent=error.message;}
+  });
+}
+get('appearance-palette').addEventListener('change',event=>void saveAppearance({palette:event.target.value}));
+get('appearance-scheme').addEventListener('change',event=>void saveAppearance({colorScheme:event.target.value}));
 function settingsPost(url,data){
   return read(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 }
@@ -1874,8 +1933,9 @@ get('dashboard-preferences').addEventListener('submit',event=>{
   run(async()=>{
     try{
       const theme=get('dashboard-theme').value,notifications=Object.fromEntries(['attention','failed','completed'].map(key=>[key,get('notice-'+key).checked]));
-      const colorScheme=get('dashboard-color-scheme').value;
-      renderDashboardPreferences(await settingsPost('/api/dashboard-preferences',{revision:dashboardPrefs.revision,theme,notifications,colorScheme}));
+      const colorScheme=settings?.canUseSettings?get('dashboard-color-scheme').value:(appearanceSnapshot?.colorScheme||dashboardPrefs.colorScheme);
+      renderDashboardPreferences(await settingsPost(preferencesEndpoint(),{revision:dashboardPrefs.revision,theme,notifications,colorScheme}));
+      if(settings?.canUseAppearance)await loadAppearance();
       status.textContent='';
     notify('Preferences saved');
     }catch(error){status.textContent=error.message;}
@@ -1967,7 +2027,8 @@ for(const view of settingsViews)view.addEventListener('click',()=>{
     panel.hidden=panel.dataset.settingsPanel!==view.dataset.settingsView;
   resourceInventory?.syncVisibility();
   if(view.dataset.settingsView==='diagnostics'){updateCompatibility();void refreshRoleTests();}
-  if(view.dataset.settingsView==='preferences'){void loadAgentTeamPlans();void loadSpecialistCapacity();void loadIdleCleanup();}
+  if(view.dataset.settingsView==='teams')void loadAgentTeamPlans();
+  if(view.dataset.settingsView==='automation'){void loadSpecialistCapacity();void loadIdleCleanup();}
 });
 
 let roleData;
@@ -2223,7 +2284,7 @@ function capabilityReviewScope(runtime,row){
     return 'MultiVision gives Codex one fixed MCP tool to read a disposable synthetic file, then verifies the exact result and clean exit. Herdr does not start.';
   if(row.executionPath==='direct')return (directCompatibilityScope[row.capability]||'This runs directly in the selected runtime.')+' Herdr does not start.';
   if(row.executionPath==='managed-coordinator'&&runtime==='opencode')
-    return 'This starts a fresh isolated Herdr session. The OpenCode coordinator delegates a synthetic text task to a Codex Note-taker using the scoped Routine broker. Codex is only its test specialist.';
+    return 'This starts a fresh isolated Herdr session. The OpenCode coordinator delegates a synthetic text task to a Codex Note-taker using scoped Auto-review. Codex is only its test specialist.';
   if(runtime==='codex'&&(row.capability==='read'||row.capability==='delegate'))
     return 'This starts a fresh isolated Herdr session and uses the separate Codex compatibility profile. It verifies the synthetic read, the actual worker report, and the worker exit.';
   return 'This runs a task using a disposable fixture and verifies the selected managed workflow in an isolated Herdr session.';
@@ -3065,6 +3126,13 @@ function agentIdentity(copy,agent,coordinator){
     field('Runtime',runtimeLabels[agent.runtime]||agent.runtime||'Unavailable');
     field('Model',displayModel(agent.model));
     field('Capabilities',agent.requiredCapabilities.map(projectPlanCapability).join(', ')||'None assigned');
+    const proofStatus=proof=>proof?.latest==='failed'?'Failed':proof?.lastPass===true?'Passed':'Not verified';
+    for(const check of Array.isArray(agent.checks)?agent.checks:[]){
+      const name=projectPlanCapability(check.capability),diagnostic=check.runtimeDiagnostics;
+      field(name+' — Runtime diagnostic','Direct: '+proofStatus(diagnostic?.direct)+' · Managed: '+proofStatus(diagnostic?.managed));
+      field(name+' — Configured agent verification','Direct: '+proofStatus(check.direct)+' · Managed: '+proofStatus(check.managed)+(check.eligible===true?' · Eligible':check.eligible===false?' · Not eligible':' · Eligibility not verified'));
+    }
+    if(Array.isArray(agent.checks)&&agent.checks.length)field('Evidence note','Runtime diagnostics use synthetic tests; they do not verify this configured agent or grant capabilities.');
     if(coordinator)field('Responsibility','Team coordinator');
     if(agent.soloEnabled)field('Solo requests',agent.soloReason||'Enabled');
     if(!agent.builtIn)field('Saved record',agent.legacyRole?'Linked to '+agent.legacyRole:'Unlinked. Unavailable for direct requests.');
@@ -3096,7 +3164,11 @@ function teamFolder(team,canEdit,open){
    const member=projectPlanRow(agent,id===team.coordinator,canEdit,agent.builtIn?()=>selectRosterAgent(agent.legacyRole):()=>editPlannedAgent(agent),null);
    members.append(member);
   }
-  const status=planLabel('p',team.mode==='solo'?'Previous solo record. Unavailable for direct requests.':team.directoryReady===true?'Available for current-directory tasks':team.dispatchReady===true?'Ready to review':team.eligibility==='verified-capabilities'?'Capabilities verified; review required':'Review required before use');status.className='muted team-folder-status';
+  const readiness=typeof team.directoryReady==='boolean'&&typeof team.readOnlyReady==='boolean'
+   ?team.readOnlyReady?(team.directoryReady?'Compatible with inspection and delivery':'Compatible with inspection only')
+    :(team.directoryReady?'Compatible with delivery only':'Unavailable for inspection and delivery')
+   :team.directoryReady===true?'Available for current-directory tasks':team.dispatchReady===true?'Ready to review':team.eligibility==='verified-capabilities'?'Capabilities verified; review required':'Review required before use';
+  const status=planLabel('p',team.mode==='solo'?'Previous solo record. Unavailable for direct requests.':readiness);status.className='muted team-folder-status';
   folder.append(status,members);if(team.dispatchReason){const why=document.createElement('details');why.className='team-folder-status';why.append(planLabel('summary','Run availability'),planLabel('p',team.dispatchReason));folder.append(why);}row.append(folder);
   header.className='team-folder-actions';
   if(canEdit)header.append(
@@ -3141,7 +3213,7 @@ get('planned-run-form').addEventListener('submit',async event=>{
       get('planned-run-brief').readOnly=true;
       get('planned-run-review-text').textContent='Project: '+review.project+'. Members: '+
        review.members.map(member=>roleLabel(member.role)+' ('+displayModel(member.model)+')').join(', ')+
-       '. '+(review.approvalProfile==='Routine'?'Routine scoped coordination':'Standard worker prompts')+'. Native approvals remain unchanged. No shell, project file access, edits or tests are granted by this run.';
+       '. '+(review.approvalProfile==='Routine'?'Auto-review for scoped coordination':'Standard worker prompts')+'. Native approvals remain unchanged. No shell, project file access, edits or tests are granted by this run.';
       button.textContent='Start reviewed team';
       status.textContent='Review these details before starting.';
       return;
@@ -3616,7 +3688,79 @@ function selectedMcpRuntime(role){
   const picked=get('model').value;
   return roleModelGroups(role).find(group=>group.models.some(m=>m.id===picked))?.runtime||role.harness;
 }
+const internalMcpServer=name=>typeof name==='string'&&(name.toLowerCase().startsWith('mvscope_')||['multivision','herdr-session','multivision_ceo','multivision_report','mvreport'].includes(name.toLowerCase()));
+let mcpToolReviewGeneration=0;
+function addMcpToolReview(role,servers){
+  const host=get('mcp-assignments'),generation=++mcpToolReviewGeneration;
+  const scope=role.mcpToolSelection;
+  if(scope){const summary=document.createElement('p');summary.textContent='Saved tool scope: '+scope.server+' · '+scope.checkout+' · '+(scope.tools?.map(tool=>tool.name).join(', ')||'No tools (server disabled)');host.append(summary);}
+  const guidance=text=>{const message=document.createElement('p');message.className='muted';message.textContent=text;host.append(message);};
+  if(!roleData.canApply||!settings?.project||settings.historyOnly||settings.projectless){guidance('Open the normal owner dashboard for a registered project to review MCP tools.');return;}
+  if(role.harness!=='codex'||selectedMcpRuntime(role)!=='codex'||savedCapabilities(role).includes('delegate')||role.appsEnabled!==false||roleData.useModelOverrides!==true){guidance('Choose a supported non-delegating Codex agent with apps disabled and model overrides enabled before reviewing tools.');return;}
+  if(role.mcpSelectionOnly!==true){guidance('Save an exact server selection before reviewing individual tools.');return;}
+  const enabled=Object.entries(role.mcpServers||{}).filter(([name,value])=>value===true&&!internalMcpServer(name)).map(([name])=>name);
+  if((!scope&&enabled.length>1)||(scope&&enabled.some(name=>name!==scope.server))){guidance('Disable other ordinary servers and save the selection before reviewing tools.');return;}
+  const candidates=(servers||[]).filter(server=>server.enabled===true&&!internalMcpServer(server.name)&&(scope||enabled.length===0||server.name===enabled[0]));
+  if(!candidates.length){guidance('Refresh MCP inventory and select an enabled registered ordinary server compatible with the saved selection.');return;}
+  const box=document.createElement('section'),heading=document.createElement('h3'),note=document.createElement('p'),label=document.createElement('label'),select=document.createElement('select'),prepare=document.createElement('button'),status=document.createElement('p'),steps=document.createElement('div');
+  box.className='mcp-tool-review';
+  heading.textContent='Review individual MCP tools';note.textContent='This reviews the saved agent configuration and does not save model or capability drafts. Only a verified local credential-free stdio server can be reviewed. Unsupported transports cannot be reviewed. Tool selection does not change native sandbox or approval prompts.';
+  label.textContent='Server';select.setAttribute('aria-label','Server to review');for(const server of candidates)select.append(new Option(server.name,server.name));
+  prepare.type='button';prepare.textContent='Review server transport';status.setAttribute('role','status');box.append(heading,note,label,select,prepare,status,steps);host.append(box);
+  const identity={role:role.role,revision:roleData.revision};
+  const current=()=>generation===mcpToolReviewGeneration&&get('role').value===identity.role&&roleData?.revision===identity.revision;
+  const request=data=>read('/api/mcp-tool-review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  let token=null,attempt=0;
+  const invalidate=()=>{attempt++;token=null;steps.replaceChildren();};
+  select.addEventListener('change',invalidate);
+  prepare.addEventListener('click',async()=>{
+    invalidate();if(!current()||busy)return;const activeAttempt=attempt;prepare.disabled=true;status.textContent='Reviewing transport; the server has not started.';
+    try{
+      const server=select.value,result=await request({action:'prepare',role:identity.role,revision:identity.revision,server});
+      if(!current()||attempt!==activeAttempt||server!==select.value)return;
+      if(result.stage!=='transport'||result.role!==identity.role||result.server!==server||typeof result.review!=='string'||typeof result.checkout!=='string'||typeof result.transport?.command!=='string'||!Array.isArray(result.transport.args)||result.transport.args.some(arg=>typeof arg!=='string')||typeof result.transport.cwd!=='string'||!/^[a-f0-9]{64}$/i.test(result.transport.commandSha256||'')||(result.transport.scriptSha256&&!/^[a-f0-9]{64}$/i.test(result.transport.scriptSha256)))throw Error('Transport review is unavailable.');
+      token=result.review;const t=result.transport,details=document.createElement('pre'),start=document.createElement('button'),cancel=document.createElement('button');
+      details.textContent='Checkout: '+result.checkout+'\nCommand: '+String(t.command||'')+'\nArguments: '+JSON.stringify(t.args||[])+'\nWorking directory: '+String(t.cwd||'')+'\nCommand SHA-256: '+String(t.commandSha256||'')+(t.scriptSha256?'\nScript SHA-256: '+t.scriptSha256:'');
+      start.type=cancel.type='button';start.textContent='Start reviewed server and inspect tools';cancel.textContent='Cancel';cancel.onclick=()=>{invalidate();status.textContent='Review cancelled.';};
+      steps.replaceChildren(details,start,cancel);status.textContent='Review the exact transport before starting the server.';
+      start.onclick=async()=>{
+        if(!current()||!token)return;const review=token;token=null;start.disabled=true;status.textContent='Starting reviewed server to inspect its catalog…';
+        try{
+          const catalog=await request({action:'catalog',review});if(!current()||attempt!==activeAttempt||server!==select.value)return;
+          if(catalog.stage!=='catalog'||catalog.role!==identity.role||catalog.server!==server||typeof catalog.review!=='string'||!/^[a-f0-9]{64}$/.test(catalog.catalogFingerprint||'')||!Array.isArray(catalog.tools)||catalog.tools.length>256||new Set(catalog.tools.map(tool=>tool?.name)).size!==catalog.tools.length||catalog.tools.some(tool=>!/^[A-Za-z0-9_.-]{1,128}$/.test(tool?.name||'')||!/^[a-f0-9]{64}$/.test(tool.descriptorFingerprint||'')))throw Error('Catalog review is unavailable.');
+          token=catalog.review;const list=document.createElement('fieldset'),legend=document.createElement('legend'),help=document.createElement('p'),apply=document.createElement('button'),cancelCatalog=document.createElement('button');
+          legend.textContent='Select tools';list.append(legend);help.textContent='One ordinary server is supported. Applying replaces previous broad ordinary server selections. Selecting none disables all ordinary MCP servers. Native sandbox and approval prompts do not change.';
+          for(const tool of catalog.tools){const item=document.createElement('label'),input=document.createElement('input'),text=document.createElement('span');input.type='checkbox';input.value=tool.name;text.textContent=tool.name+(tool.description?' — '+tool.description:'');item.append(input,text);list.append(item);}
+          apply.type=cancelCatalog.type='button';apply.textContent='Apply reviewed tools';cancelCatalog.textContent='Cancel';cancelCatalog.onclick=()=>{invalidate();status.textContent='Review cancelled.';};steps.replaceChildren(help,list,apply,cancelCatalog);status.textContent='Catalog fingerprint: '+catalog.catalogFingerprint;
+          apply.onclick=async()=>{
+            if(apply.disabled||!current()||attempt!==activeAttempt||!token)return;
+            const names=[...list.querySelectorAll('input:checked')].map(input=>input.value);
+            if(names.length>32){status.textContent='Select at most 32 tools.';return;}
+            apply.disabled=true;
+            const accepted=await confirmReview('This replaces prior broad ordinary server selections. Only one ordinary server is supported; an empty selection disables all ordinary MCP servers. Native sandbox and approval prompts remain unchanged.',names,{title:'Apply reviewed tools?',accept:'Apply reviewed tools'});
+            if(!accepted||!current()||attempt!==activeAttempt||!token){if(current()&&attempt===activeAttempt)apply.disabled=false;return;}
+            const reviewToken=token;token=null;cancelCatalog.disabled=true;status.textContent='Applying reviewed tools…';
+            try{
+              const result=await request({action:'apply',review:reviewToken,tools:names});
+              if(!current()||attempt!==activeAttempt)return;
+              if(typeof result.revision!=='string')throw Error('Could not verify the saved scope. Refresh agent settings.');
+              roleData.revision=result.revision;
+              role.mcpToolSelection={server,checkout:resultCheckout,tools:catalog.tools.filter(tool=>names.includes(tool.name)),catalogFingerprint:catalog.catalogFingerprint};
+              role.mcpSelectionOnly=true;
+              role.mcpServers=Object.fromEntries(Object.entries(role.mcpServers||{}).filter(([name,value])=>internalMcpServer(name)&&value===false));
+              if(names.length)role.mcpServers[server]=true;
+              mcpChoices={...role.mcpServers};
+              invalidate();showMcpOptions(role);get('role-status').textContent='Reviewed tools saved.';
+            }catch(error){if(current()&&attempt===activeAttempt){invalidate();status.textContent=error.message;}}
+          };
+        }catch(error){if(current()&&attempt===activeAttempt){invalidate();status.textContent=error.message;}}
+      };
+      const resultCheckout=result.checkout;
+    }catch(error){if(current()&&attempt===activeAttempt){invalidate();status.textContent=error.message;}}finally{if(current())prepare.disabled=false;}
+  });
+}
 function showMcpOptions(role) {
+  mcpToolReviewGeneration++;
   get('mcp-assignments').replaceChildren();
   assignments.clear();
   const runtime=selectedMcpRuntime(role),supported=['codex','opencode'].includes(runtime);
@@ -3632,18 +3776,24 @@ function showMcpOptions(role) {
     else if(supported)get('mcp-unavailable').textContent='Apply the model assignment before editing MCP settings.';
     for(const server of servers||[]){
       const item=document.createElement('p');
-      item.textContent=server.name+' — '+(server.enabled?'enabled in profile':'disabled in profile');
+      item.textContent=server.name+' — '+(internalMcpServer(server.name)?'internal managed':server.enabled?'enabled in profile':'disabled in profile');
       get('mcp-assignments').append(item);
     }
+    addMcpToolReview(role,servers);
     return;
   }
   const byName=new Set((servers||[]).map(server=>server.name));
   get('mcp-status').textContent=inventory?.error||(servers?servers.length+' configured in the Codex profile.':
     'Refresh to see the MCP servers configured for Codex.');
-  const savedNames=Object.keys(mcpChoices).filter(name=>!byName.has(name));
+  const savedNames=Object.keys(mcpChoices).filter(name=>!internalMcpServer(name)&&!byName.has(name));
   get('mcp-unavailable').textContent=savedNames.length?(servers?'Saved entries not registered in this profile: ':'Saved entries not checked: ')+savedNames.join(', ')+(servers?'. Unregistered overrides are preserved in inheritance mode.':'.'):'';
   for (const server of servers||[]) {
     const name=server.name, caption=document.createElement('label'), control=document.createElement('select');
+    if(internalMcpServer(name)){
+      caption.textContent=name+' — internal managed';control.id='mcp-'+name;caption.htmlFor=control.id;
+      control.append(new Option('Managed internally',''));control.disabled=true;
+      get('mcp-assignments').append(caption,control);continue;
+    }
     caption.textContent=name+' (profile '+(server.enabled?'enabled':'disabled')+')';
     control.id='mcp-'+name;
     caption.htmlFor=control.id;
@@ -3653,12 +3803,11 @@ function showMcpOptions(role) {
       control.append(new Option('Inherit ('+(server.enabled?'enabled':'disabled')+')',''),new Option('Enable','true'),new Option('Disable','false'));
     }
     control.value=Object.hasOwn(mcpChoices,name)?String(mcpChoices[name]):role.mcpSelectionOnly?'false':'';
-    const protectedServer=['multivision','herdr-session','multivision_ceo'].includes(name);
-    control.disabled=!roleData.canApply||protectedServer;
-    if (protectedServer) caption.textContent+=' - protected';
+    control.disabled=!roleData.canApply||!!role.mcpToolSelection;
     assignments.set(name,control);
     get('mcp-assignments').append(caption,control);
   }
+  addMcpToolReview(role,servers);
 }
 function currentMcpChoices() {
   const choices={...mcpChoices};
@@ -3851,8 +4000,8 @@ function readRoleChange(){
     get('role-status').textContent = 'Choose a verified model and effort.';
     return;
   }
-  const selectedMcpServers=role.harness==='codex'&&role.mcpSelectionOnly&&codexMcpInventory()?.servers?selectedMcpNames():undefined;
-  const mcpOverrides=role.harness==='codex'&&!role.mcpSelectionOnly&&codexMcpInventory()?.servers?reviewedMcpOverrides():undefined;
+  const selectedMcpServers=!role.mcpToolSelection&&role.harness==='codex'&&role.mcpSelectionOnly&&codexMcpInventory()?.servers?selectedMcpNames():undefined;
+  const mcpOverrides=!role.mcpToolSelection&&role.harness==='codex'&&!role.mcpSelectionOnly&&codexMcpInventory()?.servers?reviewedMcpOverrides():undefined;
   const mcpServers=selectedMcpServers ? Object.fromEntries(selectedMcpServers.map(name=>[name,true])) : currentMcpChoices();
   const draft = { role: role.role, harness: role.harness, permissionProfile:role.permissionProfile, capabilities:selectedAgentCapabilities(), model, effort: get('effort').value, mcpServers, action,
     ...(selectedMcpServers ? {selectedMcpServers,mcpSelectionOnly:true} : {}),...(mcpOverrides ? {mcpOverrides} : {}) };
@@ -4119,7 +4268,7 @@ function syncTaskView(){
 }
 document.addEventListener?.('visibilitychange',syncTaskView);
 const dashboardPolling=setInterval(()=>{
-  if(settings&&location.hash==='#configuration'&&!document.hidden&&document.querySelector('[data-settings-view="preferences"]')?.getAttribute('aria-pressed')==='true'&&!busy)void loadIdleCleanup();
+  if(settings&&location.hash==='#configuration'&&!document.hidden&&document.querySelector('[data-settings-view="automation"]')?.getAttribute('aria-pressed')==='true'&&!busy)void loadIdleCleanup();
   refreshVisibleTasks();
 },10000);
 run(async () => {

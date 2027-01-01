@@ -3,7 +3,7 @@
 // native transcript scans, or registry mutations. Observations never advance
 // a completion gate or authorize lifecycle actions.
 const c=()=>require('../common.cjs');
-const adapters=require('../agent-adapters.cjs'),M=require('../tasks/task-milestones.cjs');
+const admission=require('../tasks/task-admission.cjs'),adapters=require('../agent-adapters.cjs'),M=require('../tasks/task-milestones.cjs');
 const ACTIVE=new Set(['queued','starting','running','awaiting_report']);
 const LIVE_TASK=new Set(['starting','running','awaiting_report']);
 const ROLE=/^[a-z][a-z0-9_-]{0,23}$/;
@@ -30,6 +30,7 @@ function blockers(task,v){
  const result=[];
  const add=(code,role=null)=>{if(!result.some(x=>x.code===code&&x.role===role))result.push({code,role});};
  if(task.cancelRequestedAt)add('cancellation_requested');
+ if(admission.blocked(task))add('task_launch_blocked');
  if(task.scopeViolation)add('checkout_integrity');
  if(task.ceoStatus==='blocked')add('owner_approval_required','ceo');
  if(task.lifecycleRequest)add(task.lifecycleRequest.action==='release'?'exit_verification_pending':'allocation_pending',validRole(task.lifecycleRequest.role)?task.lifecycleRequest.role:null);

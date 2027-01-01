@@ -1,9 +1,42 @@
 'use strict';
 const c=require('../common.cjs');
+const reservation=require('../recovery/runner-reservation.cjs');
 const crypto=require('node:crypto');
 const path=require('node:path');
 const fs=require('node:fs');
 const outputHash=output=>crypto.createHash('sha256').update(output).digest('hex');
+// Herdr can reuse public workspace and pane IDs after a verified close. Keep
+// historical claims, but only supersede them when an exact newer owned layout
+// proves a distinct terminal epoch. Bare workspace IDs never grant authority.
+function supersededLayout(state,prior,current){
+ const old=prior?.session,closed=prior?.layout,next=current?.session,layout=current?.layout;
+ const valid=(session,record)=>session&&typeof session.id==='string'&&state.sessions[session.id]===session&&session.tag===c.sessionTag(session.id)&&
+  record?.ownerId===session.id&&session.ownedLayouts?.[record.workspaceId]===record;
+ if(!valid(old,closed)||!valid(next,layout)||old===next||typeof old.ownerId!=='string'||!old.ownerId||old.ownerId!==next.ownerId||closed.workspaceId!==layout.workspaceId||
+    old.status!=='closed'||!old.endRequestedAt||old.runnerPid!=null||old.runnerLaunch!=null||!Array.isArray(old.tasks)||
+    old.tasks.some(t=>!t||!['completed','reported','failed','cancelled','incomplete','needs_review','needs_attention'].includes(t.state)||t.lifecycleRequest!=null))return false;
+ const times=[closed.createdAt,closed.closedAt,old.closedAt,layout.createdAt].map(Date.parse);
+ if(!times.every(Number.isFinite)||times[0]>times[1]||times[1]>times[2]||times[2]>=times[3])return false;
+ const pins=record=>Array.isArray(record.panes)&&record.panes.length&&record.panes.every(p=>typeof p?.paneId==='string'&&p.paneId.startsWith(record.workspaceId+':')&&typeof p.terminalId==='string'&&p.terminalId)&&
+  new Set(record.panes.map(p=>p.paneId)).size===record.panes.length&&new Set(record.panes.map(p=>p.terminalId)).size===record.panes.length;
+ if(!pins(closed)||!pins(layout)||closed.panes.some(p=>layout.panes.some(q=>q.terminalId===p.terminalId)))return false;
+ const roles=[old.ceo,...Object.values(old.workers||{})].filter(Boolean);
+ return roles.every(r=>r.phase==='exited'&&Number.isFinite(Date.parse(r.exitedAt))&&Date.parse(r.exitedAt)<=times[2]&&
+  (r.workspaceId!==closed.workspaceId||closed.panes.some(p=>p.paneId===r.paneId&&p.terminalId===(r.allocationTerminalId||r.recoveryOwnership?.terminalId)))&&
+  !layout.panes.some(p=>p.terminalId===r.allocationTerminalId||p.terminalId===r.recoveryOwnership?.terminalId));
+}
+function currentWorkspaceClaim(state,id,claims=null){
+ const all=claims??Object.values(state.sessions||{}).filter(session=>Object.hasOwn(session.ownedLayouts||{},id)).map(session=>({session,layout:session.ownedLayouts[id]}));
+ const open=all.filter(({layout})=>layout&&!layout.closedAt);
+ if(open.length!==1)return null;
+ const current=open[0];
+ return all.every(prior=>prior===current||supersededLayout(state,prior,current))?current:null;
+}
+function otherWorkspaceClaim(state,session,layout){
+ return Object.values(state.sessions).some(other=>other!==session&&
+  [other.ceo,...Object.values(other.workers||{}),...Object.values(other.ownedLayouts||{})].some(r=>r?.workspaceId===layout.workspaceId)&&
+  !supersededLayout(state,{session:other,layout:other.ownedLayouts?.[layout.workspaceId]},{session,layout}));
+}
 function title(project,task){return task?.id ? project.key+" | "+task.id.slice(0,6) : (project.label||project.key)+" | Team";}
 function remember(session,record) {
  if(!record?.workspaceId||!record.paneId)return;
@@ -54,7 +87,7 @@ async function prune(sid,replacementId) {
   for(const layout of Object.values(s.ownedLayouts||{})){
    if(layout.workspaceId===replacementId||layout.closedAt||!layout.retiredAt)continue;
    try{
-    if(layout.ownerId!==sid||Object.values(st.sessions).some(other=>other.id!==sid&&[other.ceo,...Object.values(other.workers||{}),...Object.values(other.ownedLayouts||{})].some(r=>r?.workspaceId===layout.workspaceId)))throw new Error('Workspace has another owner record');
+    if(layout.ownerId!==sid||otherWorkspaceClaim(st,s,layout))throw new Error('Workspace has another owner record');
     if([s.ceo,...Object.values(s.workers||{})].some(r=>r?.workspaceId===layout.workspaceId&&r.phase!=='exited'))throw new Error('Workspace has a live managed role');
     if(!await inspect(layout)){layout.closedAt=c.ISO();results.push({workspace_id:layout.workspaceId,state:'already_closed'});continue;}
     if(layout.closeRequestedAt)throw new Error('Previous close is uncertain; inspect workspace');
@@ -76,7 +109,7 @@ async function projectSpaces(directory){
  if(layout.closedAt||!layout.cwd||(directory&&path.resolve(layout.cwd).toLowerCase()!==path.resolve(directory).toLowerCase()))continue;
  let reason=null;
  if(layout.ownerId!==session.id||session.tag!==c.sessionTag(session.id))reason='Ownership mismatch';
- else if(Object.values(st.sessions).some(other=>other.id!==session.id&&[other.ceo,...Object.values(other.workers||{}),...Object.values(other.ownedLayouts||{})].some(r=>r?.workspaceId===layout.workspaceId)))reason='Workspace has another owner record';
+ else if(otherWorkspaceClaim(st,session,layout))reason='Workspace has another owner record';
  else if(session.tasks.some(t=>['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)))reason='Owner has active tasks or approvals';
  else if(!layout.retiredAt)reason='Workspace retirement not verified';
  else if(layout.closeRequestedAt)reason='Previous close is uncertain';
@@ -91,16 +124,14 @@ async function guardProject(sid,directory){
 }
 
 function ownerWorkspace(state,owner,id){
- const owners=Object.values(state.sessions).filter(s=>Object.hasOwn(s.ownedLayouts||{},id));
- const session=owners.length===1?owners[0]:null,layout=session?.ownedLayouts[id];
+ const selected=currentWorkspaceClaim(state,id),session=selected?.session,layout=selected?.layout;
  if(!session||session.ownerId!==owner||session.tag!==c.sessionTag(session.id)||
     layout.ownerId!==session.id||layout.workspaceId!==id||layout.closedAt)return null;
  const tasks=Array.isArray(session.tasks)?session.tasks:[],milestones=require('../tasks/task-milestones.cjs');
- const active=!Array.isArray(session.tasks)||session.runnerPid===-1||c.runnerActive(session.runnerPid)||tasks.some(t=>['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)||t.lifecycleRequest!=null);
+ const active=!Array.isArray(session.tasks)||!reservation.idle(reservation.inspect(session,c.runnerActive))||tasks.some(t=>['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)||t.lifecycleRequest!=null);
  const terminal=tasks.some(t=>t.state==='failed'&&t.error||
   ['completed','reported'].includes(t.state)&&t.reportPath&&!milestones.requiresOwnerReview(t));
- const other=Object.values(state.sessions).some(s=>s.id!==session.id&&
-  [s.ceo,...Object.values(s.workers||{}),...Object.values(s.ownedLayouts||{})].some(r=>r?.workspaceId===id));
+ const other=otherWorkspaceClaim(state,session,layout);
  const live=[session.ceo,...Object.values(session.workers||{})].some(r=>r?.workspaceId===id&&r.phase!=='exited');
  // A saved report may still await human acceptance. Closing its idle
  // terminal must not remove or promote that report's task state.
@@ -271,4 +302,4 @@ async function closeBulk(owner,plans,authorize){
  for(const plan of plans){try{results.push(await closeOwnerWorkspace(owner,plan.workspace.id,plan.proof,authorize,{allowRelocated:plan.allowRelocated===true}));}catch(e){results.push({id:plan.workspace.id,state:'retained',reason:e.message});}}
  return results;
 }
-module.exports={title,remember,inspect,prune,outputHash,projectSpaces,guardProject,ownerWorkspaceRows,previewOwnerClose,closeOwnerWorkspace,previewBulkClose,closeBulk};
+module.exports={title,remember,inspect,prune,outputHash,projectSpaces,guardProject,currentWorkspaceClaim,ownerWorkspaceRows,previewOwnerClose,closeOwnerWorkspace,previewBulkClose,closeBulk};

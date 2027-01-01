@@ -11,4 +11,12 @@ const workflowDefinitions=[
  ['workflow_release_worker','release','Release the verified completed exact workflow worker using the existing owned exit process.',{attempt_id}]
 ];
 const names=Object.freeze(workflowDefinitions.map(([name])=>name));
-module.exports={workflowDefinitions,names};
+// Keep the existing combined reservation tool manually prompted for compatibility.
+// The new tool cannot accept kind=retry, and its action maps to an initial reservation only.
+const initialReservation=['workflow_reserve_initial_step','reserve_initial',
+ 'Reserve only a ready, initial owner-reviewed step, using a stable replay ID. No retries or worker launch.',
+ Object.fromEntries(Object.entries(workflowDefinitions[1][3]).filter(([key])=>key!=='kind'))];
+const scopedRoutineDefinitions=Object.freeze([...workflowDefinitions,initialReservation]);
+const scopedRoutineNames=Object.freeze(scopedRoutineDefinitions.map(([name])=>name));
+const routineNames=Object.freeze(['workflow_summary','workflow_reserve_initial_step','workflow_request_worker','workflow_dispatch_step','workflow_native_status','workflow_collect_step','workflow_release_worker']);
+module.exports={workflowDefinitions,names,scopedRoutineDefinitions,scopedRoutineNames,routineNames};

@@ -4,7 +4,11 @@ const scope=require('../tasks/task-scope.cjs'),assignments=require('./assignment
 function requireEngineerForReview(task,role) {
  if(scope.dynamic(task)){
   scope.assertAllowed(task,role);
-  if(!scope.isCheckRole(task,role)||scope.fixedQa(task,role)||scope.coordinatorReports(task))return;
+  if(!scope.isCheckRole(task,role)||scope.fixedQa(task,role))return;
+  if(scope.coordinatorReports(task)){
+   if(scope.get(task).verification_policy==='required'&&scope.implementation(task)&&(!task.approvedAt||!scope.requiredRoles(task).some(r=>scope.directoryCanEdit(task,r)&&assignments.completed(task,r))))throw Error('An eligible editor must complete its report before required independent verification.');
+   return;
+  }
   if(!scope.implementation(task)){
    if(!task.gitCheckpoint?.fingerprint)throw new Error('Testing-only task requires the recorded existing-checkout baseline');
    return;

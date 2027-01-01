@@ -163,3 +163,26 @@ test('native 0.180 Code Mode patch with exact passive lookup, literal local resu
   (r,i)=>{r[9].payload.item.changes[path.join(i.cwd,'unapproved.txt')]={type:'update',move_path:null,unified_diff:oneDiff};}
  ]) {const e=replay();mutate(e.rows,e.input);assert.equal(observe(e.rows,e.input).receipt,null);}
 });
+
+test('read-only workflow start is an exact pinned Codex turn, not a transport receipt or final claim',()=>{
+ const observeStart=require('../src/evidence/managed-codex-work-evidence.cjs').observeReaderStart;
+ function reader(){
+  const x=ctx(),prompt='TASK '+x.input.taskId+' / PROJECT '+x.input.projectKey+' / ROLE notetaker / MODE regular\nCURRENT ASSIGNMENT ID: '+id+'.';
+  x.input={...x.input,operation:'read',promptSha256:sha(prompt)};x.rows=x.rows.slice(0,5);x.rows[4]=reply('user',prompt);
+  return x;
+ }
+ const x=reader(),actual=observeStart(x.rows,x.input,'notetaker');
+ assert.equal(actual.sessionId,sid);assert.equal(actual.assignmentId,id);assert.equal(actual.turnId,turnId);assert.equal(actual.startedAt,at);assert.equal(actual.promptSha256,x.input.promptSha256);assert.match(actual.proofSha256,/^[a-f0-9]{64}$/);
+ assert.equal(Object.hasOwn(actual,'final'),false);assert.equal(JSON.stringify(actual).includes('CURRENT ASSIGNMENT ID'),false);
+ const completed=[...x.rows,reply('assistant','Done reading','final_answer'),event('task_complete',{turn_id:turnId})];
+ assert.deepEqual(observeStart(completed,x.input,'notetaker'),actual);
+ for(const mutate of [
+  (r,i)=>{i.dispatchedNotBefore++;},(r,i)=>{i.sessionId='b'+i.sessionId.slice(1);},(r,i)=>{i.cwd=path.join(i.cwd,'foreign');},
+  (r,i)=>{i.promptSha256='d'.repeat(64);},(r,i)=>{i.initializationToken='ROLE_READY_ffffffffffff';},
+  r=>{r[3].payload.model='wrong-model';},r=>{r[3].payload.turn_id='different';},r=>{r.splice(3,1);},
+  r=>{r.splice(4,1);},r=>{r.push(structuredClone(r[4]));},r=>{r.push(event('turn_aborted',{turn_id:turnId}));},
+  r=>{r.push(event('task_complete',{turn_id:'foreign-turn'}));},r=>{r.push(event('task_complete',{turn_id:turnId}),event('task_started',{turn_id:'subsequent'}));}
+ ]){const y=reader();mutate(y.rows,y.input);assert.equal(observeStart(y.rows,y.input,'notetaker'),null);}
+ assert.equal(observeStart(x.rows,x.input,'ceo'),null);
+ assert.equal(observeStart(x.rows,{...x.input,operation:'edit'},'notetaker'),null);
+});

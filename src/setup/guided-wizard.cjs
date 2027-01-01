@@ -156,7 +156,7 @@ function select(value,choices){
 async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.withStateLock,
  idle=()=>require('./setup-lifecycle.cjs').ensureIdle(),ask,write=console.log,openGuide=openHerdrGuide,
  readRelease=readStableRelease,installRelease=installHerdr,
- nodeVersion=process.version,openNodeDownload,
+ nodeVersion=process.version,openNodeDownload,reviewApprovalDefault=false,
  inspectConnection=()=>require('./setup-lifecycle.cjs').inspectCodexConnection(),
  connectCodex=()=>require('./setup-lifecycle.cjs').run('setup',['connect','--apply'])}={}){
  if(args.length===1&&args[0]==='--help'){write(usage);return;}
@@ -230,6 +230,19 @@ async function guidedSetup(args,{inspectRuntime=inspect,run=c.runCommand,lock=c.
   }
  }
  if(failed){write('Setup needs attention. Run multivision init to retry.');return {completed:false};}
+ if(reviewApprovalDefault){
+  write('\nAuto-review for new MultiVision tasks');
+  write('  Recommended: allow routine, task-scoped coordination calls after you approve the task.');
+  write('  Native file, shell, network and permission approvals remain runtime-managed and may require manual review; no new permission is granted.');
+  for(;;){
+   const choice=await ask('Enable scoped routine coordination? [Y/n] ');
+   if(choice==null)return paused();
+   const answer=choice.trim().toLowerCase();
+   if(answer===''||answer==='y'||answer==='yes')return {completed:true,routineCoordination:true};
+   if(answer==='n'||answer==='no')return {completed:true,routineCoordination:false};
+   write('Choose yes or no.');
+  }
+ }
  return {completed:true};
 }
 

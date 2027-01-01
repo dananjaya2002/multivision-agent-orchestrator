@@ -1,6 +1,6 @@
 'use strict';
 const c=require('../src/common.cjs');
-const {ownerWorkspaceRows}=require('../src/lifecycle/workspace-lifecycle.cjs');
+const {ownerWorkspaceRows,currentWorkspaceClaim}=require('../src/lifecycle/workspace-lifecycle.cjs');
 const recovery=require('../src/team-recovery.cjs');
 const workspacePattern=/^[A-Za-z0-9_-]{1,64}$/;
 const panePattern=/^[A-Za-z0-9:_-]{1,64}$/;
@@ -45,29 +45,36 @@ function regeneratedTerminalPins(layout,observed){
   saved.some(p=>p.terminalId&&observed.some(q=>q.pane===p.paneId&&q.terminal!==p.terminalId));
 }
 function collectClaims(state){
- const layouts=new Map(),records=[];
+ const layouts=new Map(),byName=new Map(),byTerminal=new Map(),byPane=new Map(),byWorkspace=new Map();
+ const index=(map,value,entry)=>{if(!map.has(value))map.set(value,[]);map.get(value).push(entry);};
  for(const session of Object.values(state.sessions||{})){
   for(const [id,layout] of Object.entries(session.ownedLayouts||{})){
    if(!workspacePattern.test(id))continue;
    if(!layouts.has(id))layouts.set(id,[]);
    layouts.get(id).push({session,layout});
   }
-  for(const [role,record] of activeRecords(session))records.push({session,role,record});
+  for(const [role,record] of activeRecords(session)){
+   const entry={session,role,record},name=record.name,term=terminal(record),pane=record.paneId,workspace=record.workspaceId;
+   if(name)index(byName,name,entry);if(term)index(byTerminal,term,entry);if(pane)index(byPane,pane,entry);
+   // Workspace matching previously used strict equality even for missing IDs.
+   if(!Number.isNaN(workspace))index(byWorkspace,workspace,entry);
+  }
  }
- return {layouts,records};
+ return {layouts,byName,byTerminal,byPane,byWorkspace};
 }
 function publicAgent(agent,session,workspace,claims,state,owner,ambiguous,index){
  const {pane,runtime,status,process}=agent;
  // Native cleanup treats claimed agent names/terminals as managed even in
  // named sessions. A matching bare pane belongs only to the default namespace.
- const hits=claims.records.filter(({record})=>record.name&&record.name===agent.nativeName||
-  terminal(record)&&terminal(record)===agent.terminal||
-  session.default&&record.paneId&&record.paneId===pane);
- const exact=hits.length===1&&hits[0],record=exact?.record;
+ // Request-local indices retain every claimant; matching multiple keys on one
+ // record is one hit, but separate records must never collapse to one owner.
+ const hits=new Set([...(claims.byName.get(agent.nativeName)||[]),...(claims.byTerminal.get(agent.terminal)||[]),
+  ...(session.default?(claims.byPane.get(pane)||[]):[])]);
+ const exact=hits.size===1&&hits.values().next().value,record=exact?.record;
  const owned=exact&&validOwner(state,exact.session,owner)&&workspace?.origin==='managed'&&session.managedDefault&&
    record.role===exact.role&&record.name===agent.nativeName&&record.name===require('../src/session-identity.cjs').agentName(exact.session,exact.role)&&
    record.workspaceId===workspace.id&&record.paneId===pane&&terminal(record)&&terminal(record)===agent.terminal;
- const origin=ambiguous||!workspace?'unverified':owned?'managed':hits.length||workspace.origin!=='native'?'unverified':'native';
+ const origin=ambiguous||!workspace?'unverified':owned?'managed':hits.size||workspace.origin!=='native'?'unverified':'native';
  return {key:ambiguous||!workspace?key('agent',session.name,'unassigned',index):key('agent',session.name,pane),
   pane,runtime,status,process,origin,...(origin==='managed'?{team:exact.session.tag}:origin==='unverified'?{reason:'Agent identity or managed dependency is unverified.'}:{})};
 }
@@ -88,10 +95,11 @@ function projectResourceInventory(state,owner,native,{now=c.ISO}={}){
    inspection:row.inspection||(!row.running?'saved':'unavailable'),verifiedAt:row.verifiedAt||null,
    workspaceInspection:row.workspaceInspection||'skipped',agentInspection:row.agentInspection||'skipped',workspaces:[],unassignedAgents:[]};
   if(row.inspection==='unavailable')missing.push({session:row.name,reason:'Some current session resources could not be verified.'});
+  const workspaceById=new Map();
   for(const w of row.workspaces||[]){
    const layoutClaims=row.default?(claims.layouts.get(w.id)||[]):[];
-   const activeClaims=row.default?claims.records.filter(({record})=>record.workspaceId===w.id):[];
-   const ownerRow=managed.get(w.id),claim=layoutClaims.length===1?layoutClaims[0]:null;
+   const activeClaims=row.default?(claims.byWorkspace.get(w.id)||[]):[];
+   const ownerRow=managed.get(w.id),claim=currentWorkspaceClaim(state,w.id,layoutClaims);
    const owned=defaultVerified&&row.managedDefault&&claim&&ownerRow&&validOwner(state,claim.session,owner)&&
     !claim.layout.closedAt&&claim.layout.ownerId===claim.session.id&&claim.layout.workspaceId===w.id&&
     exactLayout(claim.layout,w.paneIdentity)&&!activeClaims.some(x=>x.session!==claim.session);
@@ -109,6 +117,7 @@ function projectResourceInventory(state,owner,native,{now=c.ISO}={}){
     ...(origin==='managed'?{managed:{...ownerRow,presence:'open'}}:origin==='unverified'?{reason:'Saved ownership differs from current panes. Review the workspace individually.'}:{})};
    if(origin==='managed')attachedWorkspaces.add(w.id);
    session.workspaces.push(workspace);
+   if(!workspaceById.has(w.id))workspaceById.set(w.id,workspace);
   }
   const agents=row.agents||[],counts=new Map(),terminals=new Map();
   for(const a of agents){
@@ -119,7 +128,7 @@ function projectResourceInventory(state,owner,native,{now=c.ISO}={}){
    const validPane=typeof agent.pane==='string'&&panePattern.test(agent.pane)&&typeof agent.workspaceId==='string'&&
     workspacePattern.test(agent.workspaceId)&&agent.pane.startsWith(agent.workspaceId+':');
    const ambiguous=!validPane||counts.get(agent.pane)!==1||agent.terminal&&terminals.get(agent.terminal)!==1;
-   const workspace=!ambiguous?session.workspaces.find(w=>w.id===agent.workspaceId):null;
+   const workspace=!ambiguous?workspaceById.get(agent.workspaceId):null;
    const item=publicAgent(agent,row,workspace,claims,state,owner,ambiguous,index);
    if(workspace){workspace.agents.push(item);if(item.origin==='managed')attachedAgents.set(key(item.team,item.pane),{workspace,item});}
    else session.unassignedAgents.push(item);

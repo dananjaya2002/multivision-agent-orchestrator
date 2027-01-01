@@ -61,8 +61,8 @@ async function request(session,task,role,args,env){
   if(reuse)projects.assertWorker(t,s.workers[role]);
   if(reuse&&replacement)throw new Error('Existing specialist can be reused; replacement unnecessary');
   if(!reuse){
-   const occupied=occupiedKeys(st);
    if(replacement){
+    const occupied=occupiedKeys(st);
     const limit=specialistLimit();if(occupied.size<limit)throw new Error('Replacement is allowed only at capacity');
     const r=s.workers[replacement];
     if(!r||r.phase!=='ready'||!r.initialized||!t.reportsRead?.[replacement]||!['idle','done'].includes(t.delegations?.[replacement]))throw new Error('Read the completed assigned worker report before replacement');

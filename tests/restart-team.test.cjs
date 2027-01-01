@@ -88,3 +88,26 @@ test('fenced launch interruption requires explicit same-task resume and rejects 
  const queued=await m.resumeTask(owner,accepted.task_id);
  assert.equal(queued.state,'queued');s=c.readState().sessions[owner];assert.equal(s.tasks.length,1);assert.equal(s.tasks[0].resumePending,false);
 });
+
+test('an interrupted fenced launch is durably settled even if derived report metadata cannot be saved',async t=>{
+ const owner='restart_launch_metadata_failure_owner';
+ await m.registerSession({session_id:owner,cwd:proj});
+ const accepted=await m.requestTask({session_id:owner,project_key:'demo',specialists:[],goal:'Read-only interrupted launch fixture.'});
+ const launch={id:'cd'.repeat(16),ownerPid:987654322,createdAt:c.ISO()};
+ const running=c.runnerActive;
+ t.mock.method(c,'runnerActive',pid=>pid===launch.ownerPid?false:running(pid));
+ await c.withState(st=>{const s=st.sessions[owner];s.runnerPid=-1;s.runnerLaunch=launch;});
+ const store=require('../src/tasks/report-store.cjs'),record=store.record;
+ const metadata=t.mock.method(store,'record',task=>{if(task.id===accepted.task_id)throw Error('Synthetic metadata I/O failure');return record(task);});
+ const result=await r.sweep(),s=c.readState().sessions[owner];
+ assert.equal(result.exit_code,0);
+ assert.equal(s.runnerPid,null);assert.equal(s.runnerLaunch,undefined);
+ assert.equal(s.tasks[0].id,accepted.task_id);assert.equal(s.tasks[0].state,'needs_attention');
+ assert.ok(s.tasks[0].runnerLaunchInterruptedAt);assert.equal(s.tasks[0].ceoDispatched,undefined);
+ assert.equal(s.ceo,null);assert.equal(metadata.mock.callCount(),1);
+ const prior=process.env.HSO_RUNNER_LAUNCH_ID;
+ try{process.env.HSO_RUNNER_LAUNCH_ID=launch.id;await r.runSession(owner);}
+ finally{if(prior===undefined)delete process.env.HSO_RUNNER_LAUNCH_ID;else process.env.HSO_RUNNER_LAUNCH_ID=prior;}
+ assert.equal(c.readState().sessions[owner].tasks[0].state,'needs_attention');
+ assert.equal(c.readState().sessions[owner].ceo,null);
+});

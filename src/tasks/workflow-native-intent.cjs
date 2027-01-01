@@ -35,7 +35,7 @@ function reserve(ctx,request,before,now){
  if(!['reserve','retry'].includes(kind))fail('Workflow intent requires an explicit reserve or retry');
  const {step,role}=member(task,workflow,stepId,agentId),attemptId=V.digest({taskId:task.id,planFingerprint:workflow.ledger.plan.fingerprint,kind,requestId,stepId,agentId}).slice(0,24),command={kind,requestId,stepId,agentId,attemptId,expectedRevision:view.revision};
  if(workflow.ledger.events.some(e=>e.command.requestId===requestId)){
-  const replay=ledger.apply(workflow.ledger,pinned,command,capacity(ctx,role,now));return {receipt:replay.receipt,replayed:true,effect:null,role,goal:step.goal};
+  const replay=ledger.apply(workflow.ledger,pinned,command,{now});return {receipt:replay.receipt,replayed:true,effect:null,role,goal:step.goal};
  }
  if(view.activeCount)fail('Serial native workflow already has an unresolved attempt; do not resend');
  if(task.directoryAgentPlan[role].runtime==='opencode'&&(kind==='retry'||view.attempts.some(a=>a.agentId===agentId)))fail('Initial mixed workflow permits one exact OpenCode assignment; owner review required instead of a retry');

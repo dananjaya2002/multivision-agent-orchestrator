@@ -11,7 +11,7 @@ const timestamp=v=>typeof v==='string'&&Number.isFinite(Date.parse(v));
 const requireFact=value=>{if(!value)throw Error('Exact cancelled workflow cleanup is unverified');};
 function facts(task){
  const w=task?.workflow;
- requireFact(w?.schema===1&&task.state==='cancelled'&&timestamp(task.cancelRequestedAt)&&!task.lifecycleRequest&&!w.cancellationUnverified&&w.ledger?.plan?.taskId===task.id);
+ requireFact(w?.schema===1&&w.ledger?.plan?.schema===1&&task.state==='cancelled'&&timestamp(task.cancelRequestedAt)&&!task.lifecycleRequest&&!w.cancellationUnverified&&w.ledger?.plan?.taskId===task.id);
  const graph=ledger.view(w.ledger,w.authority),attempts=graph.attempts.filter(a=>active.has(a.status)),event=w.ledger.events.at(-1);
  requireFact(graph.status==='cancelling'&&graph.activeCount===1&&attempts.length===1&&event?.command.kind==='cancel');
  const a=attempts[0],roles=Object.keys(task.directoryAgentPlan||{}).filter(role=>task.directoryAgentPlan[role].id===a.agentId),role=roles[0],bound=task.assignmentWorkers?.[role];

@@ -67,3 +67,11 @@ test('retained sandbox validation uses the live selected coordinator context, no
  try{assert.throws(()=>c.withTaskCoordinator(tasks[0],()=>native.assertRecordedSandbox(tasks[0],'ceo',{harness:'codex',permissionProfileIdentity:tasks[0].permissionProfilePlan.ceo,sandboxMode:'read-only'})),/changed since directory approval/);}
  finally{fs.writeFileSync(path,JSON.stringify(config));}
 });
+test('explicit delegate without a default transport role does not gain routine approvals or write authority',()=>{
+ const profile=require('../src/config/permission-profiles.cjs'),source={...config.agents[1],role:'studio-lead',capability:'delegate',instructions:'ceo.md',appsEnabled:true,mcpServers:{third_party:true}};
+ const custom={...config,agents:[source,config.agents.find(a=>a.role==='writer')]},before=structuredClone(custom),projected=coord.project(custom,source.role),alias=projected.agents.find(a=>a.role==='ceo');
+ assert.deepEqual(custom,before);assert.equal(alias.coordinatorSourceRole,source.role);assert.equal(alias.ceoBrokerRoutineApprovals,undefined);assert.equal(alias.appsEnabled,false);assert.deepEqual(alias.mcpServers,{});assert.deepEqual(profile.capabilitiesFor(alias),['delegate']);
+ assert.equal(profile.launchSandbox(alias,'codex','implementation',{directoryWork:true,directoryCapabilityPlan:{ceo:['delegate']}}),'read-only');
+ assert.throws(()=>coord.project({...custom,agents:[{...source,harness:'opencode'},custom.agents[1]]},source.role),/supported Codex/);
+ assert.throws(()=>coord.project({...custom,agents:[...custom.agents,{...config.agents[0]},{...config.agents[0]}]},source.role),/supported Codex/);
+});

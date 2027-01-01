@@ -4,7 +4,8 @@ const path=require('node:path');
 const {spawn}=require('node:child_process');
 const crypto=require('node:crypto');
 const {agentName}=require('./session-identity.cjs');
-const m=require('./manager.cjs');
+const {ACTIVE_TASKS}=require('./tasks/task-reservations.cjs');
+const reservation=require('./recovery/runner-reservation.cjs');
 const c=require('./common.cjs');
 const adapters=require('./agent-adapters.cjs');
 const workspaceLifecycle=require('./lifecycle/workspace-lifecycle.cjs');
@@ -76,7 +77,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  const roleConfig=c.roleForName(role);
  let s=await getCurrent(sid);let rec=role==='ceo'?s.ceo:s.workers[role];
  let freshCeo=false;
- const currentTask=s.tasks.find(t=>m.ACTIVE_TASKS.has(t.state));
+ const currentTask=s.tasks.find(t=>ACTIVE_TASKS.has(t.state));
  if(currentTask&&Object.hasOwn(currentTask,'approvedTeam')){
   scope.get(currentTask);
   const teams=require('./tasks/task-team.cjs');
@@ -103,6 +104,8 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  if(!require('./config/agent-binding.cjs').availableForTask(roleConfig,currentTask))
   throw Error('Choose this agent through its assigned team or approved solo route.');
  adapters.assertTaskRole(currentTask,role,adapter.id);
+ const mcpScopePolicy=require('./runtimes/codex-mcp-scope.cjs');
+ const mcpScope=mcpScopePolicy.scopeForTask(roleConfig,currentTask,cwd);
  const sandboxMode=currentTask?.permissionProfilePlan||Object.hasOwn(roleConfig,'permissionProfile')
   ?nativeSandbox.launchSandbox(roleConfig,adapter.id,taskMode,currentTask)
   :adapter.sandboxForRole(role,taskMode);
@@ -110,6 +113,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
  if(currentTask&&(currentTask.cancelRequestedAt||currentTask.background&&Date.now()>=Date.parse(currentTask.deadlineAt)))
   throw new Error('Task cancelled or deadline expired before agent startup');
  const retrying=!!rec&&rec.phase!=='exited';
+ if(retrying)mcpScopePolicy.assertRecord(rec,mcpScope);
  const plannedAgent=currentTask?.directoryAgentPlan?.[role];
  if(retrying&&plannedAgent&&rec.agentId!==plannedAgent.id)throw Error('Owned pane belongs to a different agent identity; release it normally before reuse');
  if(retrying&&(!!rec.opencodeV2!==!!v2Task||v2Task&&rec.opencodeV2.taskId!==currentTask.id))
@@ -185,6 +189,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
   // Preserve only a terminal identity returned by this exact fresh allocation.
   if(rootPane?.pane_id===paneId&&rootPane.workspace_id===workspaceId&&rootPane.tab_id===tabId&&
    typeof rootPane.terminal_id==='string'&&rootPane.terminal_id.trim())rec.allocationTerminalId=rootPane.terminal_id;
+  if(mcpScope)rec.mcpScopeBinding=mcpScope.binding;
   if(currentTask?.approvedTeam)rec.teamDispatchTaskId=currentTask.id;
   // Fresh ordinary directory workers receive a receipt-only reporting tool; historical workers keep the text protocol.
   if(currentTask?.directoryWork&&role!=='ceo'&&(adapter.id==='codex'||v2Directory))rec.reportTool=true;
@@ -308,7 +313,7 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
     persistLaunch:()=>saveAgent(sid,role,rec),
     active:()=>{
      const owner=c.readState().sessions[sid],task=owner?.tasks.find(t=>t.id===rec.opencodeV2.taskId);
-     return !!task&&!owner.endRequestedAt&&!task.cancelRequestedAt&&m.ACTIVE_TASKS.has(task.state)&&
+     return !!task&&!owner.endRequestedAt&&!task.cancelRequestedAt&&ACTIVE_TASKS.has(task.state)&&
       (!task.background||Date.now()<Date.parse(task.deadlineAt));
     }
    };
@@ -319,6 +324,9 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
     await saveAgent(sid,role,rec);
     options={...options,brokerGrant,task:currentTask};
    }
+   // A Codex receipt-only reporting tool requires the exact approved directory
+   // task even when no coordinator broker exists (e.g. a solo editor).
+   if((rec.reportTool===true||mcpScope)&&adapter.id==='codex')options={...options,task:currentTask};
    return rec.resumeSessionId?adapter.resume(rec,startupTimeoutMs,options):adapter.start(rec,startupTimeoutMs,options);
   },
   {maxSamples:Math.ceil(startupTimeoutMs/3000)+1,
@@ -339,7 +347,7 @@ function roleAcknowledgment(record,token){
 }
 async function initializeAgent(sid,role,rec,s,cwd) {
  const adapter=adapters.forRecord(rec);
- const currentTask=(await getCurrent(sid)).tasks.find(t=>m.ACTIVE_TASKS.has(t.state));
+ const currentTask=(await getCurrent(sid)).tasks.find(t=>ACTIVE_TASKS.has(t.state));
  if(currentTask)projects.assertWorker(currentTask,rec);
  if(rec.initializationAttemptedAt){
   if(!rec.initializationToken)throw new Error(`${role} role initialization was interrupted; inspect its transcript before recovery (prompt will not be resent)`);
@@ -434,8 +442,8 @@ function taskMessage(s,task,project,workerNames,workingDir,ceo) {
    !ceo?.brokerMcp&&task.harnessPlan?.ceo==='opencode'?'Use only the exact reviewed broker shell command and normal OpenCode permission requests. If blocked, ask the owner; never auto-approve, change permission settings, launch subagents, or use hosted connectors.':'If a scoped broker command fails with Windows permission denied, request that exact command through the supported Codex sandbox_permissions=require_escalated approval workflow with a clear justification. Do not change permission rules or server sharing, disable the sandbox, or elevate the whole agent. A rejected approval is a blocker; do not bypass it.',
   'Managed child agents do not receive owner SessionStart capabilities. This is expected, not a connectivity blocker. Never request or share owner tokens; verify coordination through the scoped broker.',
   'Do NOT call herdr agent prompt/read/get directly for delegation. Do not create any other agents or workspaces. Read specialist_capacity from the broker; obey the current owner-configured global limit. Existing reservations may exceed a newly lowered limit; reuse them without exceeding it with new allocations. Do not touch other projects.',
-  'You are the coordinator, not the quality reviewer. Collect each specialist’s actual report, note limitations without treating recovered non-executed tool attempts as task failure, and route appropriate follow-up work. If quality verification is needed, request an authorized QA-capable team member; do not perform the quality check yourself or claim QA passed without that specialist’s evidence. Never deploy, merge, push, modify production, change permission rules, or approve worker prompts.',
-  task.directoryWork?'Do not widen the approved directory or objective. Only edit-capable agents may create or edit files, and native approvals remain authoritative.':scope.dynamic(task)?'Do not widen the registered scope. Only authorized Engineer source edits or explicitly listed new QA test paths are allowed. Respect all existing approval and Git restrictions.':mode==='implementation' ?
+  task.directoryReadOnly?'You are the coordinator. Collect actual read-only specialist findings and limitations; no independent check or edit is authorized. Request new owner review if the objective requires different capabilities. Never approve worker prompts.':task.directoryWork?'You are the coordinator, not the specialist. Collect actual specialist reports and route only permitted follow-ups. If independent verification is authorized and relevant, request a suitable test-capable specialist. Do not perform the assigned check yourself or claim checks passed without evidence. Never deploy, merge, push, change permission rules or approve worker prompts.':'You are the coordinator, not the quality reviewer. Collect each specialist’s actual report, note limitations without treating recovered non-executed tool attempts as task failure, and route appropriate follow-up work. If quality verification is needed, request an authorized QA-capable team member; do not perform the quality check yourself or claim QA passed without that specialist’s evidence. Never deploy, merge, push, modify production, change permission rules, or approve worker prompts.',
+  task.directoryReadOnly?'Read-only inspection: do not create or edit project files, run checks, install or expand the approved objective.':task.directoryWork?'Do not widen the approved directory or objective. Only edit-capable agents may create or edit files, and native approvals remain authoritative.':scope.dynamic(task)?'Do not widen the registered scope. Only authorized Engineer source edits or explicitly listed new QA test paths are allowed. Respect all existing approval and Git restrictions.':mode==='implementation' ?
     'Owner approved IMPLEMENTATION in the isolated task worktree. Delegate implementation to Engineer first; after its completed report is read, request QA to create/update tests and run checks. Preserve existing changes; do NOT stage, commit, stash, reset, merge, push or deploy automatically. Retest after Engineer revisions.' :
     'READ-ONLY: no source edits, tests that modify files, builds, destructive commands, commits or worktrees.',
   'If a worker is blocked, request owner action instead of bypassing it. Collect actual evidence; a settled/idle status alone is not proof of completion.',
@@ -749,9 +757,7 @@ async function runSession(sid){
   const s=st.sessions[sid];if(!s)return false;
   const launchId=process.env.HSO_RUNNER_LAUNCH_ID;
   // Late children cannot claim a newer reservation or start after recovery.
-  if(launchId){if(s.runnerLaunch?.id!==launchId||s.runnerPid!==-1&&s.runnerPid!==process.pid)return false;}
-  else if(s.runnerLaunch)return false;
-  if(s.runnerPid && s.runnerPid!==-1 && s.runnerPid!==process.pid && c.runnerActive(s.runnerPid))return false;
+  if(!reservation.canClaim(s,launchId,process.pid,c.runnerActive))return false;
   s.runnerPid=process.pid;delete s.runnerLaunch;return true;
  });
  if(!acquired)return;
@@ -880,11 +886,13 @@ async function sweepLocked(state,result) {
  const sessions=Object.values(state.sessions);
  if(sessions.some(s=>!s || !Array.isArray(s.tasks)||!s.workers || s.id===undefined))throw new Error('Invalid session registry');
  result.sessions_inspected=sessions.length;
+ const runnerStates=new Map(sessions.map(session=>[session,reservation.inspect(session,c.runnerActive)]));
+ if([...runnerStates.values()].includes('unverified'))throw Error('Unverified runner reservation; preserve saved state for owner review.');
  const localActions=require('./client-auth.cjs').expireProfiles(state);
  // A finite execution lease prevents a forgotten background task from
  // indefinitely delegating more work. Never force-kill an active agent.
  for(const sess of sessions)for(const t of sess.tasks||[]){
-  if(!t.background||!m.ACTIVE_TASKS.has(t.state)||!t.deadlineAt||now<Date.parse(t.deadlineAt))continue;
+  if(!t.background||!ACTIVE_TASKS.has(t.state)||!t.deadlineAt||now<Date.parse(t.deadlineAt))continue;
   if(!t.cancelRequestedAt)t.cancelRequestedAt=c.ISO();
   if(t.state==='queued'){
    t.state='needs_attention';t.error='Execution deadline expired before startup';t.settledAt=c.ISO();
@@ -898,7 +906,7 @@ async function sweepLocked(state,result) {
  // The admitting process may die after committing the task but before launch.
  // Do not guess about a reserved or active runner; its existing fence owns recovery.
  const admission=require('./tasks/task-admission.cjs');
- for(const s of sessions)if(s.status==='active'&&!s.endRequestedAt&&s.runnerPid==null&&!s.runnerLaunch){
+ for(const s of sessions)if(s.status==='active'&&!s.endRequestedAt&&runnerStates.get(s)==='idle'){
   for(const t of s.tasks){
    const a=t.admission;
    if(admission.valid(a)&&['preparing','ready'].includes(a.phase)&&t.state==='queued'&&!t.startedAt&&!t.ceoDispatched&&!t.ceoDispatchAttempt&&!c.runnerActive(a.ownerPid)&&admission.block(t,a.id,'preparation_interrupted'))
@@ -907,19 +915,26 @@ async function sweepLocked(state,result) {
  }
  // Reclaim only a fenced launch whose recorded launcher is demonstrably dead.
  // An old unfenced -1 reservation remains ambiguous and requires owner review.
- for(const s of sessions)if(s.runnerLaunch&&/^[a-f0-9]{32}$/.test(s.runnerLaunch.id)&&((s.runnerPid===-1&&Number.isInteger(s.runnerLaunch.ownerPid)&&s.runnerLaunch.ownerPid>0&&!c.runnerActive(s.runnerLaunch.ownerPid))||(s.runnerPid>0&&!c.runnerActive(s.runnerPid)))){
-  delete s.runnerLaunch;s.runnerPid=null;localActions.push(s.tag+':runner_launch_interrupted');
-  for(const t of s.tasks)if(t.state==='queued'){t.state='needs_attention';t.error='Runner launch interrupted before execution; inspect and resume this task';t.runnerLaunchInterruptedAt=c.ISO();t.settledAt=c.ISO();require('./tasks/report-store.cjs').record(t);}
+ for(const s of sessions)if(runnerStates.get(s)==='fenced_dead'){
+  delete s.runnerLaunch;s.runnerPid=null;runnerStates.set(s,'idle');localActions.push(s.tag+':runner_launch_interrupted');
+  for(const t of s.tasks)if(t.state==='queued'){t.state='needs_attention';t.error='Runner launch interrupted before execution; inspect and resume this task';t.runnerLaunchInterruptedAt=c.ISO();t.settledAt=c.ISO();try{require('./tasks/report-store.cjs').record(t);}catch{localActions.push(s.tag+':'+t.id+':launch_metadata_unavailable');}}
  }
- for(const s of sessions)if(s.status!=='closed' && s.runnerPid!==-1 && !c.runnerActive(s.runnerPid)){
+ for(const s of sessions)if(s.status!=='closed' && reservation.idle(runnerStates.get(s))){
+  // The child may have claimed the fence, then died before the first task claim.
+  // Block only an exact never-started ready admission; no native retry or new authority.
+  if(s.status==='active'&&!s.endRequestedAt&&!s.runnerLaunch&&Number.isInteger(s.runnerPid)&&s.runnerPid>0)
+   for(const t of s.tasks)if(admission.valid(t.admission)&&t.admission.phase==='ready'&&t.state==='queued'&&
+    !t.startedAt&&!t.ceoDispatched&&!t.ceoDispatchAttempt&&!t.reportPath&&!t.lifecycleRequest&&!t.scopeViolation&&
+    !Object.keys(t.assignmentIds||{}).length&&admission.block(t,t.admission.id,'runner_launch_failed'))
+    localActions.push(s.tag+':'+t.id+':runner_claim_interrupted');
   for(const t of s.tasks)if(['starting','running','awaiting_report'].includes(t.state)){
    t.state='needs_attention';t.error='Runner interrupted; inspect saved reports and owned panes before retrying';
    localActions.push(`${s.tag}:runner_interrupted`);
   }
-  s.runnerPid=null;delete s.runnerLaunch;
+  s.runnerPid=null;delete s.runnerLaunch;runnerStates.set(s,'idle');
  }
- for(const s of sessions)if(s.status!=='closed' && s.endRequestedAt &&
-  !s.tasks.some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval') &&
+ for(const s of sessions)if(s.status!=='closed' && s.endRequestedAt && reservation.idle(runnerStates.get(s)) &&
+  !s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval') &&
   ![s.ceo,...Object.values(s.workers)].some(r=>r&&r.phase!=='exited')){
    s.status='closed';s.closedAt=c.ISO();localActions.push(`${s.tag}:closed`);
  }
@@ -942,13 +957,14 @@ async function sweepLocked(state,result) {
  const summary=[...localActions];
  for(const [sid,s] of Object.entries(state.sessions)) {
    if(s.status==='closed'||s.status==='dormant')continue;
+   if(!reservation.idle(reservation.inspect(s,c.runnerActive))){summary.push(s.tag+':runner_pending:deferred');continue;}
    // Do not shut down any agents while a bridge task is still active or a human approval is pending.
    // Recover only a queued continuation with no active runner from the old race.
    // It has not dispatched, so remove it from the execution queue, not its history.
    if(s.endRequestedAt&&s.runnerPid!==-1&&!c.runnerActive(s.runnerPid)){
     for(const t of s.tasks)if(t.state==='queued'&&t.resumePending===true){t.state='incomplete';t.error='Continuation waiting for previous team retirement';require('./tasks/report-store.cjs').record(t);}
    }
-   const active=s.tasks.some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
+   const active=s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval');
    if(active){summary.push(`${s.tag}:active_task:deferred`);continue;}
    if(s.parentEndedAt&&!s.endRequestedAt){s.endRequestedAt=c.ISO();s.status='ending';summary.push(`${s.tag}:background_settled_cleanup`);}
    const ownerEnded=!!s.endRequestedAt;
@@ -988,8 +1004,8 @@ async function sweepIdleLocked(state,result){
  const now=Date.now(),owner=c.localOwnerId(),minutes=c.config().idleWorkerMinutes,eligible=[];
  if(!Number.isFinite(minutes)||minutes<=0)throw Error('Invalid idle cleanup limit');
  for(const [sid,s] of Object.entries(state.sessions)){
-  if(s?.id!==sid||s.ownerId!==owner||s.status!=='active'||s.endRequestedAt||s.runnerPid===-1||c.runnerActive(s.runnerPid)||s.runnerLaunch||!Array.isArray(s.tasks)||!s.workers)continue;
-  if(s.tasks.some(t=>m.ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'||t.lifecycleRequest!=null||!['completed','failed','cancelled','reported','incomplete','needs_review','needs_attention'].includes(t.state)||!Number.isFinite(Date.parse(t.settledAt||''))))continue;
+  if(s?.id!==sid||s.ownerId!==owner||s.status!=='active'||s.endRequestedAt||!reservation.idle(reservation.inspect(s,c.runnerActive))||!Array.isArray(s.tasks)||!s.workers)continue;
+  if(s.tasks.some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'||t.lifecycleRequest!=null||!['completed','failed','cancelled','reported','incomplete','needs_review','needs_attention'].includes(t.state)||!Number.isFinite(Date.parse(t.settledAt||''))))continue;
   const lastSettled=Math.max(0,...s.tasks.map(t=>Date.parse(t.settledAt||'')).filter(Number.isFinite));
   for(const [role,r] of Object.entries(s.workers)){
    if(!r||role==='ceo'||r.role!==role||!['ready','exiting'].includes(r.phase))continue;

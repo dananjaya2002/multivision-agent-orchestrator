@@ -433,3 +433,11 @@ test('retired failed Codex team with new Herdr client and independent daemon hel
  assert.equal(r.exitVerification,'owner_verified_retired_server');
  assert.equal(team.tasks[0].state,'failed');assert.equal(team.tasks[0].reportPath,oldReport.path);
 });
+
+test('unresolved runner fence blocks owner team recovery before any native inspection',async t=>{
+ t.mock.method(c,'runnerActive',()=>false);
+ const {team,state,observations,run}=fixture();
+ team.runnerPid=72;team.runnerLaunch={id:'cc'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ assert.equal(rows(state,'owner')[0].pending,true);
+ await assert.rejects(run(),/pending work/);assert.deepEqual(observations.calls,[]);assert.equal(team.ceo.phase,'ready');
+});

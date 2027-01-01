@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const {validManagedModel}=require('./connections/connection-models.cjs');
-const {OWNER_MCP_NAMES,isOwnerMcpServer}=require('../src/config/owner-mcp.cjs');
-const protectedNames=new Set([...OWNER_MCP_NAMES,'multivision_ceo']);
+const {isProtectedMcpServer,selectedProtectedMcp}=require('../src/config/owner-mcp.cjs');
+
 const EFFORTS = ['low','medium','high','xhigh'];
 const active = new Set(['queued','starting','running','awaiting_report','awaiting_owner_approval']);
 const version = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -27,7 +27,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     throw failure(400,'Provide one role, a valid model ID and effort, and the reviewed version.');
   const selected=body.selectedMcpServers;
   if (Object.hasOwn(body,'selectedMcpServers') && (!Array.isArray(selected) || selected.length>256 ||
-      selected.some(name=>typeof name!=='string' || !/^[A-Za-z0-9_-]{1,160}$/.test(name) || protectedNames.has(name)) ||
+      selected.some(name=>typeof name!=='string' || !/^[A-Za-z0-9_-]{1,160}$/.test(name) || isProtectedMcpServer(name)) ||
       new Set(selected).size!==selected.length)) throw failure(400,'Select valid MCP servers from the refreshed list.');
   exactFile(file);
   const before = fs.readFileSync(file);
@@ -35,6 +35,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
   const config = JSON.parse(before.toString('utf8'));
   const roles = config.agents.filter(role=>role.role===body.role);
   const role=roles[0],harness=role?.harness||'codex';
+  if(selectedProtectedMcp(role?.mcpServers))throw failure(409,'This role has a protected MultiVision assignment. Use the owner configuration to review it.');
   if(roles.length!==1||config.useModelOverrides!==true)
     throw failure(409,'This role must have model overrides enabled.');
   if(harness==='opencode'){
@@ -77,30 +78,35 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     }catch(error){throw failure(422,error.message);}
   }
   try{require('../src/config/capability-policy.cjs').capabilitiesFor(role);}catch(error){throw failure(422,error.message);}
+  const scopedMcp=require('../src/config/mcp-tool-policy.cjs').validateSelection(role);
+  if(scopedMcp&&(Object.hasOwn(body,'mcpOverrides')||selected&&
+     JSON.stringify([...selected].sort())!==JSON.stringify(Object.keys(role.mcpServers).filter(name=>role.mcpServers[name]===true).sort())))
+    throw failure(409,'Review changes to this agent’s scoped MCP tools separately.');
   let mcpChanged=false;
   if(Object.hasOwn(body,'mcpOverrides')){
     const overrides=body.mcpOverrides;
     if(selected||!overrides||typeof overrides!=='object'||Array.isArray(overrides)||Object.keys(overrides).length>256||
-       Object.entries(overrides).some(([name,value])=>!(/^[A-Za-z0-9_-]{1,160}$/.test(name))||protectedNames.has(name)||typeof value!=='boolean'))
+       Object.entries(overrides).some(([name,value])=>!(/^[A-Za-z0-9_-]{1,160}$/.test(name))||isProtectedMcpServer(name)||typeof value!=='boolean'))
       throw failure(400,'Provide a valid set of non-protected MCP overrides.');
     if(role.mcpSelectionOnly===true)throw failure(409,'Legacy MCP selection requires explicit migration in the owner configuration.');
     if(!Array.isArray(inventory))throw failure(503,'Could not verify the Codex MCP inventory. No settings were changed.');
     const names=new Set(inventory.map(server=>server.name));
     if(Object.keys(overrides).some(name=>!names.has(name)))throw failure(409,'An MCP server is no longer registered. Refresh and review the draft.');
     const prior=role.mcpServers||{};
-    const next={...Object.fromEntries(Object.entries(prior).filter(([name])=>protectedNames.has(name)||!names.has(name))),...overrides};
+    const next={...Object.fromEntries(Object.entries(prior).filter(([name])=>isProtectedMcpServer(name)||!names.has(name))),...overrides};
     mcpChanged=Object.keys(next).length!==Object.keys(prior).length||Object.entries(next).some(([name,value])=>!Object.hasOwn(prior,name)||prior[name]!==value);
     if(mcpChanged)role.mcpServers=next;
   }
-  if (selected) {
+  if (selected && !scopedMcp) {
     if (!Array.isArray(inventory)) throw failure(503,'Could not verify the Codex MCP list. No settings were changed.');
-    if (OWNER_MCP_NAMES.some(name=>role.mcpServers?.[name]===true)) throw failure(409,'This role has a protected MultiVision assignment. Use the owner configuration to review it.');
+    if (selectedProtectedMcp(role.mcpServers)) throw failure(409,'This role has a protected MultiVision assignment. Use the owner configuration to review it.');
     const names=new Set(inventory.map(server=>server.name));
     if (selected.some(name=>!names.has(name))) throw failure(409,'The Codex MCP list changed. Refresh it, save the draft, and review again.');
-    mcpChanged=role.mcpSelectionOnly!==true || Object.keys(role.mcpServers||{}).length!==selected.length ||
-      selected.some(name=>!Object.hasOwn(role.mcpServers||{},name) || role.mcpServers[name]!==true);
+    const retained=Object.fromEntries(Object.entries(role.mcpServers||{}).filter(([name,value])=>isProtectedMcpServer(name)&&value===false));
+      const prior=role.mcpServers||{},next={...retained,...Object.fromEntries([...selected].sort().map(name=>[name,true]))};
+    mcpChanged=role.mcpSelectionOnly!==true||Object.keys(prior).length!==Object.keys(next).length||Object.entries(next).some(([name,value])=>prior[name]!==value);
     role.mcpSelectionOnly=true;
-    role.mcpServers=Object.fromEntries([...selected].sort().map(name=>[name,true]));
+    role.mcpServers=next;
   }
   if (!mcpChanged && !profileChanged && role.model===body.model && role.effort===body.effort) return { changed:false, revision:body.revision };
   role.model=body.model;
@@ -122,6 +128,36 @@ function persist(file,before,reviewedRevision,config){
     try { fs.unlinkSync(tmp); } catch {}
   }
   return { changed:true, revision:version(output) };
+}
+function readMcpToolTarget(file,{role:roleId,revision:expected,server},state){
+ const policy=require('../src/config/mcp-tool-policy.cjs'),profiles=require('../src/config/capability-policy.cjs');
+ if(typeof roleId!=='string'||!/^[a-z][a-z0-9_-]{0,23}$/.test(roleId)||!/^[a-f0-9]{64}$/.test(expected||'')||!policy.validServer(server))
+  throw failure(400,'Choose one configured agent, server and current settings revision.');
+ exactFile(file);const before=fs.readFileSync(file);
+ if(version(before)!==expected)throw failure(409,'Agent settings changed. Refresh and review again.');
+ const cfg=JSON.parse(before.toString('utf8')),matches=(cfg.agents||[]).filter(a=>a.role===roleId),role=matches[0];
+ if(matches.length!==1||cfg.useModelOverrides!==true||(role.harness||'codex')!=='codex'||role.appsEnabled!==false||
+    !profiles.supportsDirectoryRuntime(role)||profiles.capabilitiesFor(role).includes('delegate')||
+    role.ceoBrokerMcp===true||role.ceoBrokerRoutineApprovals===true||role.mcpSelectionOnly!==true)
+  throw failure(409,'Choose a supported non-delegating Codex agent with apps disabled and exact MCP server selection.');
+ const current=policy.validateSelection(role);
+ if(selectedProtectedMcp(role.mcpServers)||Object.entries(role.mcpServers||{}).some(([name,enabled])=>enabled===true&&name!==server&&name!==current?.server))
+  throw failure(409,'Disable other ordinary MCP servers before reviewing the first scoped tools.');
+ if(!state?.sessions||Object.values(state.sessions).some(s=>s.tasks?.some(t=>active.has(t.state))||
+    s.workers?.[roleId]&&s.workers[roleId].phase!=='exited'))
+  throw failure(409,'Finish active tasks and release this agent before reviewing its scoped MCP tools.');
+ return {before,cfg,role,revision:expected,profileIdentity:profiles.identity(role)};
+}
+// Only a trusted, freshly verified review may call this path. The ordinary
+// role settings writer does not accept arbitrary transport or tool bindings.
+function applyMcpToolSelection(file,{role:roleId,revision:expected,selection},state){
+ const {before,cfg,role}=readMcpToolTarget(file,{role:roleId,revision:expected,server:selection?.server},state);
+ const retained=Object.fromEntries(Object.entries(role.mcpServers||{}).filter(([name,value])=>isProtectedMcpServer(name)&&value===false));
+ role.mcpServers={...retained,...(selection.profile?.tools?.length?{[selection.server]:true}:{})};
+ role.mcpSelectionOnly=true;
+ role.mcpToolSelection=selection;
+ role.mcpToolSelection=require('../src/config/mcp-tool-policy.cjs').validateSelection(role);
+ return persist(file,before,expected,cfg);
 }
 function capacityView(cfg,revision,state,canChange){
  const policy=require('../src/config/specialist-capacity.cjs');
@@ -176,10 +212,15 @@ function capabilityApprovalStatus(file,canChange){
  return require('../src/config/capability-approvals.cjs').view(cfg,{revision:version(before),canChange});
 }
 function applyCapabilityApprovals(file,body,state){
- if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).sort().join(',')!=='enabledChecks,profiles,revision'||!(/^[a-f0-9]{64}$/.test(body.revision||'')))throw failure(400,'Review the complete Routine approval preferences.');
+ if(!body||typeof body!=='object'||Array.isArray(body)||!['enabledChecks,profiles,revision','enabledChecks,profiles,reviewScopedWorkflow,revision'].includes(Object.keys(body).sort().join(','))||(Object.hasOwn(body,'reviewScopedWorkflow')&&body.reviewScopedWorkflow!==true)||!(/^[a-f0-9]{64}$/.test(body.revision||'')))throw failure(400,'Review the complete Routine approval preferences.');
  exactFile(file);const before=fs.readFileSync(file);if(version(before)!==body.revision)throw failure(409,'Approval settings changed. Refresh and review again.');
  const cfg=JSON.parse(before.toString('utf8')),policy=require('../src/config/capability-approvals.cjs');let next;
- try{next=policy.validate({schema:1,profiles:body.profiles,enabledChecks:body.enabledChecks});}catch(error){throw failure(422,error.message);}
+ try{
+  const previous=policy.settings(cfg);
+  if(body.reviewScopedWorkflow===true&&body.profiles?.delegate!==true)throw Error('Enable routine coordination before granting scoped workflow review.');
+  const schema=previous.schema===2||body.reviewScopedWorkflow===true||!previous.profiles.delegate&&body.profiles?.delegate===true?2:1;
+  next=policy.validate({schema,profiles:body.profiles,enabledChecks:body.enabledChecks});
+ }catch(error){throw failure(422,error.message);}
  if(!state?.sessions)throw failure(409,'Cannot verify the current owner state.');
  if(Object.hasOwn(cfg,'capabilityApprovals')&&JSON.stringify(policy.settings(cfg))===JSON.stringify(next))return {...policy.view(cfg,{revision:body.revision,canChange:true}),changed:false};
  // Save a future-launch policy only. Running and accepted tasks retain their pinned plans.
@@ -230,9 +271,9 @@ function canUseLocalEngineer(config){
  return !!eng&&!!ceo&&(ceo.harness||'codex')==='codex'&&(eng.harness||'codex')==='codex'&&
   profiles.resolve(eng)==='engineer'&&JSON.stringify(profiles.capabilitiesFor(eng))==='["edit"]';
 }
-function canUseLocalEditor(config,role){return !!role&&(role.harness||'codex')==='codex'&&profiles.supportsDirectoryRuntime(role)&&profiles.capabilitiesFor(role).includes('edit')&&profiles.capabilitiesFor(role).every(cap=>['read','edit'].includes(cap))&&config.agents.some(a=>a.role==='ceo'&&(a.harness||'codex')==='codex');}
+function canUseLocalEditor(config,role){return !!role&&!Object.hasOwn(role,'mcpToolSelection')&&(role.harness||'codex')==='codex'&&profiles.supportsDirectoryRuntime(role)&&profiles.capabilitiesFor(role).includes('edit')&&profiles.capabilitiesFor(role).every(cap=>['read','edit'].includes(cap))&&config.agents.some(a=>a.role==='ceo'&&(a.harness||'codex')==='codex');}
 function canUseLocalReader(config,role){
- return isCap(role,'read')&&profiles.resolve(role)==='note-taker'&&profiles.capabilitiesFor(role).length===1&&(role.harness||'codex')==='codex'&&config.agents.some(a=>isCap(a,'delegate')&&(a.harness||'codex')==='codex')&&role.ceoBrokerMcp!==true;
+ return !!role&&!Object.hasOwn(role,'mcpToolSelection')&&isCap(role,'read')&&profiles.resolve(role)==='note-taker'&&profiles.capabilitiesFor(role).length===1&&(role.harness||'codex')==='codex'&&config.agents.some(a=>isCap(a,'delegate')&&(a.harness||'codex')==='codex')&&role.ceoBrokerMcp!==true;
 }
 function hasCodexReader(config){return config.agents.some(a=>isCap(a,'read')&&(a.harness||'codex')==='codex');}
 function canUseLocalCoordinator(config,role){return isCap(role,'delegate')&&(role.harness||'codex')==='codex'&&hasCodexReader(config)&&profiles.supportsRuntimeCapability(role,'opencode');}
@@ -246,8 +287,8 @@ function canRestoreCodex(role){
   ['appsEnabled','mcpSelectionOnly','ceoBrokerMcp','ceoBrokerRoutineApprovals'].every(k=>!Object.hasOwn(a,k)||typeof a[k]==='boolean')&&
   (isCap(role,'delegate')||!a.ceoBrokerMcp&&!a.ceoBrokerRoutineApprovals)&&
   (!Object.hasOwn(a,'mcpServers')||!!a.mcpServers&&typeof a.mcpServers==='object'&&!Array.isArray(a.mcpServers)&&
-   Object.entries(a.mcpServers).every(([key,value])=>/^[a-zA-Z0-9_-]+$/.test(key)&&key!=='multivision_ceo'&&typeof value==='boolean'))&&
-  (a.mcpSelectionOnly!==true||a.mcpServers&&Object.entries(a.mcpServers).every(([key,value])=>!isOwnerMcpServer(key)&&value===true));
+   Object.entries(a.mcpServers).every(([key,value])=>/^[a-zA-Z0-9_-]+$/.test(key)&&typeof value==='boolean'&&!(value===true&&isProtectedMcpServer(key))))&&
+  (a.mcpSelectionOnly!==true||a.mcpServers&&Object.entries(a.mcpServers).every(([key,value])=>value===true&&!isProtectedMcpServer(key)||value===false&&isProtectedMcpServer(key)));
 }
 function validGuidance(value){
  return typeof value==='string'&&value.length<=1600&&!/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/.test(value)&&!/[\r](?!\n)/.test(value);
@@ -297,6 +338,8 @@ function applyRoster(file,body,{models=[],openCodeModels=[],state}){
   s.tasks?.some(t=>active.has(t.state))||(!['add','add-local'].includes(body.action)&&(body.role==='ceo'?s.ceo:s.workers?.[body.role])&&(body.role==='ceo'?s.ceo:s.workers[body.role]).phase!=='exited')))
   throw failure(409,body.action==='set-guidance'?'Finish active tasks and release this agent before saving its custom instructions.':'Finish active tasks or release this agent before changing the team.');
  const role=config.agents.find(a=>a.role===body.role);
+ if(role&&Object.hasOwn(role,'mcpToolSelection')&&['use-local','use-codex'].includes(body.action))
+  throw failure(409,'This agent has an explicit MCP tool scope. Runtime reassignment is not supported for scoped agents.');
  if(body.action==='set-guidance'){
   if(!role||config.agents.filter(a=>a.role===body.role).length!==1)throw failure(404,'This agent is no longer on the team.');
   if(!validGuidance(body.guidance))throw failure(422,'Custom instructions must be text of at most 1,600 characters.');
@@ -391,4 +434,4 @@ function modelAvailability(config,connection,{state,owner}={}){
  }
  return {roles,models,canCreateAgent,...(connection.id==='opencode'?{modelsByRole,creationModels}:{})};
 }
-module.exports={EFFORTS,revision,apply,canApply,applyRoster,canUseLocalEngineer,canRestoreCodex,modelAvailability,ceoBrokerApprovalStatus,applyCeoBrokerApprovals,capabilityApprovalStatus,applyCapabilityApprovals,specialistCapacityStatus,applySpecialistCapacity,idleTimeoutStatus,applyIdleTimeout};
+module.exports={EFFORTS,revision,apply,readMcpToolTarget,applyMcpToolSelection,canApply,applyRoster,canUseLocalEngineer,canRestoreCodex,modelAvailability,ceoBrokerApprovalStatus,applyCeoBrokerApprovals,capabilityApprovalStatus,applyCapabilityApprovals,specialistCapacityStatus,applySpecialistCapacity,idleTimeoutStatus,applyIdleTimeout};

@@ -95,7 +95,7 @@ function assertCeoCaller(state,env){
 async function workflowCommand(action,args,env){
  if(action==='summary'){
   const current=workflowRoute.session(c.readState(),env);
-  return JSON.stringify({task_id:current.task.id,plan:current.workflow.ledger.plan,workflow:current.view,specialist_capacity:{reserved:require('./tasks/task-reservations.cjs').occupiedKeys(current.ctx.state).size,limit:require('./config/specialist-capacity.cjs').configuredLimit(current.ctx.config)}});
+  return JSON.stringify({task_id:current.task.id,plan:current.workflow.ledger.plan,workflow:current.view,specialist_capacity:require('./tasks/task-reservations.cjs').capacityView(current.ctx.state,require('./config/specialist-capacity.cjs').configuredLimit(current.ctx.config))});
  }
  if(action==='reserve')return JSON.stringify(await c.withState(async state=>{
   const current=workflowRoute.session(state,env),before=await require('./tasks/task-workspace.cjs').capture(current.task);
@@ -191,7 +191,7 @@ async function command(argv,env=process.env){
       projects.assertWorker(task,v.rec,v.live);
       rows.push({role:r,status:v.live.agent_status,interactive_ready:!!v.live.interactive_ready,harness:adapters.forRecord(v.rec).id});
     }
-    return JSON.stringify({task_id:task.id,project:task.projectKey,mode:task.mode,team:require('./tasks/task-team.cjs').brokerRoster(task,c.config(),role=>scope.allowed(task,role)),workers:rows,specialist_capacity:{reserved:require('./tasks/task-reservations.cjs').occupiedKeys(c.readState()).size,limit:require('./config/specialist-capacity.cjs').configuredLimit(c.config())},...(scope.dynamic(task)?{task_scope:scope.publicScope(task),handover_requests:assignments.publicRequests(task),milestones:require('./tasks/task-milestones.cjs').view(task),continuation:attempts.continuation(task),resources:resources.view(task),agent_adapters:adapters.list()}:{})},null,2);
+    return JSON.stringify({task_id:task.id,project:task.projectKey,mode:task.mode,team:require('./tasks/task-team.cjs').brokerRoster(task,c.config(),role=>scope.allowed(task,role)),workers:rows,specialist_capacity:require('./tasks/task-reservations.cjs').capacityView(c.readState(),require('./config/specialist-capacity.cjs').configuredLimit(c.config())),...(scope.dynamic(task)?{task_scope:scope.publicScope(task),handover_requests:assignments.publicRequests(task),milestones:require('./tasks/task-milestones.cjs').view(task),continuation:attempts.continuation(task),resources:resources.view(task),agent_adapters:adapters.list()}:{})},null,2);
   }
   return runScopedWorkerTurn({session,task,action,role,message,env,all,nativeFailures,nativeRetry});
 }

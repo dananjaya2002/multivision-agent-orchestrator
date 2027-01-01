@@ -152,10 +152,7 @@ async function childMain(data,saved,isCancelled){
     try{terminalBinding?.close();}finally{await verifyStopped();}
     if(cancelUnverified)throw Error('Isolated task cancellation was not verified');
     if(sessionId){
-     const runner=()=>{const s=common.readState().sessions[sessionId];return !s||s.runnerPid===-1||common.runnerActive(s.runnerPid);};
-     const until=Date.now()+10000;
-     while(Date.now()<until&&runner())await sleep(250);
-     if(runner())throw Error('Isolated task runner still live');
+     if(!await require('./isolated-runner-exit.cjs').wait(common,sessionId,{timeoutMs:10000,intervalMs:250,sleep}))throw Error('Isolated task runner exit unverified');
     }
     if(credential){
      if(!ids.samePath(credential,p.join(appData,'clients',sessionId+'.json'))||!fs.lstatSync(credential).isFile())throw Error('Enrollment ownership changed');

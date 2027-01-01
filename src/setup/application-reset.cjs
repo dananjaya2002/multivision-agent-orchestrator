@@ -2,6 +2,7 @@
 // Reset moves reviewed app-owned state to a private backup. It never deletes
 // projects, worktrees, installed tools, native credentials or unrelated config.
 const fs=require('node:fs'),p=require('node:path'),crypto=require('node:crypto');
+const reservation=require('../recovery/runner-reservation.cjs');
 const same=(a,b)=>process.platform==='win32'?a.toLowerCase()===b.toLowerCase():a===b;
 const problem=message=>Object.assign(Error(message),{status:409});
 const specs={
@@ -156,7 +157,7 @@ function nativeContext(c=require('../common.cjs'),env=process.env){
     !same(c.CONFIG_PATH,c.LOCAL_CONFIG_PATH))throw problem('Reset requires the normal private local owner dashboard.');
  return context({data:c.DATA_DIR,config:c.LOCAL_CONFIG_PATH});
 }
-async function ensureNativeWorkIdle(c=require('../common.cjs'),{packageProcesses=require('./npm-remove.cjs').packageProcesses}={}){
+function assertNativeWorkIdle(c){
  // Reset can archive stale terminal records only after every Herdr process is
  // stopped and competing MultiVision package processes are absent.
  const state=c.readState(),sessions=state?.sessions;
@@ -164,14 +165,19 @@ async function ensureNativeWorkIdle(c=require('../common.cjs'),{packageProcesses
     state?.dashboardDirectRoleTests?.some(r=>!r.finishedAt&&r.deadline>Date.now()))
   throw problem('Finish the active compatibility checks before resetting.');
  if(!sessions||typeof sessions!=='object'||Array.isArray(sessions)||Object.values(sessions).some(s=>
-  !s||!Array.isArray(s.tasks)||s.runnerPid===-1||c.runnerActive(s.runnerPid)||
+  !s||!Array.isArray(s.tasks)||!reservation.idle(reservation.inspect(s,c.runnerActive))||
   s.tasks.some(t=>!t||['queued','starting','running','awaiting_report','awaiting_owner_approval'].includes(t.state)||t.lifecycleRequest!=null)))
   throw problem('Finish or cancel active MultiVision tasks before resetting.');
+}
+async function ensureNativeWorkIdle(c=require('../common.cjs'),{packageProcesses=require('./npm-remove.cjs').packageProcesses}={}){
+ assertNativeWorkIdle(c);
  if(await packageProcesses(c.ROOT)!==0)throw problem('Close other MultiVision dashboards and MCP sessions before resetting.');
+ assertNativeWorkIdle(c);
 }
 async function ensureNativeIdle(c=require('../common.cjs'),deps={}){
  await ensureNativeWorkIdle(c,deps);
  const count=deps.herdrProcessCount||require('./npm-remove.cjs').herdrProcessCount;
  if(await count()!==0)throw problem('Herdr is still running. Review the reset session dependencies again.');
+ assertNativeWorkIdle(c);
 }
 module.exports={review,apply,nativeContext,ensureNativeIdle,ensureNativeWorkIdle};

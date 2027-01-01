@@ -11,6 +11,11 @@ function continuous(expected,observation){return expected.fingerprint===observat
 function history(task,authority){
  const workflow=task?.workflow;
  if(!workflow||workflow.schema!==1||!isDeepStrictEqual(workflow.authority,authority)||workflow.ledger?.plan?.taskId!==task.id)fail('Workflow current authority differs from owner review');
+ if(workflow.ledger.plan.schema===2){
+  require('./workflow-transport-history.cjs').verifyHistory(task,authority);
+  if(workflow.ledger.events.some(e=>e.command.kind==='reader_release'))require('./workflow-reader-release.cjs').verifyHistory(task,authority);
+  if(Object.hasOwn(workflow,'nativeStartReceipts')||workflow.ledger.events.some(e=>e.command.kind==='native_start'))require('./workflow-native-start-history.cjs').history(task,authority);
+ }
  const view=ledger.view(workflow.ledger,authority),settled=workflow.ledger.events.filter(e=>e.command.kind==='settle'),proofs=workflow.proofs===undefined?[]:workflow.proofs;
  if(!Array.isArray(proofs)||proofs.length!==settled.length||proofs.length>ledger.MAX_ATTEMPTS)fail('Workflow durable receipt history is missing or incomplete');
  let expected=prior(checkpoint.observe(task,'read',task.gitCheckpoint,task.gitCheckpoint));

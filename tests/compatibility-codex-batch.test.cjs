@@ -208,3 +208,36 @@ test('private compatibility binding loads lexical path comparison without projec
  const result=require('node:child_process').spawnSync(process.execPath,['-e',script],{cwd:require('node:path').resolve(__dirname,'..'),encoding:'utf8'});
  assert.equal(result.status,0,result.stderr||result.error?.message);
 });
+
+test('isolated runner cleanup refuses missing, foreign, malformed or unresolved runner records',()=>{
+ const {verified}=require('../src/setup/isolated-runner-exit.cjs');
+ const sid='synthetic-isolated-session',tag='aa12345678',owner='fixture-owner';
+ const base={id:sid,tag,ownerId:owner,runnerPid:null},launch={id:'cd'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ let record=base,live=false;
+ const common={readState:()=>({sessions:record?{[sid]:record}:{}}),runnerActive:()=>live,localOwnerId:()=>owner,sessionTag:()=>tag};
+ assert.equal(verified(common,sid),true);
+ for(const changed of [null,{...base,id:'other'},{...base,ownerId:'foreign'},{...base,tag:'wrong-tag'},{...base,runnerPid:72,runnerLaunch:launch},{...base,runnerPid:null,runnerLaunch:launch},{...base,runnerPid:-1},{...base,runnerPid:0}]){
+  record=changed;assert.equal(verified(common,sid),false);
+ }
+ record={...base,runnerPid:72};live=true;assert.equal(verified(common,sid),false);
+ live=false;assert.equal(verified(common,sid),true);
+});
+
+test('isolated exit observation rechecks identity and waits within the original budget without granting native release',async()=>{
+ const {verified,wait}=require('../src/setup/isolated-runner-exit.cjs');
+ const sid='synthetic-isolated-session',tag='aa12345678',owner='fixture-owner';
+ const base={id:sid,tag,ownerId:owner,runnerPid:null},fence={id:'cd'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};
+ const common={localOwnerId:()=>owner,sessionTag:()=>tag,runnerActive:()=>false};
+ let count=0;
+ common.readState=()=>({sessions:{[sid]:++count===1?base:{...base,runnerPid:72,runnerLaunch:fence}}});
+ assert.equal(verified(common,sid),false);
+ count=0;common.readState=()=>({sessions:{[sid]:{...base,runnerPid:++count===1?72:73}}});
+ assert.equal(verified(common,sid),false);
+ common.readState=()=>{throw Error('state inaccessible');};assert.equal(verified(common,sid),false);
+ let clock=0,pauses=0;
+ common.readState=()=>({sessions:{[sid]:clock<500?{...base,runnerPid:72,runnerLaunch:fence}:base}});
+ const options={timeoutMs:1000,intervalMs:250,now:()=>clock,sleep:async ms=>{clock+=ms;pauses++;}};
+ assert.equal(await wait(common,sid,options),true);assert.equal(clock,500);assert.equal(pauses,2);
+ clock=0;pauses=0;common.readState=()=>({sessions:{}});
+ assert.equal(await wait(common,sid,options),false);assert.equal(clock,1000);assert.equal(pauses,4);
+});

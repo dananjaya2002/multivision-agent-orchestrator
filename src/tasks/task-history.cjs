@@ -5,6 +5,7 @@ const c=require('../common.cjs'),fs=require('node:fs'),path=require('node:path')
 const ACTIVE=new Set(['queued','starting','running','awaiting_report']);
 const milestones=require('./task-milestones.cjs'),scope=require('./task-scope.cjs'),resources=require('../lifecycle/resource-release-records.cjs');
 const clients=require('../client-auth.cjs'),admission=require('./task-admission.cjs');
+const reservation=require('../recovery/runner-reservation.cjs');
 function assertCaller(id,state=c.readState()){
  c.assertSessionId(id);
  const session=state.sessions[id];
@@ -90,7 +91,7 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
  // A synchronous authorized history snapshot may project the same workflow
  // for a row, its attention badge and the aggregate counts. Reuse its
  // validated read model only within this request, never across state changes.
- const workflowViews=new WeakMap();
+ const workflowViews=new WeakMap(),sessionSettled=createRecordedSessionReview();
  const summaryFor=task=>{
   if(!task.workflow)return null;
   if(!workflowViews.has(task))workflowViews.set(task,workflowSummary(task));
@@ -119,7 +120,7 @@ function taskList(state,ownerId,options,dashboard,projects,permitted){
   .map(t=>({task_id:t.id,project:t.projectKey,created_at:t.createdAt,status:t.state,owner_action_required:milestones.requiresOwnerReview(t)||admission.blocked(t)||workflowRequiresReview(t,summaryFor),...admission.view(t),
    background:!!t.background,deadline_at:t.deadlineAt||null,report_path:t.reportPath||null,
    parent_task:t.resumeOf||null,milestone_summary:milestones.summary(t),...(t.workflow?{workflow_summary:summaryFor(t)}:{}),
-   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null,summaryFor),attention:dashboardAttention(t,summaryFor),
+   ...(dashboard?{...deliveryStatus(t),archived:!!t.dashboardArchivedAt,can_archive:dashboard.canArchive!==false&&canArchive(t,projects?taskSessions.get(t):null,summaryFor,sessionSettled),attention:dashboardAttention(t,summaryFor),
      goal_preview:typeof t.goal==='string'?t.goal.trim().replace(/\s+/g,' ').slice(0,140):null}:{}),
    ...(projects?{project_label:dashboardLabel(t,labels),one_off:t.oneTimeFolder===true,folder_id:folderFor.get(t)||null}:{})}));
  return {tasks:entries,total:visible.length,...(dashboard?{summary:dashboardCounts(tasks.filter(t=>!t.dashboardArchivedAt),summaryFor)}:{}),
@@ -151,9 +152,22 @@ function dashboardAttention(task,summaryFor=workflowSummary) {
   ...(task.ceoStatus==='blocked'?['ceo']:[]),
   ...Object.entries(task.delegations||{}).filter(([role,state])=>/^[a-z][a-z0-9_-]{0,23}$/.test(role)&&state==='blocked').map(([role])=>role)
  ])].sort((a,b)=>(a==='ceo'?-1:b==='ceo'?1:a.localeCompare(b)));
- return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
+ return roles.length?{kind:'terminal_input',roles:roles.slice(0,32)}:admission.blocked(task)||workflowRequiresReview(task,summaryFor)?{kind:'owner_review',roles:[]}:null;
 }
-function canArchive(task,session=null,summaryFor=workflowSummary){
+// Pure recorded session checks can be reused within a synchronous owner review.
+// Live runner observations remain fresh at each archive decision.
+function recordedSessionSettled(session){
+ return Array.isArray(session.tasks)&&session.tasks.every(t=>!ACTIVE.has(t.state)&&!milestones.requiresOwnerReview(t)&&t.lifecycleRequest==null)&&
+  [session.ceo,...Object.values(session.workers||{})].every(r=>!r||r.phase==='exited');
+}
+function createRecordedSessionReview(){
+ const settled=new WeakMap();
+ return session=>{
+  if(!settled.has(session))settled.set(session,recordedSessionSettled(session));
+  return settled.get(session);
+ };
+}
+function canArchive(task,session=null,summaryFor=workflowSummary,sessionSettled=recordedSessionSettled){
  // A terminal task can retain a native attempt or invalid workflow proof.
  // Hiding its record must not make unresolved work disappear from history.
  if(task.workflow){const workflow=summaryFor(task);if(!workflow||workflow.cleanup_pending||workflow.graph_status==='unverified'||workflow.status==='awaiting_final_verification')return false;}
@@ -162,9 +176,8 @@ function canArchive(task,session=null,summaryFor=workflowSummary){
  // A closed historical task can be hidden without accepting its report or
  // deleting its evidence. Never hide outstanding approval or live work.
  return ['needs_review','needs_attention','incomplete'].includes(task.state)&&!!task.settledAt&&!!(task.reportPath||task.error)&&
-  session?.status==='closed'&&!!session.endRequestedAt&&session.runnerPid!==-1&&!c.runnerActive(session.runnerPid)&&
-  Array.isArray(session.tasks)&&session.tasks.every(t=>!ACTIVE.has(t.state)&&!milestones.requiresOwnerReview(t)&&t.lifecycleRequest==null)&&
-  [session.ceo,...Object.values(session.workers||{})].every(r=>!r||r.phase==='exited');
+  session?.status==='closed'&&!!session.endRequestedAt&&reservation.idle(reservation.inspect(session,c.runnerActive))&&
+  sessionSettled(session);
 }
 function dashboardArchive(callerId,taskId,archived,state){
  const {task}=locateForCaller(callerId,taskId,state);
@@ -176,14 +189,29 @@ function dashboardArchive(callerId,taskId,archived,state){
 // The local owner dashboard can hide settled task records across projects
 // without granting a project-scoped client additional mutation rights.
 function ownerArchivePlan(state,owner,{ids,all=false}={}){
- const allTasks=Object.values(state.sessions||{}).flatMap(s=>(s.tasks||[]).filter(t=>t.ownerId===owner));
- let candidates;
- if(all===true&&ids===undefined)candidates=allTasks.filter(t=>!t.dashboardArchivedAt);
- else {
-  if(all!==false||!Array.isArray(ids)||ids.length<1||ids.length>100||new Set(ids).size!==ids.length||ids.some(id=>!/^[a-f0-9]{10}$/.test(id)))throw Error('Choose current task records.');
-  candidates=ids.map(id=>locate(id,owner,state).task);
+ // Read-only request-local index. Never reuse an owner/task decision across
+ // snapshots or let a stored index choose between duplicate owner records.
+ const allTasks=[],byId=new Map(),sessionSettled=createRecordedSessionReview();
+ for(const [key,session] of Object.entries(state.sessions||{}))for(const task of session.tasks||[]){
+  if(task.ownerId!==owner)continue;
+  const entry={key,session,task};allTasks.push(entry);
+  byId.set(task.id,byId.has(task.id)?null:entry);
  }
- const entries=candidates.filter(t=>!t.dashboardArchivedAt&&canArchive(t,locate(t.id,owner,state).session)).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,100);
+ const lookup=id=>{
+  if(typeof id!=='string'||!/^[a-f0-9]{10}$/.test(id))throw Error('Invalid task ID');
+  const entry=byId.get(id),index=state.taskIndex?.[id];
+  if(!entry||index&&(index.ownerId!=null&&index.ownerId!==owner||state.sessions[index.sessionId]&&entry.key!==index.sessionId))
+   throw Error('Task not found or ambiguous for this authorized local owner');
+  return entry;
+ };
+ let candidates;
+ if(all===true&&ids===undefined)candidates=allTasks.filter(({task})=>!task.dashboardArchivedAt).map(({task})=>lookup(task.id));
+ else{
+  if(all!==false||!Array.isArray(ids)||ids.length<1||ids.length>100||new Set(ids).size!==ids.length||ids.some(id=>!/^[a-f0-9]{10}$/.test(id)))throw Error('Choose current task records.');
+  candidates=ids.map(lookup);
+ }
+ const entries=candidates.filter(({task,session})=>!task.dashboardArchivedAt&&canArchive(task,session,undefined,sessionSettled))
+  .map(({task})=>task).sort((a,b)=>a.id.localeCompare(b.id)).slice(0,100);
  const records=entries.map(t=>({id:t.id,project:t.projectKey,state:t.state}));
  const proof=createHash('sha256').update(JSON.stringify(entries.map(t=>[t.id,t.ownerId,t.projectKey,t.state,t.createdAt,t.reportPath||null,t.dashboardArchivedAt||null]))).digest('hex');
  return {records,proof,blocked:candidates.length-records.length};
@@ -220,7 +248,7 @@ function ownerTaskView({session,task},projects,inProject,reportOnly){
  const labels=new Map(projects.map(p=>[p.key,p.label||p.key]));
  const view=statusView(session,task),summaryFor=()=>view.workflow,dashboard={project_label:dashboardLabel(task,labels),one_off:task.oneTimeFolder===true,
   working_directory:task.checkoutIdentity?.path||task.worktreePath||task.projectIdentity?.path||null,
-  ceo_dispatched:!!task.ceoDispatched,ceo_runtime:task.harnessPlan?.ceo||null,
+  ceo_dispatched:!!task.ceoDispatched,ceo_status:['idle','done','working','blocked','starting','unknown','waiting_for_response'].includes(task.ceoStatus)?task.ceoStatus:null,ceo_runtime:task.harnessPlan?.ceo||null,
   folder_edit:task.oneTimeFolder===true&&(task.plainFolderEdit===true||task.directoryWork===true),
   in_project:inProject,archived:!!task.dashboardArchivedAt,can_archive:canArchive(task,session,summaryFor),
   attention:dashboardAttention(task,summaryFor),goal:typeof task.goal==='string'?task.goal.slice(0,4000):null};
@@ -260,7 +288,7 @@ async function monitor(callerId,taskId,options={},binding=null,acceptedReceipt=n
  const result=statusView(fresh.session,fresh.task);
  if(fresh.teamRetired)return result;
  result.monitoring.live=key===M.identityKey(fresh.session,fresh.task)?live:{status:'state_changed',observed_at:c.ISO(),agents:[],note:'Task or agent identity changed during observation; request a fresh status if needed.'};
- result.monitoring.global_specialist_capacity={reserved:require('./task-reservations.cjs').occupiedKeys(fresh.state).size,limit:require('../config/specialist-capacity.cjs').configuredLimit(c.config())};
+ result.monitoring.global_specialist_capacity=require('./task-reservations.cjs').capacityView(fresh.state,require('../config/specialist-capacity.cjs').configuredLimit(c.config()));
  return result;
 }
 function report(callerId,taskId,acceptedReceipt=null){
@@ -289,7 +317,7 @@ async function resume(callerId,taskId){
  if(Object.hasOwn(task,'workflow'))throw new Error('Reviewed workflow recovery requires its exact saved plan; legacy resubmission is unavailable.');
  if(task.checkoutMode==='plain_folder')throw new Error('Inspect partial files before retrying a plain-folder task; it cannot be resumed automatically.');
  if(!['incomplete','needs_attention','failed'].includes(task.state))throw new Error('Only interrupted, failed or attention-required tasks can be resumed');
- if(session.runnerPid===-1||(session.runnerPid&&c.runnerActive(session.runnerPid)))throw new Error('Old task runner still active; inspect before resuming');
+ if(!reservation.idle(reservation.inspect(session,c.runnerActive)))throw new Error('Old task runner still active or unverified; inspect before resuming');
  if([session.ceo,...Object.values(session.workers||{})].filter(Boolean).some(r=>r.phase!=='exited'))
   throw new Error('Old task agents have not verified exit; inspect before resuming in a new conversation');
  const checkout=require('./task-workspace.cjs').resolve(task);

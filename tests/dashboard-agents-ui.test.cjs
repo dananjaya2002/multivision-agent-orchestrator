@@ -18,7 +18,7 @@ const roles=['ceo','engineer','qa','notetaker'].map((role,index)=>({
   effort:'low',instructions:'Synthetic role instructions',mcpServers:{}
 }));
 const rosterAgents=roles.map(r=>({id:r.role,legacyRole:r.role,name:r.role==='ceo'?'CEO':r.role,
-  model:r.model,runtime:r.harness,builtIn:true,requiredCapabilities:r.capabilities}));
+  model:r.model,runtime:r.harness,builtIn:true,requiredCapabilities:r.capabilities,...(r.role==="engineer"?{checks:[{capability:"edit",direct:{lastPass:false,latest:null},managed:{lastPass:false,latest:null},eligible:false,runtimeDiagnostics:{direct:{lastPass:true,latest:"passed"},managed:{lastPass:false,latest:"failed"}}}]}:{})}));
 const plans={
   canEdit:true,canReviewTeam:true,revision:'fixture',roster:roles,rosterAgents,
   defaultTeam:{id:'default',enabled:true,name:'Default Team',coordinator:'ceo'},
@@ -27,6 +27,11 @@ const plans={
     instructions:'Review documentation.',requiredCapabilities:['read'],checks:[]}],
   teams:[
     {id:'research',directoryReady:true,name:'Research',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo',dispatchReady:true},
+    {id:'inspect',directoryReady:false,readOnlyReady:true,name:'Inspection team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'deliver',directoryReady:true,readOnlyReady:false,name:'Delivery team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'both',directoryReady:true,readOnlyReady:true,name:'Both modes team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'neither',directoryReady:false,readOnlyReady:false,name:'Unavailable team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'solo-old',directoryReady:true,readOnlyReady:true,name:'Previous solo',agents:['docs'],mode:'solo'},
     {id:'qa',name:'Release quality and integration checks',agents:['engineer','qa'],dispatchReady:false,dispatchReason:'A managed check is unavailable.'}
   ]
 };
@@ -64,7 +69,7 @@ test('Agents shows teams, capabilities and review controls without changing the 
         return route.fulfill({json:{revision:'saved',changed:true}});
       }
       const json={
-        '/api/mcp-servers':{runtime:'codex',servers:[{name:'docs',enabled:false}]},
+        '/api/mcp-servers':{runtime:'codex',servers:[{name:'docs',enabled:false},...['multivision','herdr-session','multivision_ceo','MultiVision_Report','mvreport'].map(name=>({name,enabled:true}))]},
         '/api/config':{project:'demo',roles:[],canUseSettings:true},
         '/api/dashboard-preferences':{theme:'default',colorScheme:'system',presets:[],notifications:{},sources:[]},
         '/api/tasks':{tasks:[],folders:[]},
@@ -83,6 +88,12 @@ test('Agents shows teams, capabilities and review controls without changing the 
         await page.goto('http://fixture.invalid/?view=connections');
         await page.locator('nav a[href="#agents"]').click();
         await team.waitFor();
+        for(const [id,label] of Object.entries({
+          inspect:'Compatible with inspection only',deliver:'Compatible with delivery only',
+          both:'Compatible with inspection and delivery',neither:'Unavailable for inspection and delivery',
+          research:'Available for current-directory tasks',
+          'solo-old':'Previous solo record. Unavailable for direct requests.'
+        })) assert.equal(await page.locator(`details[data-team-id="${id}"] .team-folder-status`).first().textContent(),label);
         await get('agent-roster').locator('[data-role=engineer]').waitFor();
         await page.waitForFunction(value=>document.documentElement.dataset.scheme===value,scheme);
         const capture=async(name,anchor)=>{
@@ -96,7 +107,12 @@ test('Agents shows teams, capabilities and review controls without changing the 
         assert.doesNotMatch(await engineer.innerText(),/Run checks/);
         const info=engineer.locator('..').getByRole('button',{name:/Details for/i});
         await info.click();
-        assert.match(await get('agent-info').innerText(),/Edit, Read and report, Run checks/);
+        const agentInfo=await get('agent-info').innerText();
+        assert.match(agentInfo,/Edit, Read and report, Run checks/);
+        assert.match(agentInfo,/Runtime diagnostic\s+Direct: Passed · Managed: Failed/);
+        assert.match(agentInfo,/Configured agent verification\s+Direct: Not verified · Managed: Not verified · Not eligible/);
+        assert.match(agentInfo,/do not verify this configured agent or grant capabilities/);
+        assert.ok(await get('agent-info').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
         await page.keyboard.press('Escape');
         assert.ok(await info.evaluate(el=>el===document.activeElement));
         assert.ok(await team.locator('summary .muted').first().isVisible());
@@ -176,6 +192,12 @@ test('Agents shows teams, capabilities and review controls without changing the 
     await get('refresh-models').click();
     await page.locator('#role-editor .agent-advanced > summary').click();
     await get('refresh-mcp').click();
+    for(const name of ['multivision','herdr-session','multivision_ceo','MultiVision_Report','mvreport']){
+      const protectedControl=get('mcp-'+name);
+      await protectedControl.waitFor();
+      assert.equal(await protectedControl.isDisabled(),true);
+      assert.deepEqual(await protectedControl.locator('option').allTextContents(),['Managed internally']);
+    }
     await get('mcp-docs').selectOption('true');
     assert.equal(await get('permission-profile').count(),0);
     assert.equal(await get('new-profile').count(),0);

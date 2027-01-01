@@ -117,7 +117,7 @@ function assignmentInstruction(id,role,isCheck=role==='qa',tool=false,coordinato
  if(tool)return 'CURRENT ASSIGNMENT ID: '+id+'. After completing the task, call the '+(tool==='opencode'?'multivision_report_record_result':'multivision_report.record_result')+' reporting tool exactly once with assignment_id '+id+', outcome (completed, blocked, or failed), requests (array; use [] when none). '+(isCheck?'Include qa with actual passed, commands, and matching nonnegative exitCodes only if command checks ran. If the command did not actually execute (for example a shell startup failure or exit -1), use outcome blocked, requests: [], and omit qa. Explain the blocker in prose; never fabricate an exit code or submit mismatched arrays. '+(coordinatorReports?'If the assignment is a qualitative review, describe observations and limitations in prose without claiming shell execution. ':''):'Do not include qa. ')+(coordinatorReports?'For a follow-up, recommend the required capability (requested_capability: read, edit, or test), or an exact pinned requested_agent_id if necessary. Include kind, reason and blocking. Do not use display names or internal role tokens. The coordinator chooses a member of the assigned team. '+(roster?'Eligible team specialists: '+JSON.stringify(roster)+'. ':''):'Requests recommend assistance or handover with the exact lowercase roster role token (requested_role), reason and blocking. ')+'If the receipt tool rejects a malformed report, correct the report and retry the receipt once; do not rerun work. After the tool acknowledges, give a concise natural-language final report of actual work, files, results and limitations; do not print JSON or a machine marker. If the reporting tool is unavailable, fall back to the existing exact HERDR_ASSIGNMENT_RESULT '+id+': JSON line. Never claim unverified checks or launch other agents.';
  return `CURRENT ASSIGNMENT ID: ${id}. First report the actual work, files, evidence and limitations in concise prose. End the final report with exactly one unwrapped line beginning HERDR_ASSIGNMENT_RESULT ${id}: followed by JSON. Schema: outcome (completed, blocked, or failed); requests (array, max 4; each has kind assistance or handover, requested_role, reason, blocking boolean). Use requests: [] when none. ${isCheck?'If checks ran, include qa: {passed: boolean, commands: [actual command strings], exitCodes: [actual integer exit codes]}; report failed checks honestly. If no checks could run, report outcome blocked or failed and omit qa (never provide empty arrays or claim a pass).':'Do not include a qa field.'} A request is a recommendation only. Never launch, stop or directly delegate to other agents. If blocked, report blocked rather than claiming completion. Do not reuse an older assignment ID.`;
 }
-function start(t,role,id,checkpoint,now,{nativeRetry=false}={}){
+function start(t,role,id,checkpoint,now,{nativeRetry=false,parallelReadGrant=null}={}){
  if(!scope.dynamic(t))return;
  scope.assertAllowed(t,role);
  if(!ID.test(id))throw new Error('Invalid assignment ID');
@@ -131,7 +131,10 @@ function start(t,role,id,checkpoint,now,{nativeRetry=false}={}){
   throw new Error('OpenCode 2.5 allows one assignment; inspect its native result rather than resending');
  const unread=r=>!SETTLED.has(t.delegations?.[r])||!t.reportsRead?.[r]||t.assignmentResults?.[r]?.assignmentId!==t.assignmentIds?.[r];
  const pending=Object.keys(t.assignmentIds||{}).filter(r=>r!==role&&unread(r));
- if(pending.length)throw new Error('Another specialist assignment is not settled or has no current structured report: '+pending.join(', ')+'. No new assignment was sent. Collect the existing report with read_worker_report first; after it is verified and the checkpoint matches, delegate the next requested role once. Do not resend the existing assignment.');
+ if(parallelReadGrant!==null){
+  if(nativeRetry)throw Error('Native retry cannot use a parallel-read assignment grant');
+  require('./workflow-parallel-grant.cjs').consume(parallelReadGrant,t,role,id,checkpoint,pending,now);
+ }else if(pending.length)throw new Error('Another specialist assignment is not settled or has no current structured report: '+pending.join(', ')+'. No new assignment was sent. Collect the existing report with read_worker_report first; after it is verified and the checkpoint matches, delegate the next requested role once. Do not resend the existing assignment.');
  if(!retry&&t.assignmentIds?.[role]&&unread(role))throw new Error('Current assignment is not settled or has no current structured report; do not duplicate it');
  if(scope.needsCheckpoint(t)&&!scope.sameCheckout(t.lastScopedCheckpoint||t.gitCheckpoint,checkpoint))throw new Error('Checkout changed since the last verified checkpoint; owner inspection required');
  if(retry){t.nativeSafeRetries??={};t.nativeSafeRetries[role]=1;t.nativeAssignmentFailureHistory??=[];t.nativeAssignmentFailureHistory.push(t.nativeAssignmentFailures[role]);}
@@ -225,7 +228,16 @@ function record(t,role,report,checkpoint,now,nativeEvidence){
 // Only task-owned, completed, collected assignment history can satisfy an
 // explicitly accepted ordinary-directory follow-up. No file checkpoint is involved.
 function eligibleHandoverMembers(t,r){
- return Object.values(t.directoryAgentPlan||{}).filter(a=>a?.role!==r.sourceRole&&AGENT_ID.test(a?.id||'')&&scope.allowed(t,a.role)&&(!r.requestedCapability||a.capabilities?.includes(r.requestedCapability)));
+ return Object.values(t.directoryAgentPlan||{}).filter(a=>{
+  if(a?.role===r.sourceRole||!AGENT_ID.test(a?.id||'')||!scope.allowed(t,a.role))return false;
+  if(!r.requestedCapability)return true;
+  if(!a.capabilities?.includes(r.requestedCapability))return false;
+  // A declared capability is not a different native assignment purpose.
+  // Older unpinned records retain their existing compatibility behavior.
+  if(t.directoryAssignmentVersion!==1)return true;
+  const purpose=scope.assignmentIdentity(t,a.role)?.purpose;
+  return purpose===(r.requestedCapability==='test'?'verify':r.requestedCapability);
+ });
 }
 function linkedAttempt(t,r,id){
  if(!ID.test(id||'')||!scope.allowed(t,r.targetRole)||r.targetAgentId&&t.directoryAgentPlan?.[r.targetRole]?.id!==r.targetAgentId)return null;
@@ -279,6 +291,7 @@ function handoverGaps(t){
  return (t.handoverRequests||[]).filter(r=>(r.status==='accepted'||r.blocking)&&!resolved(t,r)).map(r=>'unresolved assistance request '+r.id);
 }
 function qaValid(t){
+ if(t.taskScope?.verification_policy==='required'&&t.qaSupersededAt)return false;
  const q=t.qaEvidence;
  if(scope.coordinatorReports(t)&&!q)return completed(t,scope.checkRole(t));
  if(!Array.isArray(q?.commands)||!q.commands.every(x=>typeof x==='string'&&x.trim())||!Array.isArray(q.exitCodes))return false;

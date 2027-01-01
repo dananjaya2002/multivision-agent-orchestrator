@@ -364,8 +364,33 @@ async function start(record,timeoutMs,{persistLaunch,active,getStatus,brokerGran
  if(!pinned)throw new Error('OpenCode version probe or shell verification did not finish in time; no worker started');
  if(pinFile(exe)!==stamp)throw new Error('Reviewed OpenCode binary changed after the probe; no worker started');
  if(!await active())throw new Error('Owner task ended before OpenCode 2.5 startup');
- const launch=await c().herdr(['agent','start',record.name,'--kind','opencode','--pane',record.paneId,
-  '--timeout',String(timeoutMs),'--','--standalone','--session',id],{timeoutMs:timeoutMs+20000,allowV2Action:true});
+ // The Herdr CLI can lose the agent alias immediately after its server
+ // accepted start (notably during the reviewed Windows TUI bootstrap).
+ // Reconcile only the original pinned process; never send start again.
+ const result=await require('./opencode-v2-startup-recovery.cjs').launchOrReconcile(record,{
+  launch:()=>c().herdr(['agent','start',record.name,'--kind','opencode','--pane',record.paneId,
+   '--timeout',String(timeoutMs),'--','--standalone','--session',id],{timeoutMs:timeoutMs+20000,allowV2Action:true}),
+  active:async()=>{if(pinFile(exe)!==stamp)throw Error('Reviewed OpenCode binary changed during startup');return active();},
+  observe:async budget=>{
+   const until=Date.now()+budget,probe=async args=>{
+    const remaining=until-Date.now();if(remaining<=0)throw Error('Observation budget expired');
+    return (await c().herdr(args,{timeoutMs:Math.min(1500,remaining)})).result;
+   };
+   // An unavailable read can clear during registration. Contradictory
+   // returned identities are rejected by the observer, not swallowed here.
+   try{
+    const roster=(await probe(['agent','list']))?.agents,pane=(await probe(['pane','get',record.paneId]))?.pane,
+     processInfo=(await probe(['pane','process-info','--pane',record.paneId]))?.process_info;
+    if(!roster||!pane||!processInfo)return null;
+    return {roster,pane,processInfo};
+   }catch{return null;}
+  },
+  rename:(paneId,name,budget)=>c().herdr(['agent','rename',paneId,name],{timeoutMs:Math.min(5000,budget)}),
+  assertDirectory:(_record,cwd)=>projects.assertDirectory(record.checkoutIdentity,cwd),
+  timeoutMs:Math.min(timeoutMs,20000),intervalMs:250,sleep:c().sleep
+ });
+ if(result.recovered)return result.response; // observed original launch, not a fabricated CLI success
+ const launch=result.response;
  const deadline=Date.now()+Math.min(timeoutMs,20000);
  do{
   const live=await getStatus(record,5000,{awaitV2Identity:true});

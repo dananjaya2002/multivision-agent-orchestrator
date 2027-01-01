@@ -144,7 +144,7 @@ for(const coordinatorRuntime of ['codex','opencode'])test('private owner route r
  assert.equal(removed.status,200,await removed.clone().text());
  const unchanged=JSON.parse(fs.readFileSync(path.join(data,'state.json'),'utf8'));const retained=Object.values(unchanged.sessions).flatMap(x=>x.tasks).find(x=>x.id===task.id);
  assert.deepEqual(retained.approvedTeam,task.approvedTeam);
- assert.deepEqual(task.routineApprovalPlan,{schema:1,profiles:approvalInput.profiles,enabledChecks:approvalInput.enabledChecks});
+ assert.deepEqual(task.routineApprovalPlan,{schema:2,profiles:approvalInput.profiles,enabledChecks:approvalInput.enabledChecks});
  const recent=await (await get(approvalRoute)).json();const turnedOff=await post(approvalRoute,{revision:recent.revision,profiles:{...recent.profiles,delegate:false,test:false},enabledChecks:[]});assert.equal(turnedOff.status,200,await turnedOff.clone().text());
  const storedAfter=JSON.parse(fs.readFileSync(path.join(data,'state.json'),'utf8'));const pinnedTask=Object.values(storedAfter.sessions).flatMap(x=>x.tasks).find(x=>x.id===task.id);assert.deepEqual(pinnedTask.routineApprovalPlan,task.routineApprovalPlan);
  if(coordinatorRuntime==='opencode')assert.equal(pinnedTask.opencodeCeoApprovalProfile,'routine');

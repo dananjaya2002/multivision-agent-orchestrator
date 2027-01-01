@@ -22,11 +22,11 @@ const definitions=[
   request_id:{type:'string',pattern:'^[a-f0-9]{24}$'},decision:{type:'string',enum:['accept','reject','defer']},target_agent_id:{type:'string',pattern:'^[a-f0-9]{16}$',description:'When accepting a capability recommendation or linking completed work, select the eligible pinned member ID.'},completed_assignment_id:{type:'string',pattern:'^[a-f0-9]{24}$',description:'Only when accepting work already done: exact completed assignment ID from its report.'}
  }]
 ];
-const {workflowDefinitions}=require('./tasks/workflow-broker-contract.cjs');
+const {workflowDefinitions,scopedRoutineDefinitions}=require('./tasks/workflow-broker-contract.cjs');
 const toTools=definitions=>definitions.map(([name,,description,properties])=>({
  name,description,inputSchema:{type:'object',properties,required:Object.keys(properties).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)),additionalProperties:false}
 }));
-const tools=toTools(definitions),workflowTools=toTools(workflowDefinitions);
+const tools=toTools(definitions),workflowTools=toTools(workflowDefinitions),scopedRoutineTools=toTools(scopedRoutineDefinitions);
 
 function createSession(env,grant){
  const caller={HERDR_ENV:env.HERDR_ENV,HERDR_PANE_ID:env.HERDR_PANE_ID,HERDR_WORKSPACE_ID:env.HERDR_WORKSPACE_ID};
@@ -62,7 +62,7 @@ function createSession(env,grant){
    const workflowFingerprint=task.workflow?.ledger?.plan?.fingerprint;
    if(Object.hasOwn(task,'workflow')&&(native||!HASH.test(workflowFingerprint||'')))throw Error('Reviewed workflow requires its exact Codex broker');
    if(consume)task.ceoBrokerClaim=hashed;
-   return {taskId:task.id,digest:hashed,terminalId:rec.allocationTerminalId,ordinaryWait:!native&&!workflowFingerprint&&require("./tasks/task-scope.cjs").coordinatorReports(task),...(workflowFingerprint?{workflowFingerprint}:{}),
+   return {taskId:task.id,digest:hashed,terminalId:rec.allocationTerminalId,ordinaryWait:!native&&!workflowFingerprint&&require("./tasks/task-scope.cjs").coordinatorReports(task),...(workflowFingerprint?{workflowFingerprint,workflowRoutine:b.routineApprovals===true&&require('./config/capability-approvals.cjs').workflowRoutineFor(task)}:{}),
     ...(native?{runtime:OPEN_CODE_V2,nativeSessionId:rec.opencodeSessionId,model:rec.model,
       profileIdentity:rec.permissionProfileIdentity,approvalProfile:expectedProfile,reportHome}:{})};
   });
@@ -106,7 +106,7 @@ function createSession(env,grant){
   }
   if(!initialized)return {...response,error:{code:-32000,message:'CEO stdio broker is not authenticated'}};
   if(q.method==='ping')return {...response,result:{}};
-  if(q.method==='tools/list')return {...response,result:{tools:binding?.workflowFingerprint?workflowTools:tools.filter(t=>available.some(([name])=>t.name===name)&&(t.name!=='wait_for_worker'||binding?.ordinaryWait===true))}};
+  if(q.method==='tools/list')return {...response,result:{tools:binding?.workflowFingerprint?(binding.workflowRoutine?scopedRoutineTools:workflowTools):tools.filter(t=>available.some(([name])=>t.name===name)&&(t.name!=='wait_for_worker'||binding?.ordinaryWait===true))}};
   if(q.method!=='tools/call')return {...response,error:{code:-32601,message:'Unknown method'}};
   const result=(text,isError=false)=>({...response,result:{...(isError?{isError:true}:{}),content:[{type:'text',text}]}});
   const isWait=q.params?.name==='wait_for_worker';
@@ -114,7 +114,7 @@ function createSession(env,grant){
   const wait=isWait?{id:q.id,controller:new AbortController()}:null;
   if(wait)waiting=wait;else busy=true;
   try{
-   const definition=(binding?.workflowFingerprint?workflowDefinitions:available).find(([name])=>name===q.params?.name),args=q.params?.arguments??{};
+   const definition=(binding?.workflowFingerprint?(binding.workflowRoutine?scopedRoutineDefinitions:workflowDefinitions):available).find(([name])=>name===q.params?.name),args=q.params?.arguments??{};
    if(!definition||!args||typeof args!=='object'||Array.isArray(args))throw new Error('Unknown tool or invalid arguments');
    const [,action,,schema]=definition,keys=Object.keys(schema).filter(k=>!['target_agent_id','completed_assignment_id','revision'].includes(k)||Object.hasOwn(args,k));
    if(Object.hasOwn(args,'completed_assignment_id')&&!Object.hasOwn(args,'target_agent_id'))throw Error('Provide target_agent_id with completed_assignment_id');
@@ -124,7 +124,7 @@ function createSession(env,grant){
      args[k].length<(schema[k].minLength??0)||args[k].length>(schema[k].maxLength??Infinity))))
     throw new Error('Invalid scoped tool arguments');
    if(!listed&&action!=='list'&&action!=='summary')throw new Error(binding?.workflowFingerprint?'Verify workflow_summary before dispatching specialists':'Verify list_workers before dispatching specialists');
-   if(binding?.workflowFingerprint){const output=await broker.workflowCommand(action,args,{...caller,ceoMcpBinding:binding});if(action==='summary')listed=true;return result(output);}
+   if(binding?.workflowFingerprint){const output=await broker.workflowCommand(action==='reserve_initial'?'reserve':action,action==='reserve_initial'?{...args,kind:'reserve'}:args,{...caller,ceoMcpBinding:binding});if(action==='summary')listed=true;return result(output);}
    if(native){
     const id=q.params?._meta?.['ai.opencode/sessionID'];
     if(!OPENCODE_ID.test(id||'')||binding&&id!==binding.nativeSessionId)

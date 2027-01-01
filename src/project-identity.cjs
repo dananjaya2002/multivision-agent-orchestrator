@@ -8,7 +8,8 @@ function assertTask(t){
  if(!t)throw new Error('Project task identity missing');
  if(t.oneTimeFolder===true){
   const folderId=t.plainFolderEdit===true||t.directoryWork===true?t.folderProjectId:t.id;
-  if(!(t.checkoutMode==='plain_folder'||t.directoryWork===true&&t.checkoutMode==='in_place'&&t.gitCheckpoint?.head&&t.branch&&t.worktreeAdmin)||!t.approvedAt||t.ownerId!==c().localOwnerId()||
+  const inspected=t.directoryReadOnly===true&&t.directoryWork===true&&t.checkoutMode==='direct'&&t.mode==='read_only'&&t.allowFileEdits===false&&t.artifactStorage==='private_read_only'&&!t.gitCheckpoint;
+  if(!(inspected||t.checkoutMode==='plain_folder'||t.directoryWork===true&&t.checkoutMode==='in_place'&&t.gitCheckpoint?.head&&t.branch&&t.worktreeAdmin)||!t.approvedAt||t.ownerId!==c().localOwnerId()||
      !/^[a-f0-9]{10}$/.test(t.id)||!(/^[a-f0-9]{10}$/.test(folderId||''))||
      t.projectKey!=='folder-'+folderId||!equal(t.projectIdentity,t.checkoutIdentity))
    throw new Error('One-time folder identity is missing or invalid');

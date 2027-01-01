@@ -17,6 +17,7 @@ const grant='mvceo_'+'f'.repeat(64),task={id:'9876543210'};
 const record={role:'ceo',name:'fixture-ceo',paneId:'fixture-pane',workspaceId:'fixture-workspace',
  cwd:tmp,sandboxMode:'read-only',brokerMcp:{taskId:task.id,digest:broker.digest(grant)}};
 const approval=args=>args.filter(a=>a.includes('approval_mode'));
+const brokerInventory=async(_cwd,{launchFlags})=>launchFlags.includes('mcp_servers.multivision_ceo.enabled=true')?[{name:'multivision_ceo',enabled:true}]:[];
 
 test('routine prompt reduction is opt-in and valid only on a Codex CEO',()=>{
  try{
@@ -38,7 +39,7 @@ test('routine prompt reduction is opt-in and valid only on a Codex CEO',()=>{
 test('legacy scoped CEO launch approves exactly seven tools, prompts on retry, and rejects stale grants or policies',async()=>{
  const calls=[],original=c.herdr;
  c.herdr=async args=>{calls.push(args);return {result:{}};};
- const opts={brokerGrant:grant,task,inventory:async()=>[]};
+ const opts={brokerGrant:grant,task,inventory:brokerInventory};
  const enabled={...ceo,ceoBrokerRoutineApprovals:true};
  try{
   write();
@@ -81,7 +82,7 @@ test('broker launch passes only scoped environment and refuses a missing pinned 
  try{
   write();process.env.HERDR_SESSION='fixture-session';delete process.env.HERDR_SOCKET_PATH;
   process.env.HSO_FIXTURE_SECRET='fixture-private-value'; process.env.CODEX_HOME=path.join(tmp,'isolated-codex-home');
-  await codex.start(record,30000,{brokerGrant:grant,task,inventory:async()=>[]});
+  await codex.start(record,30000,{brokerGrant:grant,task,inventory:brokerInventory});
   const text=JSON.stringify(calls[0]);
   assert.match(text,/HERDR_SESSION/);
   assert.match(text,/HERDR_PANE_ID/);
@@ -89,7 +90,7 @@ test('broker launch passes only scoped environment and refuses a missing pinned 
   assert.match(text,/CODEX_HOME/); assert.ok(text.includes('isolated-codex-home'));
   assert(!text.includes('fixture-private-value'));
   delete process.env.HERDR_SESSION;
-  await assert.rejects(codex.start(record,30000,{brokerGrant:grant,task,inventory:async()=>[]}),/pinned Herdr session or endpoint/);
+  await assert.rejects(codex.start(record,30000,{brokerGrant:grant,task,inventory:brokerInventory}),/pinned Herdr session or endpoint/);
   assert.equal(calls.length,1);
  }finally{
   c.herdr=original;write();
@@ -102,7 +103,7 @@ test('Codex existing-file edits use a scoped broker even with global broker sett
  const calls=[];
  t.mock.method(c,'herdr',async args=>{calls.push(args);return {result:{}};});
  const editTask={...task,codexFolderEdit:true,checkoutMode:'plain_folder'};
- const opts={brokerGrant:grant,task:editTask,inventory:async()=>[]};
+ const opts={brokerGrant:grant,task:editTask,inventory:brokerInventory};
  try{
   await assert.rejects(codex.start({...record,brokerMcp:undefined},30000,opts),/broker selection changed/);
   await codex.start(record,30000,opts);
@@ -127,25 +128,68 @@ test('new capability Routine settings pin exact coordinator tool approvals witho
   const routine={schema:1,profiles:{read:false,edit:false,test:true,delegate:true},enabledChecks:['npm-test']};
   write(ceo);const pinnedTask={...task,routineApprovalPlan:routine};
   const scoped={...record,brokerMcp:{...record.brokerMcp,routineApprovals:true}};
-  await codex.start(scoped,30000,{task:pinnedTask,brokerGrant:grant,inventory:async()=>[]});
+  await codex.start(scoped,30000,{task:pinnedTask,brokerGrant:grant,inventory:brokerInventory});
   assert.equal(approval(calls[0]).length,8);
   const trackedTask={...pinnedTask,evidenceSchema:1,taskScope:{implementation:false,testing:true}};
-  await codex.start(scoped,30000,{task:trackedTask,brokerGrant:grant,inventory:async()=>[]});
+  await codex.start(scoped,30000,{task:trackedTask,brokerGrant:grant,inventory:brokerInventory});
   assert.ok(approval(calls[1]).includes('mcp_servers.multivision_ceo.tools.retry_worker.approval_mode="approve"'));
   assert.ok(calls[0].includes('--sandbox')&&calls[0].includes('read-only'));
   assert.ok(!JSON.stringify(calls[0]).includes('npm test'),'Check preference must never become a native shell rule');
   const standard={...task,routineApprovalPlan:{...routine,profiles:{...routine.profiles,delegate:false}}};
   write({...ceo,ceoBrokerRoutineApprovals:true});
-  await codex.start(record,30000,{task:standard,brokerGrant:grant,inventory:async()=>[]});
+  await codex.start(record,30000,{task:standard,brokerGrant:grant,inventory:brokerInventory});
   assert.deepEqual(approval(calls[2]),[]);
-  await assert.rejects(codex.start(scoped,30000,{task:standard,brokerGrant:grant,inventory:async()=>[]}),/approval profile changed/);
+  await assert.rejects(codex.start(scoped,30000,{task:standard,brokerGrant:grant,inventory:brokerInventory}),/approval profile changed/);
  }finally{c.herdr=original;write();}
 });
 
 test('new reviewed workflow tools remain exact scoped names and never inherit the legacy Routine auto-approval list',async t=>{
  write({...ceo,ceoBrokerRoutineApprovals:true});t.after(()=>write());const calls=[];t.mock.method(c,'herdr',async args=>{calls.push(args);return {result:{}};});
  const workflowTask={...task,directoryWork:true,workflow:{schema:1,ledger:{plan:{taskId:task.id,fingerprint:'a'.repeat(64)}}}},scoped={...record,brokerMcp:{...record.brokerMcp,routineApprovals:true}};
- await codex.start(scoped,30000,{brokerGrant:grant,task:workflowTask,inventory:async()=>[]});
+ await codex.start(scoped,30000,{brokerGrant:grant,task:workflowTask,inventory:brokerInventory});
  const prefix='mcp_servers.multivision_ceo.enabled_tools=',arg=calls[0].find(x=>x.startsWith(prefix));assert.ok(arg);assert.deepEqual(JSON.parse(arg.slice(prefix.length)),['workflow_summary','workflow_reserve_step','workflow_request_worker','workflow_dispatch_step','workflow_native_status','workflow_collect_step','workflow_release_worker']);
  assert.deepEqual(approval(calls[0]),[]);assert.ok(calls[0].includes('read-only'));assert.ok(!calls[0].includes('--dangerously-bypass-approvals-and-sandbox'));
+});
+
+test('new owner-approved workflow routine policy autoapproves only exact initial coordination, not retries, and preserves old pins',async t=>{
+ write(ceo);t.after(()=>write());const calls=[];t.mock.method(c,'herdr',async args=>{calls.push(args);return {result:{}};});
+ const policy=require('../src/config/capability-approvals.cjs');
+ const wf={...task,directoryWork:true,workflow:{schema:1,ledger:{plan:{taskId:task.id,fingerprint:'a'.repeat(64)}}},routineApprovalPlan:policy.initialPolicy(true)};
+ const scoped={...record,brokerMcp:{...record.brokerMcp,routineApprovals:true}};
+ await codex.start(scoped,30000,{brokerGrant:grant,task:wf,inventory:brokerInventory});
+ const approved=approval(calls[0]).filter(x=>x.endsWith('approval_mode="approve"'));assert.deepEqual(approved,[
+  'workflow_summary','workflow_reserve_initial_step','workflow_request_worker','workflow_dispatch_step','workflow_native_status','workflow_collect_step','workflow_release_worker'
+ ].map(name=>'mcp_servers.multivision_ceo.tools.'+name+'.approval_mode="approve"'));
+ assert.ok(!JSON.stringify(calls[0]).includes('approvals_reviewer'));
+ assert.ok(!approved.some(x=>x.includes('workflow_reserve_step')));assert.ok(approval(calls[0]).includes('mcp_servers.multivision_ceo.tools.workflow_reserve_step.approval_mode="prompt"'));
+ assert.ok(calls[0].includes('read-only'));
+ const previous={...wf,routineApprovalPlan:{...wf.routineApprovalPlan,schema:1}};
+ await codex.start(scoped,30000,{brokerGrant:grant,task:previous,inventory:brokerInventory});
+ assert.deepEqual(approval(calls[1]),[]);
+});
+
+test('managed launch rejects inherited injected report and broker names before running an agent',async t=>{
+ write(ceo,{...qa,mcpSelectionOnly:true,mcpServers:{playwright:true}});t.after(()=>write());
+ const calls=[];t.mock.method(c,'herdr',async args=>{calls.push(args);return {result:{}};});
+ const specialist={...record,role:'qa',brokerMcp:undefined,reportTool:true},directoryTask={...task,directoryWork:true};
+ await assert.rejects(codex.start(specialist,30000,{task:directoryTask,inventory:async()=>[{name:'multivision_report',enabled:false},{name:'playwright',enabled:true}]}),/reserved|collision|inherited/i);
+ await assert.rejects(codex.start(record,30000,{brokerGrant:grant,task,inventory:async()=>[{name:'multivision_ceo',enabled:true}]}),/reserved|collision|inherited/i);
+ assert.equal(calls.length,0);
+ const probe=async(_cwd,{launchFlags})=>[{name:'playwright',enabled:true},...(launchFlags.includes('mcp_servers.multivision_report.enabled=true')?[{name:'multivision_report',enabled:true}]:[])];
+ await codex.start(specialist,30000,{task:directoryTask,inventory:probe});
+ assert.ok(calls[0].includes('mcp_servers.multivision_report.enabled_tools=["record_result"]'));
+ assert.ok(!calls[0].some(x=>x.startsWith('mcp_servers.multivision_ceo.command=')));
+ await assert.rejects(codex.start(specialist,30000,{task:directoryTask,inventory:async()=>[{name:'playwright',enabled:true}]}),/verify|inventory|injection/i);
+ assert.equal(calls.length,1);
+});
+
+test('receipt-only report injection refuses missing, non-directory or coordinating task context',async t=>{
+ write(ceo,qa);t.after(()=>write());
+ const starts=[];t.mock.method(c,'herdr',async args=>{starts.push(args);return {result:{}};});
+ const specialist={...record,role:'qa',brokerMcp:undefined,reportTool:true};
+ for(const taskBinding of [undefined,{...task,directoryWork:false}]){
+  await assert.rejects(codex.start(specialist,30000,{task:taskBinding,inventory:brokerInventory}),/exact non-delegating directory assignment/);
+ }
+ await assert.rejects(codex.start({...record,reportTool:true},30000,{task:{...task,directoryWork:true},brokerGrant:grant,inventory:brokerInventory}),/exact non-delegating directory assignment/);
+ assert.deepEqual(starts,[]);
 });

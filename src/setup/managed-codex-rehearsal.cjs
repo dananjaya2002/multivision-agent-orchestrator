@@ -106,14 +106,7 @@ async function main(data,model,isCancelled=()=>false){
   if(taskId&&common){
    // The named endpoint is gone; wait for the exact detached runner to
    // settle. A timed-out runner retains the isolated profile lease.
-   const until=Date.now()+10000;
-   while(Date.now()<until){
-    const s=common.readState().sessions[callerId];
-    if(s&&s.runnerPid!==-1&&(!s.runnerPid||!common.runnerActive(s.runnerPid)))break;
-    await sleep(300);
-   }
-   const s=common.readState().sessions[callerId];
-   if(!s||s.runnerPid===-1||s.runnerPid&&common.runnerActive(s.runnerPid))throw Error('Isolated runner cleanup not verified');
+   if(!await require('./isolated-runner-exit.cjs').wait(common,callerId,{timeoutMs:10000,intervalMs:300,sleep}))throw Error('Isolated runner cleanup not verified');
   }
   cleanupVerified=true;
  }

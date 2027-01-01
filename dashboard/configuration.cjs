@@ -2,6 +2,7 @@
 const crypto=require('node:crypto'),c=require('../src/common.cjs');
 const themes=new Set(['default','contrast']);
 const colorSchemes=new Set(['system','light','dark']);
+const palettes=new Set(['indigo','green']);
 const defaultNotifications={attention:true,failed:true,completed:false};
 const label=value=>typeof value==='string'&&/^[A-Za-z0-9][A-Za-z0-9 _-]{0,39}$/.test(value)&&value.trim()===value;
 const idPattern=/^[a-f0-9]{16}$/;
@@ -19,7 +20,46 @@ function prefs(state,owner){
   idPattern.test(p?.id||'')&&label(p.label)&&typeof p.model==='string'&&p.model.length<=240&&
   ['codex','opencode'].includes(p.harness)).slice(0,24).map(({id,label,model,harness})=>({id,label,model,harness}));
  const colorScheme=colorSchemes.has(raw?.colorScheme)?raw.colorScheme:'system';
- return {theme,notifications,presets,colorScheme};
+ const palette=palettes.has(raw?.palette)?raw.palette:'indigo';
+ return {theme,notifications,presets,colorScheme,palette};
+}
+function appearance(state,owner){
+ const {palette,colorScheme}=prefs(state,owner),current={palette,colorScheme};
+ return {...current,revision:digest(current)};
+}
+function saveAppearance(state,owner,input){
+ const current=prefs(state,owner),prior=appearance(state,owner);
+ if(!input||prior.revision!==input.revision)throw failure('Appearance changed. Refresh and review again.',409);
+ const keys=['revision'];
+ if(own(input,'palette'))keys.push('palette');
+ if(own(input,'colorScheme'))keys.push('colorScheme');
+ if(keys.length<2||!fields(input,keys)||own(input,'palette')&&!palettes.has(input.palette)||
+    own(input,'colorScheme')&&!colorSchemes.has(input.colorScheme))throw failure('Choose valid appearance preferences.');
+ if(own(input,'palette'))current.palette=input.palette;
+ if(own(input,'colorScheme'))current.colorScheme=input.colorScheme;
+ state.dashboardPreferences??={};state.dashboardPreferences[owner]=current;
+ return appearance(state,owner);
+}
+function localPreferences(state,owner){
+ const {theme,notifications,colorScheme}=prefs(state,owner),current={theme,notifications,colorScheme};
+ return {...current,revision:digest(current)};
+}
+function saveLocalPreferences(state,owner,input){
+ const current=localPreferences(state,owner);
+ if(!input||current.revision!==input.revision)throw failure('Preferences changed. Refresh and review again.',409);
+ const hasScheme=own(input,'colorScheme');
+ if(!fields(input,['revision','theme','notifications',...(hasScheme?['colorScheme']:[])])||
+    !themes.has(input.theme)||!fields(input.notifications,Object.keys(defaultNotifications))||
+    Object.values(input.notifications).some(value=>typeof value!=='boolean')||
+    hasScheme&&!colorSchemes.has(input.colorScheme))throw failure('Choose valid dashboard preferences.');
+ const previous=state.dashboardPreferences?.[owner];
+ state.dashboardPreferences??={};
+ state.dashboardPreferences[owner]={
+  ...(previous&&typeof previous==='object'&&!Array.isArray(previous)?previous:{}),
+  theme:input.theme,notifications:{...input.notifications},
+  ...(hasScheme?{colorScheme:input.colorScheme}:{})
+ };
+ return localPreferences(state,owner);
 }
 function view(state,owner,cfg){
  const current=prefs(state,owner),ceo=cfg.agents.find(a=>a.role==='ceo');
@@ -33,11 +73,14 @@ function save(state,owner,action,input,cfg){
  if(!input||digest(current)!==input.revision)throw failure('Settings changed. Refresh and review again.',409);
  if(action==='preferences'){
   // The sidebar submits only its own preference. Older forms omit colorScheme.
-  const hasScheme=own(input,'colorScheme');
+  const hasScheme=own(input,'colorScheme'),hasPalette=own(input,'palette');
+  if(hasPalette&&!palettes.has(input.palette))throw failure('Choose a valid palette.');
   if(hasScheme&&!colorSchemes.has(input.colorScheme))throw failure('Choose a valid color scheme.');
-  if(!fields(input,['revision','colorScheme'])){
+  const partial=['revision',...(hasScheme?['colorScheme']:[]),...(hasPalette?['palette']:[])];
+  if(partial.length===1||!fields(input,partial)){
    const keys=['revision','theme','notifications'];
    if(hasScheme)keys.push('colorScheme');
+   if(hasPalette)keys.push('palette');
    if(!fields(input,keys)||!themes.has(input.theme)||
      !fields(input.notifications,Object.keys(defaultNotifications))||
      Object.values(input.notifications).some(v=>typeof v!=='boolean'))throw failure('Choose valid dashboard preferences.');
@@ -45,6 +88,7 @@ function save(state,owner,action,input,cfg){
    current.notifications=input.notifications;
   }
   if(hasScheme)current.colorScheme=input.colorScheme;
+  if(hasPalette)current.palette=input.palette;
  }else if(action==='preset'){
   const method=input.action;
   if(method==='delete'){
@@ -111,4 +155,4 @@ async function cliHooks({find=require('../src/executable-discovery.cjs').findExe
   {id:'opencode',detected:opencode,hooks:'not_applicable',mcp:'not_applicable',herdr:integrationState(integrations,'opencode')}
  ];
 }
-module.exports={view,save,diagnostics,cliHooks,failure,fields};
+module.exports={view,save,appearance,saveAppearance,localPreferences,saveLocalPreferences,diagnostics,cliHooks,failure,fields};

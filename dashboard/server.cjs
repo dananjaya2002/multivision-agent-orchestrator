@@ -11,7 +11,7 @@ const common = require('../src/common.cjs');
 const { config, projectForKey, withState, LOCAL_CONFIG_PATH } = common;
 const { describeRoles } = require('./role-display.cjs');
 const roleSettings = require('./role-settings.cjs');
-const { describeRoleCompatibility, isDirectReader } = require('./connections/role-compatibility.cjs');
+const { describeRoleCompatibility, directRoleCapability } = require('./connections/role-compatibility.cjs');
 const latestCapabilityBindings=new Map();
 const currentCapabilityBinding=(runtime,model)=>latestCapabilityBindings.get(runtime)?.[model]??null;
 function withRoleCompatibility(cfg,provider,checkedAt,canRunDirectRead=false){
@@ -55,7 +55,7 @@ const canRunRoleTests=(enrollment,cfg)=>!!ownerToken&&['unbound','edit','overvie
 const canOpenHerdr=()=>!!ownerToken&&['unbound','edit','overview'].includes(ownerMode)&&process.platform==='win32';
 const herdrTabUnavailable=()=>canOpenHerdr()?null:!ownerToken||ownerMode==='preview'?'owner_dashboard_required':'windows_required';
 const canReviewSetup=()=>!!ownerToken&&process.platform==='win32'&&['unbound','edit','overview'].includes(ownerMode)&&
-  require('../src/setup/dashboard-owner.cjs').isOwnerTerminal();
+  (require('../src/setup/dashboard-owner.cjs').isOwnerTerminal()||require('../src/setup/dashboard-owner-admission.cjs').isAdmittedOwner());
 const canStartHerdr=()=>!!ownerToken&&['unbound','edit','overview'].includes(ownerMode)&&herdrLifecycle?.available===true;
 const { listCodexModels } = require('./connections/model-catalog.cjs');
 const { checkConnections, runtimeIds } = require('./connections/ai-connections.cjs');
@@ -119,7 +119,7 @@ function readTool(name, args, extraEnv = {}) {
   });
 }
 
-let busy = false;
+let busy = false, stopping = false;
 function profile(state) {
   const enrollment = authenticate(readCredential(credential), state);
   if (ownerProject && (enrollment.projectKey !== ownerProject || enrollment.clientProfile.access !== (ownerMode === 'preview' ? 'read' : 'edit')))
@@ -141,6 +141,30 @@ function sameAgentAccess(current,reviewed){
     current.id===reviewed.id&&current.projectKey===reviewed.projectKey;
 }
 const agentInventoryDirectory=enrollment=>enrollment===null?os.homedir():projectForKey(enrollment.projectKey).path;
+function mcpReviewTarget(request,state=common.readState()){
+ const enrollment=agentAccess(state),owner=common.localOwnerId();
+ if(!ownerToken||ownerMode!=='edit'||!enrollment||enrollment.ownerId!==owner||!canEditAgents(enrollment))
+  throw Object.assign(Error('Open the normal private owner dashboard for the registered project.'),{status:403});
+ const checkout=require('../src/project-identity.cjs').resolve(enrollment.projectKey).identity;
+ const {profileIdentity}=roleSettings.readMcpToolTarget(organization,request,state);
+ return {owner,enrollmentId:enrollment.id,checkout,profileIdentity};
+}
+let scopedMcpReview;
+function scopedMcpToolReview(){
+ if(!scopedMcpReview)scopedMcpReview=require('./connections/mcp-tool-review.cjs').createReview({
+  readTarget:mcpReviewTarget,
+  readRegistration:(server,cwd)=>require('../src/runtimes/codex-mcp-registration.cjs').registeredTransport(server,cwd),
+  inspectCatalog:transport=>require('../src/runtimes/mcp-tool-proxy.cjs').inspectCatalog(transport),
+  persist:(review,selection)=>withState(state=>{
+   const current=mcpReviewTarget(review.request,state),prior=review.target;
+   if(current.owner!==prior.owner||current.enrollmentId!==prior.enrollmentId||current.profileIdentity!==prior.profileIdentity||
+      !require('../src/project-identity-comparison.cjs').equal(current.checkout,prior.checkout))
+    throw Object.assign(Error('The owner role or checkout changed. Refresh and review again.'),{status:409});
+   return roleSettings.applyMcpToolSelection(organization,{role:review.request.role,revision:review.request.revision,selection},state);
+  })
+ });
+ return scopedMcpReview;
+}
 
 async function readJson(request) {
   const chunks = [];
@@ -174,7 +198,7 @@ async function unboundOwnerRequest(request,response,url,match){
     canSubmit:false,allProjectHistory:true,historyOnly:true,projectless:true,canRunDiagnostics:true,
     ceoBrokerApprovals:cfg&&common.CONFIG_PATH===organization&&canEditAgents(null)
       ?roleSettings.ceoBrokerApprovalStatus(organization,true):null,
-    canUseSettings:false,canArchiveTasks:true,canCheckCliHooks:true,canReviewSetup:canReviewSetup(),canOpenHerdr:canOpenHerdr(),herdrTabUnavailable:herdrTabUnavailable(),canStartHerdr:canStartHerdr(),sampleRoles:[]});
+    canUseSettings:false,canUseAppearance:true,canArchiveTasks:true,canCheckCliHooks:true,canReviewSetup:canReviewSetup(),canOpenHerdr:canOpenHerdr(),herdrTabUnavailable:herdrTabUnavailable(),canStartHerdr:canStartHerdr(),sampleRoles:[]});
   if(url.pathname==='/api/workspaces')return reply(await require('./workspace-inventory.cjs').managedWorkspaceInventory(common.readState(),common.localOwnerId()));
   if(url.pathname==='/api/diagnostics'){
     const kind=url.searchParams.get('check');
@@ -211,6 +235,7 @@ async function unboundOwnerRequest(request,response,url,match){
 }
 
 const server = http.createServer(async (request, response) => {
+  if(stopping){response.writeHead(503).end();return;}
   const host = '127.0.0.1:' + server.address().port;
   response.setHeader('Cache-Control', 'no-store');
   response.setHeader('Referrer-Policy', 'no-referrer');
@@ -222,6 +247,11 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   const url = new URL(request.url, 'http://' + host);
+  if(request.method==='GET'&&url.pathname==='/api/background-probe'&&!url.search){
+    const proof=require('../src/setup/dashboard-background-owner.cjs').probe(request.headers['x-multivision-probe']);
+    if(!proof){response.writeHead(404).end();return;}
+    response.writeHead(200,{'Content-Type':'text/plain'}).end(proof);return;
+  }
   if (request.method === 'GET' && url.pathname === '/favicon.ico') {
     response.writeHead(204).end();
     return;
@@ -248,6 +278,36 @@ const server = http.createServer(async (request, response) => {
     return;
   }
   if(resetShuttingDown){response.writeHead(409,{'Content-Type':'application/json'}).end(JSON.stringify({error:'Application reset completed. Run multivision to start again.'}));return;}
+  // Appearance is a narrow local-owner preference, including projectless
+  // dashboards. It cannot edit agent settings, projects or task permissions.
+  if(url.pathname==='/api/dashboard-appearance'){
+    const reply=(data,status=200)=>response.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data));
+    if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private owner dashboard.'},403);
+    if(url.search)return reply({error:'Appearance does not accept URL parameters.'},400);
+    const ui=require('./configuration.cjs'),owner=common.localOwnerId();
+    try{
+      const enrollment=ownerMode==='unbound'?null:profile();
+      const verify=state=>{if(common.localOwnerId()!==owner||enrollment&&(profile(state).id!==enrollment.id||profile(state).ownerId!==owner))throw ui.failure('Dashboard owner changed.',403);};
+      if(request.method==='GET'){const state=common.readState();verify(state);return reply(ui.appearance(state,owner));}
+      const body=await readJson(request);
+      return reply(await withState(state=>{verify(state);return ui.saveAppearance(state,owner,body);}));
+    }catch(error){return reply({error:[400,403,409].includes(error.status)?error.message:'Appearance could not be verified. Refresh and try again.'},[400,403,409].includes(error.status)?error.status:409);}
+  }
+  // Personal console preferences need no project enrollment and never expose
+  // model/agent preset metadata. Keep the full project settings route separate.
+  if(url.pathname==='/api/dashboard-local-preferences'){
+    const reply=(data,status=200)=>response.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data));
+    if(!ownerToken||!['unbound','edit','overview'].includes(ownerMode))return reply({error:'Open the normal private owner dashboard.'},403);
+    if(url.search)return reply({error:'Preferences do not accept URL parameters.'},400);
+    const ui=require('./configuration.cjs'),owner=common.localOwnerId();
+    try{
+      const enrollment=ownerMode==='unbound'?null:profile();
+      const verify=state=>{if(common.localOwnerId()!==owner||enrollment&&(profile(state).id!==enrollment.id||profile(state).ownerId!==owner))throw ui.failure('Dashboard owner changed.',403);};
+      if(request.method==='GET'){const state=common.readState();verify(state);return reply(ui.localPreferences(state,owner));}
+      const body=await readJson(request);
+      return reply(await withState(state=>{verify(state);return ui.saveLocalPreferences(state,owner,body);}));
+    }catch(error){return reply({error:[400,403,409].includes(error.status)?error.message:'Preferences could not be verified. Refresh and try again.'},[400,403,409].includes(error.status)?error.status:409);}
+  }
   // A resource refresh reads only. It is intentionally outside the mutation
   // serialization gate so overlapping authorized reads can share one scan
   // without delaying unrelated task polling. Recheck the owner before reply.
@@ -293,12 +353,13 @@ const server = http.createServer(async (request, response) => {
   const models = request.method === 'GET' && url.pathname === '/api/models';
   const aiConnections = request.method === 'GET' && url.pathname === '/api/ai-connections';
   const mcp = request.method === 'GET' && url.pathname === '/api/mcp-servers';
+  const mcpToolReview = request.method === 'POST' && url.pathname === '/api/mcp-tool-review';
   const applyRole = request.method === 'POST' && url.pathname === '/api/role-settings';
   const rosterChange = request.method === 'POST' && url.pathname === '/api/agent-roster';
   const ceoBrokerApprovalChange = request.method === 'POST' && url.pathname === '/api/ceo-broker-approvals';
   const capabilityApprovals=['GET','POST'].includes(request.method)&&url.pathname==='/api/capability-approvals';
   const specialistCapacity=['GET','POST'].includes(request.method)&&url.pathname==='/api/specialist-capacity';
-  if (!applicationReset && !ownerManagement && !teamRecovery && !extras && !roleTests && !capabilityTests && !capabilityBatches && !capabilityWorkspace && !agentTeams && !teamReviewRoute && !prepareEdit && !reviewEdit && !submit && !settings && !health && !roles && !models && !aiConnections && !mcp && !applyRole && !rosterChange && !ceoBrokerApprovalChange && !capabilityApprovals && !specialistCapacity && !idleCleanupSettings && !archiveTask && !openHerdr && !startHerdr && !cliHooks && !connectionSetup && (request.method !== 'GET' || (url.pathname !== '/api/tasks' && !match))) {
+  if (!applicationReset && !ownerManagement && !teamRecovery && !extras && !roleTests && !capabilityTests && !capabilityBatches && !capabilityWorkspace && !agentTeams && !teamReviewRoute && !prepareEdit && !reviewEdit && !submit && !settings && !health && !roles && !models && !aiConnections && !mcp && !mcpToolReview && !applyRole && !rosterChange && !ceoBrokerApprovalChange && !capabilityApprovals && !specialistCapacity && !idleCleanupSettings && !archiveTask && !openHerdr && !startHerdr && !cliHooks && !connectionSetup && (request.method !== 'GET' || (url.pathname !== '/api/tasks' && !match))) {
     response.writeHead(404).end();
     return;
   }
@@ -582,6 +643,19 @@ const server = http.createServer(async (request, response) => {
         return reply(await recovery.recover(owner,plan.team,plan.proof,verify));
       }catch(error){
         return reply({error:recovery.recoveryMessage(error)},409);
+      }
+    }
+    if(mcpToolReview){
+      const reply=(data,status=200)=>response.writeHead(status).end(JSON.stringify(data));
+      if(!ownerToken||ownerMode!=='edit')return reply({error:'Open the normal private owner dashboard for the registered project.'},403);
+      try{
+        const enrollment=agentAccess();
+        if(enrollment?.ownerId!==common.localOwnerId()||!canEditAgents(enrollment))return reply({error:'Owner edit access to the registered project is required.'},403);
+        const body=await readJson(request);
+        return reply(await scopedMcpToolReview()(body));
+      }catch(error){
+        const status=[400,403,409].includes(error.status)?error.status:409;
+        return reply({error:error.status===status?error.message:'The scoped MCP review could not be verified. Review the exact local registration again.'},status);
       }
     }
     if(ownerMode==='unbound'&&!(roleTests||capabilityTests||agentTeams||roles||models||mcp||applyRole||rosterChange||openHerdr||ceoBrokerApprovalChange))
@@ -999,9 +1073,9 @@ const server = http.createServer(async (request, response) => {
       const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
       if(!canRunRoleTests(enrollment,cfg))return reply({error:'A connected local owner dashboard is required.'},403);
       const owner=common.localOwnerId(),teams=require('./agent-teams.cjs'),checks=require('./connections/capability-compatibility.cjs');
-      const evidence=state=>input=>{
+      const runtimeEvidence=state=>input=>{
         const target=checks.targetCapability({...input,runtimeFingerprint:currentCapabilityBinding(input.runtime,input.model)});
-        if(!target||input.executionPath!=='direct'&&input.profileIdentity!==target.profileIdentity)return null;
+        if(!target)return null;
         const proof=checks.lookupCapabilityEvidence(state,owner,target);
         return proof?{lastPass:proof.lastPass,latestAttempt:proof.latest}:null;
       };
@@ -1013,7 +1087,7 @@ const server = http.createServer(async (request, response) => {
       try{
         if(request.method==='GET'){
           const state=common.readState();
-          return reply(present(state,cfg,teams.view(state,owner,cfg,{canEdit:true,evidence:evidence(state)})));
+          return reply(present(state,cfg,teams.view(state,owner,cfg,{canEdit:true,runtimeEvidence:runtimeEvidence(state)})));
         }
         const body=await readJson(request);
         const result=await withState(state=>{
@@ -1021,7 +1095,7 @@ const server = http.createServer(async (request, response) => {
           if(!sameAgentAccess(current,enrollment)||!canRunRoleTests(current,cfg))throw Object.assign(new Error('Dashboard access changed.'),{status:403});
           const latestCfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
           if(!latestCfg)throw Object.assign(new Error('The roster changed. Reopen Team Management.'),{status:409});
-          return present(state,latestCfg,teams.save(state,owner,body,latestCfg,{evidence:evidence(state)}));
+          return present(state,latestCfg,teams.save(state,owner,body,latestCfg,{runtimeEvidence:runtimeEvidence(state)}));
         });
         return reply(result);
       }catch(error){
@@ -1123,43 +1197,43 @@ const server = http.createServer(async (request, response) => {
       const records=state=>Array.isArray(state.dashboardDirectRoleTests)?state.dashboardDirectRoleTests:[];
       const belongs=record=>record.ownerId===ownerId;
       const running=record=>!record.finishedAt&&record.deadline>Date.now();
-      function target(role,runtime){
-        const rehearsal=require('../src/setup/ceo-rehearsal.cjs');
-        const agent=cfg.agents.find(a=>a.role===role);
-        if(!agent)return null;
+      function target(role,runtime,capability){
+        const matches=cfg.agents.filter(a=>a.role===role),agent=matches.length===1?matches[0]:null;
+        const workflow=directRoleCapability(agent,runtime,capability);
+        if(!workflow)return null;
         if(runtime==='codex'){
-          if(isDirectReader(agent))return {agent,workflow:'read',fixture:'text',version:codexProbe.VERSION,run:codexProbe.runDirectCodexText};
-          const permission=profiles.resolve(agent),work=require('../src/runtimes/codex-direct-work.cjs');
-          if(role==='engineer'&&permission==='engineer')return {agent,workflow:'edit',fixture:'codex-edit',version:work.VERSION,run:work.runDirectCodexEdit};
-          if(role==='qa'&&permission==='qa')return {agent,workflow:'test',fixture:'codex-test',version:work.VERSION,run:work.runDirectCodexQa};
+          if(workflow==='read')return {agent,workflow,fixture:'text',version:codexProbe.VERSION,run:codexProbe.runDirectCodexText};
+          const work=require('../src/runtimes/codex-direct-work.cjs');
+          if(workflow==='edit')return {agent,workflow,fixture:'codex-edit',version:work.VERSION,run:work.runDirectCodexEdit};
+          if(workflow==='test')return {agent,workflow,fixture:'codex-test',version:work.VERSION,run:work.runDirectCodexQa};
           return null;
         }
-        if(isDirectReader(agent))return {agent,workflow:'read',version:pilot.VERSION,run:pilot.runDirectReadProbe};
-        const permission=profiles.resolve(agent);
-        if(role==='ceo'&&permission==='ceo'&&process.platform==='win32'&&typeof rehearsal.runDashboardProbe==='function')
-          return {agent,workflow:'delegate',version:'ceo-rehearsal-v1',model:pilot.MODEL,run:rehearsal.runDashboardProbe};
-        if(role==='engineer'&&permission==='engineer')return {agent,workflow:'edit',version:pilot.VERSION,run:pilot.runDirectEditProbe};
-        if(role==='qa'&&permission==='qa')return {agent,workflow:'test',version:pilot.VERSION,run:pilot.runDirectQaProbe};
+        if(workflow==='read')return {agent,workflow,version:pilot.VERSION,run:pilot.runDirectReadProbe};
+        const rehearsal=require('../src/setup/ceo-rehearsal.cjs');
+        if(workflow==='delegate'&&process.platform==='win32'&&typeof rehearsal.runDashboardProbe==='function')
+          return {agent,workflow,version:'ceo-rehearsal-v1',model:pilot.MODEL,run:rehearsal.runDashboardProbe};
+        if(workflow==='edit')return {agent,workflow,version:pilot.VERSION,run:pilot.runDirectEditProbe};
+        if(workflow==='test')return {agent,workflow,version:pilot.VERSION,run:pilot.runDirectQaProbe};
         return null;
       }
       if(request.method==='GET'){
         return reply({tests:records(common.readState()).filter(belongs).flatMap(record=>{
           const runtime=record.runtime??'opencode';
           if(!['codex','opencode'].includes(runtime))return [];
-          const selected=target(record.role,runtime);
+          const selected=target(record.role,runtime,record.workflow??'read');
           if(!selected||typeof selected.run!=='function'||selected.model&&selected.model!==record.model||profiles.identity(selected.agent)!==record.profileIdentity||record.version!==selected.version||
             selected.workflow!==(record.workflow??'read'))return [];
-          return [{role:record.role,runtime,model:record.model,workflow:selected.workflow,scope:'direct',taskId:record.taskId,
+          return [{role:record.role,runtime,model:record.model,workflow:selected.workflow,capability:selected.workflow,scope:'direct',taskId:record.taskId,
             result:record.result??null,running:running(record),reason:record.reason||
             (!record.finishedAt&&!running(record)?'The diagnostic ended without a verified result.':undefined)}];
         })});
       }
       const body=await readJson(request);
       const keys=body&&typeof body==='object'&&!Array.isArray(body)?Object.keys(body).sort().join(','):'';
-      const runtime=keys==='model,role'?'opencode':keys==='model,role,runtime'?body.runtime:null;
-      if(!['codex','opencode'].includes(runtime)||typeof body.role!=='string'||!(runtime==='codex'?codexProbe.validModel(body.model):valid(body.model)))
+      const runtime=keys==='model,role'?'opencode':['model,role,runtime','capability,model,role,runtime'].includes(keys)?body.runtime:null;
+      if(!['codex','opencode'].includes(runtime)||typeof body.role!=='string'||Object.hasOwn(body,'capability')&&!profiles.CAPABILITIES.includes(body.capability)||!(runtime==='codex'?codexProbe.validModel(body.model):valid(body.model)))
         return reply({error:'Choose a reported model and an eligible role.'},400);
-      const selected=target(body.role,runtime);
+      const selected=target(body.role,runtime,body.capability);
       if(!selected||typeof selected.run!=='function')return reply({error:'This role has no approved isolated diagnostic.'},409);
       const {agent,workflow,run,version,fixture=workflow}=selected;
       if(selected.model&&selected.model!==body.model)return reply({error:'Choose the reviewed local OpenCode model for this rehearsal.'},409);
@@ -1176,7 +1250,7 @@ const server = http.createServer(async (request, response) => {
         const active=records(state);
         if(require('./connections/compatibility-batch.cjs').busy(state)||active.some(row=>belongs(row)&&running(row))||require('./connections/capability-compatibility.cjs').records(state)
           .some(row=>row.ownerId===ownerId&&require('./connections/capability-compatibility.cjs').running(row.latest)))return false;
-        state.dashboardDirectRoleTests=[...active.filter(row=>!(belongs(row)&&row.role===record.role&&row.model===record.model&&(row.runtime??'opencode')===runtime)),record].slice(-256);
+        state.dashboardDirectRoleTests=[...active.filter(row=>!(belongs(row)&&row.role===record.role&&row.model===record.model&&(row.runtime??'opencode')===runtime&&(row.workflow??'read')===workflow)),record].slice(-256);
         return true;
       });
       if(!reserved)return reply({error:'A role diagnostic is already running.'},409);
@@ -1209,6 +1283,7 @@ const server = http.createServer(async (request, response) => {
           canCheckCliHooks:!!ownerToken&&ownerMode!=='preview',canReviewSetup:canReviewSetup(),
           canStartHerdr:canStartHerdr(),
           canUseSettings:!!ownerToken&&ownerMode!=='preview',
+          canUseAppearance:!!ownerToken&&['edit','overview'].includes(ownerMode),
           sampleRoles:ownerToken&&ownerMode==='edit'&&canSubmit?cfg.agents.filter(a=>(a.harness||'codex')==='codex'&&['ceo','notetaker','cto','security','devops'].includes(a.role)).map(a=>a.role):[],
           herdrTabUnavailable:herdrTabUnavailable(),
           ceoBrokerApprovals:ownerToken&&common.CONFIG_PATH===organization
@@ -1354,12 +1429,13 @@ function startDashboard(options = {}) {
   herdrLifecycle = options.herdrLifecycle;
   const initialView=['connections','role-tests'].includes(options.initialView)?options.initialView:null;
   const unbound=ownerMode==='unbound';
+  const background=require('../src/setup/dashboard-background-owner.cjs').onReady(options);
   if (!unbound&&(!credential || !path.isAbsolute(credential))) {
     throw new Error('Use multivision dashboard PROJECT, or set HSO_CLIENT_CREDENTIAL_FILE to an absolute path for an enrolled client.');
   }
   if (unbound||ownerProject) {
     const owner = require('../src/setup/dashboard-owner.cjs');
-    if (!owner.isOwnerTerminal()) throw new Error('Open the owner dashboard from a regular interactive terminal outside Herdr.');
+    if (!owner.isOwnerTerminal()&&!background) throw new Error('Open the owner dashboard from a regular interactive terminal outside Herdr.');
     if (!unbound){
       if (!['preview','edit','overview'].includes(ownerMode) || ownerMode !== 'preview' && !owner.hasEditableConfig())
         throw new Error('The normal dashboard requires private settings with model overrides enabled.');
@@ -1367,24 +1443,77 @@ function startDashboard(options = {}) {
     }
     ownerToken = randomBytes(16).toString('base64url');
   }
-  allowRoleSettings = (unbound|| (ownerProject ? ownerMode !== 'preview' : process.argv.includes('--allow-role-settings'))) && process.stdin.isTTY === true &&
+  allowRoleSettings = (unbound|| (ownerProject ? ownerMode !== 'preview' : process.argv.includes('--allow-role-settings'))) && (process.stdin.isTTY === true||!!background) &&
     !['HERDR_ENV','HERDR_PANE_ID','HERDR_WORKSPACE_ID','HERDR_TAB_ID'].some(name => process.env[name]) &&
     !process.env.HSO_CONFIG && common.CONFIG_PATH === organization;
   if(ownerToken&&['unbound','edit','overview'].includes(ownerMode)){
     idleCleanup=require('./idle-cleanup.cjs').createPeriodicCleanup({
       enabled:()=>common.CONFIG_PATH===organization&&!process.env.HSO_CONFIG&&!process.env.HSO_DATA_DIR&&!process.env.HSO_TEST_MODE&&herdrLifecycle?.available===true,
       run:()=>require('../src/runner.cjs').sweepIdle(),latest:()=>require('../src/diagnostics/cleanup-log.cjs').latest(),idleMinutes:()=>common.config().idleWorkerMinutes,
-      mayRun:()=>server.listening&&!busy});
+      mayRun:()=>server.listening&&!busy&&!stopping});
     server.once('listening',()=>idleCleanup.start());server.once('close',()=>idleCleanup.stop());
+  }
+  let enrolledControl=false;
+  // Enroll only normal local owner dashboards. The control receipt cannot
+  // authorize browser requests or terminate any other process. Older instances
+  // remain manual-close blockers. Never enroll an alternate configuration.
+  if(ownerToken&&process.platform==='win32'&&!process.env.HSO_DATA_DIR&&!process.env.HSO_CONFIG&&!process.env.HSO_TEST_MODE){
+    server.once('listening',()=>{
+      try{
+        const owner=common.localOwnerId();
+        const controller=require('../src/setup/dashboard-control.cjs').createDashboardControl({data:common.DATA_DIR,root:common.ROOT,owner});
+        const enrollment=controller.register({mode:ownerMode,mayClose:()=>{
+          if(background)return !stopping&&mayCloseBackground();
+          const entries=require('../src/setup/integration-blockers.cjs').recordedSessions(common.readState(),common.runnerActive);
+          return server.listening&&!busy&&idleCleanup?.status().running!==true&&common.localOwnerId()===owner&&
+            !!entries&&entries.every(row=>row.reasons.every(reason=>reason==='retained_agent'));
+        },close:()=>{console.log('Closing this dashboard at the reviewed removal request.');if(background)void closeBackground(null);else server.close();}});
+        enrolledControl=true;
+        const timer=setInterval(enrollment.poll,1000);timer.unref();
+        server.once('close',()=>{clearInterval(timer);enrollment.dispose();});
+      }catch{console.warn('[!] Automatic dashboard close is unavailable; close this dashboard from its own terminal before removal.');}
+    });
+  }
+  const mayCloseBackground=()=>{
+    if(!server.listening||busy||idleCleanup?.status().running===true)return false;
+    try{
+      const state=common.readState(),entries=require('../src/setup/integration-blockers.cjs').recordedSessions(state,common.runnerActive);
+      require('../src/setup/removal-preparation.cjs').assertCompatibilityIdle(state);
+      const known=new Set(['completed','reported','failed','cancelled','incomplete','needs_review','needs_attention']);
+      const reserves=require('../src/tasks/task-reservations.cjs').reservesCheckout;
+      return !!entries&&entries.every(row=>Array.isArray(row.session.tasks)&&row.session.tasks.every(t=>known.has(t.state)&&t.resumePending!==true&&t.ceoStatus!=='blocked'&&t.ceoDispatchAttempt?.state!=='pending'&&!reserves(t))&&row.reasons.every(reason=>reason==='retained_agent')&&(!row.reasons.length||row.session.ownerId===common.localOwnerId()));
+    }catch{return false;}
+  };
+  async function closeBackground(stopHerdr){
+    if(stopping||!mayCloseBackground())return {closed:false};
+    stopping=true;
+    let herdr={action:'kept'};
+    try{
+      await common.withStateLock(()=>{if(!mayCloseBackground())throw Error('busy');});
+      if(stopHerdr)try{herdr=await stopHerdr();}catch{herdr={action:'unverified'};}
+      let completion;
+      await common.withStateLock(()=>{
+        if(!mayCloseBackground())throw Error('busy');
+        completion=new Promise(resolve=>server.close(()=>resolve()));
+        server.closeIdleConnections();
+      });
+      await completion;
+      return {closed:true,herdr};
+    }catch{stopping=false;return {closed:false,herdr};}
   }
   started = true;
   server.listen(0, '127.0.0.1', () => {
     const url = 'http://127.0.0.1:' + server.address().port;
+    if(background){
+      if(!enrolledControl){server.close();process.exitCode=1;if(process.connected)process.disconnect();return;}
+      void background({port:server.address().port,token:ownerToken,server,mayClose:mayCloseBackground,close:closeBackground});return;
+    }
     if (ownerToken) {
       const color = process.stdout.isTTY === true && !process.env.NO_COLOR && process.env.TERM !== 'dumb' && process.stdout.hasColors?.() === true;
       const paint = (code, text) => color ? '\x1b[' + code + 'm' + text + '\x1b[0m' : text;
       console.log('MultiVision dashboard | ' + (ownerMode==='unbound'?'All tasks':ownerMode==='overview'?'All projects':ownerProject));
       console.log('Mode: ' + (ownerMode === 'preview' ? 'Preview' : ['overview','unbound'].includes(ownerMode)?'Normal (task overview)':'Normal'));
+      if(initialView)console.log('View: '+(initialView==='connections'?'AI Connections':'Role Compatibility')+' (terminal status: multivision '+initialView+' --status)');
       console.log(paint(32, '[OK]') + ' Ready on this computer');
       console.log('Open privately: ' + paint(36, url + '/' + (initialView?'?view='+initialView:'') + '#k=' + ownerToken));
     } else {

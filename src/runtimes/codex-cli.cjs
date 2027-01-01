@@ -1,6 +1,6 @@
 'use strict';
 const path = require('node:path');
-const {isOwnerMcpServer}=require('../config/owner-mcp.cjs');
+const {isProtectedMcpServer,selectedProtectedMcp}=require('../config/owner-mcp.cjs');
 
 const {codexExecutable}=require('./codex-executable.cjs');
 
@@ -20,13 +20,18 @@ async function listMcpServers(cwd,{run=require('../process-command.cjs').runComm
   try { return parseMcpInventory(await run(executable,[...launchFlags,'mcp','list','--json'],{cwd,timeoutMs})); }
   catch { throw new Error('Could not verify Codex MCP inventory for this checkout; check Codex configuration.'); }
 }
+function assertNoProtectedSelection(overrides){
+ const name=selectedProtectedMcp(overrides);
+ if(name)throw new Error(name+' is reserved for MultiVision owner or internal runtime tools.');
+}
 function mcpOverrideArgs(overrides, inventory, selectionOnly=false) {
+  assertNoProtectedSelection(overrides);
   if(selectionOnly){
     if(!Array.isArray(inventory)) throw new Error('Codex MCP inventory required for the saved role selection.');
-    if(Object.keys(overrides||{}).some(name=>!inventory.some(server=>server.name===name)))
+    if(Object.entries(overrides||{}).some(([name,value])=>value===true&&!inventory.some(server=>server.name===name)))
       throw new Error('A selected MCP server is no longer registered. Refresh and review this role in the dashboard.');
     return inventory.flatMap(({name,enabled})=>{
-      const want=!isOwnerMcpServer(name) && Object.hasOwn(overrides||{},name) && overrides[name]===true;
+      const want=!isProtectedMcpServer(name) && Object.hasOwn(overrides||{},name) && overrides[name]===true;
       return enabled===want?[]:['-c','mcp_servers.'+name+'.enabled='+want];
     });
   }
@@ -43,7 +48,7 @@ function mcpOverrideArgs(overrides, inventory, selectionOnly=false) {
   return args;
 }
 async function verifiedMcpSelection(cwd, overrides, baseFlags, inventory=listMcpServers) {
-  const selected=new Set(Object.keys(overrides||{}));
+  assertNoProtectedSelection(overrides);const selected=new Set(Object.entries(overrides||{}).filter(([,value])=>value===true).map(([name])=>name));
   const flags=[...baseFlags];
   const probe=launchFlags=>inventory(cwd,{launchFlags,timeoutMs:12000});
   let rows=await probe(flags);
@@ -64,10 +69,12 @@ async function verifiedMcpSelection(cwd, overrides, baseFlags, inventory=listMcp
   return launchFlags;
 }
 async function verifiedMcpOverrides(cwd,overrides,baseFlags,inventory=listMcpServers){
-  const rows=await inventory(cwd,{launchFlags:baseFlags,timeoutMs:12000});
-  const flags=[...baseFlags,...mcpOverrideArgs(overrides,rows)];
+  assertNoProtectedSelection(overrides);const rows=await inventory(cwd,{launchFlags:baseFlags,timeoutMs:12000});
+  const protectedOverrides=Object.fromEntries(rows.filter(row=>isProtectedMcpServer(row.name)).map(row=>[row.name,false]));
+  const managedOverrides={...overrides,...protectedOverrides};
+  const flags=[...baseFlags,...mcpOverrideArgs(managedOverrides,rows)];
   const effective=flags.length===baseFlags.length?rows:await inventory(cwd,{launchFlags:flags,timeoutMs:12000});
-  if(Object.entries(overrides).some(([name,want])=>(effective.find(row=>row.name===name)?.enabled===true)!==want))
+  if(Object.entries(managedOverrides).some(([name,want])=>(effective.find(row=>row.name===name)?.enabled===true)!==want)||effective.some(row=>row.enabled===true&&isProtectedMcpServer(row.name)))
     throw new Error('Could not verify the effective Codex MCP overrides. Launch was blocked.');
   return flags;
 }

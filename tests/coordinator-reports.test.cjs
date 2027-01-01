@@ -139,3 +139,66 @@ test('unsupported native OpenCode edit claims cannot become completed report rec
  }
  for(const status of ['observed_write','reported_no_change'])assert.equal(A.parseCapturedReport(t,'writer',text,null,{text,evidence:{...evidence,writeStatus:status}})?.outcome,'completed');
 });
+test('a completed QA report with a corroborated nonzero check is a verified failed check, not successful work',()=>{
+ const T=require('../src/assignments/assignment-attempts.cjs'),t=task();
+ finish(t,'writer',writer);finish(t,'checker',checker,{passed:false,commands:['npm.cmd test'],exitCodes:[1]});
+ const result=V.compare(t.qaEvidence,[{id:'native-check',command:'npm.cmd test',exitCode:1}]);
+ t.qaExecutionEvidence={schema:1,assignmentId:checker,source:'codex',status:result.status,claimSha256:V.claimDigest(t.qaEvidence),sourceSha256:'e'.repeat(64),checks:result.checks,observedAt:now};
+ assert.equal(V.verified(t),true);assert.equal(V.passed(t),false);
+ assert.equal(t.assignmentResults.checker.outcome,'completed');
+ assert.equal(A.qaValid(t),false);assert.ok(M.completionGaps(t).length);
+ assert.equal(T.repairAdvice(t)?.next_action,'delegate_corrective_edit');
+ for(const blocked of [{cancelRequestedAt:now},{scopeViolation:true},{lifecycleRequest:{action:'release'}},{qaSupersededAt:now}]){
+  assert.equal(T.repairAdvice({...t,...blocked}),null);
+ }
+ assert.equal(T.repairAdvice({...t,delegations:{...t.delegations,checker:'dispatch_uncertain'}}),null);
+ t.assignmentAttempts=[{id:checker,role:'checker',status:'completed',verification:'verified',executionReceipt:structuredClone(t.qaExecutionEvidence)}];
+ const exhausted=structuredClone(t);exhausted.assignmentAttempts.unshift({...exhausted.assignmentAttempts[0],id:'d'.repeat(24),invalidatedAt:now},{...exhausted.assignmentAttempts[0],id:'f'.repeat(24),invalidatedAt:now});
+ assert.equal(T.repairAdvice(exhausted)?.next_action,'owner_review');
+ assert.throws(()=>T.begin(exhausted,'writer',unrelated,'delegate',now),/Two corrective rounds/);
+ T.begin(t,'writer',unrelated,'delegate',now);A.start(t,'writer',unrelated,null,now);
+ assert.equal(T.repairAdvice(t),null);assert.equal(T.freshAssignmentRequired(t,'checker'),true);
+ assert.equal(T.continuation(t)[0].next_action,'delegate_worker');
+ assert.throws(()=>T.begin(t,'checker','d'.repeat(24),'retry',now),/invalidated/);
+ assert.equal(t.assignmentAttempts.find(a=>a.id===checker).executionReceipt.checks[0].exit_code,1);
+});
+
+test('a blocked or unsupported QA check receives explicit evidence guidance rather than corrective-edit advice',()=>{
+ const T=require('../src/assignments/assignment-attempts.cjs'),t=task();
+ finish(t,'writer',writer);A.start(t,'checker',checker,null,now);
+ t.delegations.checker='done';t.reportsRead.checker=now;
+ A.record(t,'checker',{assignmentId:checker,outcome:'blocked',requests:[],qa:null},null,now);
+ assert.equal(T.repairAdvice(t),null);
+ const follow=T.checkFollowUp(t);assert.equal(follow.next_action,'owner_review');assert.match(follow.reason,/did not establish a completed check|not executed/);
+ assert.deepEqual(T.continuation(t),[follow]);
+ assert.equal(T.checkFollowUp({...t,delegations:{...t.delegations,checker:'dispatch_uncertain'}}),null);
+ assert.equal(T.checkFollowUp({...t,cancelRequestedAt:now}),null);
+ const v=task();finish(v,'writer',writer);finish(v,'checker',checker,{passed:false,commands:['npm.cmd test'],exitCodes:[1]});
+ assert.equal(T.repairAdvice(v),null);
+ const unverified=T.checkFollowUp(v);
+ assert.equal(unverified.next_action,'owner_review');assert.match(unverified.reason,/not corroborated|unverified/i);
+ const p=task();finish(p,'writer',writer);finish(p,'checker',checker);
+ assert.equal(A.qaValid(p),true);assert.equal(T.checkFollowUp(p),null);
+});
+
+test('explicit required independent verification cannot finish before the editor or rely on evidence superseded by later edits',()=>{
+ const t=task(),guard=require('../src/assignments/assignment-review-policy.cjs');
+ t.taskScope=S.normalize({implementation:true,testing:true,directory_work:true,verification_policy:'required',testing_role:'checker'},true,['writer','checker']);
+ assert.throws(()=>guard.requireEngineerForReview(t,'checker'),/edit.*report/i);
+ finish(t,'writer',writer);assert.doesNotThrow(()=>guard.requireEngineerForReview(t,'checker'));
+ finish(t,'checker',checker);assert(A.qaValid(t));assert.deepEqual(M.completionGaps(t),[]); // qualitative report, not a shell-test pass
+ finish(t,'writer',unrelated);assert.ok(t.qaSupersededAt);assert.equal(A.qaValid(t),false);assert.ok(M.completionGaps(t).some(g=>g.includes('check report')));assert.equal(M.view(t).rows.find(r=>r.id==='qa_contract').status,'invalidated');
+ finish(t,'checker','d'.repeat(24));assert.equal(t.qaSupersededAt,undefined);assert.equal(A.qaValid(t),true);assert.deepEqual(M.completionGaps(t),[]);assert.equal(V.passed(t),false);
+});
+test('capability handover suggestions match the pinned assignment purpose and explicit verification exclusions',()=>{
+ const t=task(),ids={source:'1'.repeat(16),writer:'2'.repeat(16),checker:'3'.repeat(16),reader:'4'.repeat(16)};
+ t.directoryAssignmentVersion=1;t.directoryAgentPlan=Object.fromEntries(Object.entries(ids).map(([role,id])=>[role,{role,id,name:role,capabilities:role==='writer'?['read','edit','test']:role==='checker'?['read','test']:['read']} ]));
+ t.directoryCapabilityPlan=Object.fromEntries(Object.entries(t.directoryAgentPlan).map(([role,a])=>[role,a.capabilities]));
+ t.taskScope=S.normalize({implementation:true,testing:true,directory_work:true,verification_policy:'required',testing_role:'checker'},true,Object.keys(ids));
+ t.handoverRequests=[{id:'a'.repeat(24),sourceRole:'source',sourceAgentId:ids.source,requestedCapability:'test',status:'pending',reason:'Independent review',kind:'assistance',blocking:true}];
+ assert.deepEqual(A.publicRequests(t)[0].eligible_agents.map(a=>a.agent_id),[ids.checker]);
+ t.handoverRequests[0].requestedCapability='read';assert.deepEqual(A.publicRequests(t)[0].eligible_agents.map(a=>a.agent_id),[ids.reader]);
+ t.taskScope=S.normalize({implementation:true,testing:false,directory_work:true,verification_policy:'none',excluded_roles:['checker']},true,Object.keys(ids));
+ t.handoverRequests[0].requestedCapability='test';assert.deepEqual(A.publicRequests(t)[0].eligible_agents,[]);
+ assert.throws(()=>A.decide(t,t.handoverRequests[0].id,'accept',Object.keys(ids),now,ids.writer),/outside the approved team or lacks/);
+});

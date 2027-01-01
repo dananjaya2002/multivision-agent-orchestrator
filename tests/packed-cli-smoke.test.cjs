@@ -90,6 +90,21 @@ test('offline npm archive installs into an isolated prefix and reports its packa
   const blockers=JSON.parse(launch('setup','blockers'));
   assert.equal(blockers.integration,'no_recorded_blockers');
   assert.deepEqual(blockers.sessions,[]);
+  const explicitBlockers=JSON.parse(launch('setup','blockers','--json'));
+  assert.equal(explicitBlockers.integration,blockers.integration);
+  assert.deepEqual(explicitBlockers.sessions,blockers.sessions);
+  assert.match(launch('setup','blockers','--text'),/No recorded session blockers/);
+  assert.match(launch('task','status','--help'),/exact ten-character hexadecimal ID/);
+  assert.deepEqual(JSON.parse(launch('task','list','--json')),{schema:1,status:'ok',tasks:[]});
+  assert.match(launch('session','status','--help'),/exact ten-character hexadecimal tag/);
+  assert.throws(()=>launch('session','status','123456789a','--json'),error=>{
+    assert.equal(error.status,1);assert.equal(JSON.parse(String(error.stdout)).reason,'session_not_found');return true;
+  });
+  assert.throws(()=>launch('task','status','123456789a','--json'),error=>{
+    assert.equal(error.status,1);
+    assert.equal(JSON.parse(String(error.stdout)).reason,'task_not_found');
+    return true;
+  });
   // Windows PowerShell/CIM may materialize empty OS profile scaffolding in
   // the disposable home. No MultiVision, Codex, or other files may be made.
   const scaffold=fs.readdirSync(home,{recursive:true}).sort();
@@ -112,7 +127,7 @@ test('offline npm archive installs into an isolated prefix and reports its packa
       {...options, timeout: 60_000, env: {...browserEnv, MV_REQUIRE_PLAYWRIGHT:'1', MV_TEST_DASHBOARD_DIR:path.join(packageRoot, 'dashboard')}});
     assert.match(result, /Connections separates availability/);
     assert.match(result, /Owner dashboard reviews bulk recovery/);
-    assert.match(result, /Preferences creates a named starter team/);
+    assert.match(result, /Workspaces & sessions creates a named starter team/);
     // Native project setup is currently Windows-only. On other platforms,
     // verify the real installed CLI fails closed without writing owner state.
     // Browser asset tests above and npm uninstall below still run everywhere.

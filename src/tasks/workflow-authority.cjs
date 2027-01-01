@@ -24,7 +24,7 @@ function derive(state,sessionId,id,rawConfig,owner,{mixed=false}={}){
  if(!projects.equal(checkout,task.checkoutIdentity))fail('Workflow checkout approval changed');
  const team=directory.selectDirectoryTeam(state,owner,rawConfig,task.directoryTeamId);
  if((team?.id??null)!==(task.directoryTeamId??null)||(team?.coordinatorRole??null)!==(task.directoryCoordinatorRole??null))fail('Workflow selected team or coordinator changed');
- const cfg=coordinator.project(rawConfig,team?.coordinatorRole),currentScope=syntax.normalize(directory.directoryPlan(rawConfig,plannedScope.required_roles,team,{git:task.checkoutMode==='in_place'}),true,cfg.agents.map(a=>a.role));
+ const cfg=coordinator.project(rawConfig,team?.coordinatorRole),currentScope=syntax.normalize(directory.directoryPlan(rawConfig,plannedScope.required_roles,team,{git:task.checkoutMode==='in_place',verification:plannedScope.verification_policy}),true,cfg.agents.map(a=>a.role));
  if(!isDeepStrictEqual(currentScope,plannedScope))fail('Workflow approved directory scope changed; review again');
  const fresh=identities.directoryRoster(rawConfig,currentScope,team),roles=Object.keys(task.directoryAgentPlan).sort();
  if(!isDeepStrictEqual(roles,Object.keys(fresh).sort())||!roles.includes('ceo'))fail('Workflow team membership changed');
@@ -66,7 +66,7 @@ function graphAuthority(id,scopeFingerprint,directoryAgentPlan,plannedScope){
   const pinned=directoryAgentPlan[role];if(!pinned||!members.some(m=>m.id===pinned.id))fail('Required workflow specialist is not eligible');return pinned.id;
  }).sort();
  const allowedCapabilities=['edit','read',...(plannedScope.testing?['test']:[])];
- const requiredCapabilities=['edit',...(plannedScope.testing&&(!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
+ const requiredCapabilities=['edit',...(plannedScope.testing&&(plannedScope.verification_policy==='required'||!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
  return {taskId:id,scopeFingerprint,coordinatorId,allowedCapabilities,requiredCapabilities,requiredAgentIds,members};
 }
 function preview(id,scopeFingerprint,rawConfig,plannedScope,team,{mixed=false,git=false}={}){
@@ -83,6 +83,7 @@ function preview(id,scopeFingerprint,rawConfig,plannedScope,team,{mixed=false,gi
  return {authority:graphAuthority(id,scopeFingerprint,roster,normalized),roster};
 }
 function assertNativePlan(plan,roster){
+ if(plan?.schema!==1)fail('Native workflow policy is not verified; only the existing serial schema is enabled');
  if(plan.steps.some(s=>s.goal.length<8))fail('Initial native workflow requires a goal of at least eight characters per step');
  if(plan.steps.filter(s=>s.capability==='test').length>1)fail('Initial workflow supports one independent verification step');
  const native=Object.values(roster).filter(a=>a.runtime==='opencode').map(a=>a.id),edits=plan.steps.filter(s=>s.capability==='edit');
@@ -93,4 +94,17 @@ function assertNativePlan(plan,roster){
  }
  return plan;
 }
-module.exports={derive,preview,assertNativePlan};
+// Initial reviewed parallel experiment: exact, pinned independent Codex reads
+// only. No mixed native runtime, arbitrary concurrency or permissions granted.
+function assertOfflineParallelPlan(plan,roster){
+ if(plan?.schema!==2||plan.executionPolicy?.mode!=='parallel-read-only'||plan.executionPolicy.maxReaders!==2||Object.values(roster||{}).some(a=>a.runtime!=='codex'))fail('Offline parallel workflow requires the explicit reviewed Codex-only policy');
+ const reads=plan.steps.filter(s=>s.capability==='read');
+ if(reads.length!==2||reads.some(s=>s.dependsOn.length||!s.agentId||s.candidateAgentIds.length!==1)||reads[0].agentId===reads[1].agentId)fail('Initial offline parallel workflow requires two distinct pinned independent readers');
+ for(const step of reads){const members=Object.entries(roster).filter(([,a])=>a.id===step.agentId),[role,agent]=members[0]||[];if(members.length!==1||role==='ceo'||!isDeepStrictEqual(agent.capabilities,['read'])||agent.modelOverride!==true||typeof agent.model!=='string'||!agent.model||agent.model==='choose-with-codex')fail('Offline parallel reader requires an exact reviewed read-only specialist and model');}
+ if(plan.steps.some(s=>s.goal.length<8)||plan.steps.filter(s=>s.capability==='test').length>1)fail('Offline parallel workflow requires bounded goals and at most one independent verification step');
+ const steps=new Map(plan.steps.map(s=>[s.id,s]));
+ function depends(step,target){const seen=new Set(),queue=[...step.dependsOn];while(queue.length){const id=queue.pop();if(id===target)return true;if(seen.has(id))continue;seen.add(id);queue.push(...steps.get(id).dependsOn);}return false;}
+ if(plan.steps.filter(s=>s.capability==='edit').some(s=>reads.some(read=>!depends(s,read.id))))fail('Offline parallel workflow writers must follow both reviewed reads');
+ return plan;
+}
+module.exports={derive,preview,assertNativePlan,assertOfflineParallelPlan};

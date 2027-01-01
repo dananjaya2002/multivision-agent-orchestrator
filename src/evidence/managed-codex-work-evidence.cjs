@@ -100,6 +100,15 @@ function boundTurn(rows,context,role){
 // A Herdr prompt error or an idle snapshot does not prove that a native
 // assignment was never delivered. Only the pinned transcript's terminal turn
 // event establishes settlement; an interrupted turn is never a receipt.
+function observeReaderStart(rows,context={},role){
+ if(context.operation!=='read'||typeof role!=='string'||role==='ceo'||!/^[a-z][a-z0-9_-]{0,23}$/.test(role))return null;
+ const bound=boundTurn(rows,context,role);
+ if(!bound||!/^[A-Za-z0-9_.:-]{1,128}$/.test(bound.id))return null;
+ if(bound.end!==-1&&(bound.ended.type==='turn_aborted'||bound.ended.error||rows.slice(bound.end+1).some(r=>user(r)||startTypes.has(tasks(r)?.type)||endTypes.has(tasks(r)?.type))))return null;
+ const startedAt=new Date(rows[bound.start].timestamp).toISOString(),version='codex-native-reader-start-v1';
+ return {version,sessionId:context.sessionId,assignmentId:context.assignmentId,turnId:bound.id,promptSha256:context.promptSha256,startedAt,
+  proofSha256:sha(JSON.stringify([version,context.sessionId,context.assignmentId,bound.id,context.promptSha256,startedAt,context.model,context.taskId,context.projectKey,role]))};
+}
 function turnState(rows,context={}){
  const role=context.operation==='edit'?'engineer':context.operation==='test'?'fixed-qa':null;
  const bound=role&&boundTurn(rows,context,role);
@@ -237,4 +246,4 @@ function observeFixed(rows,ctx={}){
  return {stage:'native-receipt',receipt:{version:VERSION,operation:'test',model:ctx.model,sessionId:ctx.sessionId,
   assignmentId:ctx.assignmentId,turnId:x.id,proofSha256:sha(JSON.stringify([ctx.sessionId,ctx.assignmentId,ctx.promptSha256,x.id,x.call,receipt.hash,x.final]))}};
 }
-module.exports={VERSION,observe,observeFixed,turnState,initializationTurn};
+module.exports={VERSION,observe,observeFixed,turnState,initializationTurn,observeReaderStart};

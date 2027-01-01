@@ -2,7 +2,8 @@
 const fs=require('node:fs');
 const crypto=require('node:crypto');
 const c=require('./common.cjs');
-const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,createReservationPolicy}=require('./tasks/task-reservations.cjs');
+const reservation=require('./recovery/runner-reservation.cjs');
+const {ACTIVE_TASKS,reservesCheckout,terminalStatuses,isLiveRecord,occupiedKeys,capacityView,createReservationPolicy}=require('./tasks/task-reservations.cjs');
 const {specialistLimit,assertCapacity}=createReservationPolicy(()=>c.config());
 const taskHistory=require('./tasks/task-history.cjs'),reportStore=require('./tasks/report-store.cjs');
 const milestones=require('./tasks/task-milestones.cjs');
@@ -82,7 +83,7 @@ function assertCheckoutAvailable(st,id,edit,identity){
 }
 async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolder=null,{opencodeCeoApprovalProfile,opencodeCeoProbeMarker,teamReview,capabilityEditReview,capabilityQaReview}={}) {
  const id=arg.session_id;c.assertSessionId(id);
- if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review','workflow','workflowPlan','workflow_plan','workflowLedger','workflow_ledger','runtimeContractPlan','runtime_contract_plan','runtimeContractVersion','runtime_contract_version'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
+ if(['soloAgentId','soloRole','solo_agent_id','approvedTeam','approved_team','team_review','routineApprovalPlan','routine_approval_plan','directoryCapabilityPlan','directory_capability_plan','directoryAgentPlan','directory_agent_plan','directoryCheckRole','directoryTeamId','directoryCoordinatorRole','directoryReadOnly','directory_read_only','verificationPolicy','verification_policy','directoryAssignmentVersion','opencodeDirectoryEditRole','capabilityEditReview','capability_edit_review','capabilityQa','capability_qa','capabilityQaReview','capability_qa_review','workflow','workflowPlan','workflow_plan','workflowLedger','workflow_ledger','runtimeContractPlan','runtime_contract_plan','runtimeContractVersion','runtime_contract_version'].some(key=>Object.hasOwn(arg,key)))throw new Error('Task routing requires a private dashboard approval.');
  const capabilityGrant=require('./tasks/capability-edit-grant.cjs');
  if(previousTask?.capabilityQa)throw new Error('Create a fresh owner review for another fixed QA check.');
  if(previousTask&&Object.hasOwn(previousTask,'workflow'))throw new Error('Reviewed workflow recovery cannot be submitted as a new legacy task.');
@@ -122,7 +123,8 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
    throw new Error('The scoped OpenCode CEO pilot only accepts a fresh registered read-only checkout.');
   taskScope=nativeCeo.scoped(config,taskScope);
  }
- const directoryWork=oneTimeFolder?.directoryWork===true;
+ const directoryWork=oneTimeFolder?.directoryWork===true, directoryReadOnly=directoryWork&&oneTimeFolder.directoryReadOnly===true;
+ if((arg.task_workspace?.directory_read_only===true)!==directoryReadOnly||directoryReadOnly&&(edit||taskScope?.implementation||taskScope?.testing||oneTimeFolder.soloId!==undefined||Object.hasOwn(oneTimeFolder,'workflowReview')))throw Error('Read-only directory work requires the exact private owner approval.');
  if((arg.task_workspace?.directory_work===true)!==directoryWork||(taskScope?.testing_optional||taskScope?.directory_work)&&!directoryWork)
   throw new Error('Directory work requires a private in-chat owner approval.');
  const plain=arg.task_workspace?.plain_folder===true;
@@ -173,6 +175,7 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   if(require('./session-identity.cjs').reservedClientId(id)){
    const clients=require('./client-auth.cjs');clients.assertBinding(session,clientBinding,st);clients.requireSubmission(session,arg);
   }
+  if(['unverified','legacy_reserved','fenced_dead'].includes(reservation.inspect(session,c.runnerActive)))throw Error('Previous runner reservation is unverified or interrupted; inspect saved work before starting another task.');
   let approvedTeam,directoryTeam=null;
   const capabilityQa=qaGrant?.consume(capabilityQaReview,{session,state:st,cfg:c.config(),project});
   if(teamReview!==undefined){
@@ -201,9 +204,9 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
      if(directoryTeam?.coordinatorRole!==oneTimeFolder.coordinatorRole)throw Error('Coordinator selection changed. Nothing was submitted.');
      if(solo&&(specialists.length!==1||specialists[0]!==directoryTeam.members[0].role||
         [session.ceo,...Object.values(session.workers||{})].some(isLiveRecord)))throw Error('Release active workers before starting a solo assignment.');
-     if(diagnostic||previousTask||clientBinding||(!plain&&!inPlace)||plain===!!oneTimeFolder.gitDirectory||!edit||goal!==oneTimeFolder.goal||
-        oneTimeFolder.profile!==directoryPolicy.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true})||
-        JSON.stringify(taskScope)!==JSON.stringify(require('./tasks/task-scope-syntax.cjs').normalize(directoryPolicy.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true}),true,c.config().agents.map(a=>a.role)))||
+     if(diagnostic||previousTask||clientBinding||(directoryReadOnly?inPlace||edit:(!plain&&!inPlace)||plain===!!oneTimeFolder.gitDirectory||!edit)||goal!==oneTimeFolder.goal||
+        oneTimeFolder.profile!==directoryPolicy.directoryBinding(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true,readOnly:directoryReadOnly,verification:oneTimeFolder.verificationPolicy})||
+        JSON.stringify(taskScope)!==JSON.stringify(require('./tasks/task-scope-syntax.cjs').normalize(directoryPolicy.directoryPlan(c.config(),oneTimeFolder.requiredRoles,directoryTeam,{git:oneTimeFolder.gitDirectory===true,readOnly:directoryReadOnly,verification:oneTimeFolder.verificationPolicy}),!directoryReadOnly,c.config().agents.map(a=>a.role)))||
         arg.task_workspace.folder_fingerprint!==oneTimeFolder.fingerprint)
       throw new Error('Directory approval or configured capability profiles changed. Nothing was submitted.');
     }else{
@@ -227,14 +230,14 @@ async function requestTask(arg,clientBinding=null,previousTask=null,oneTimeFolde
   const idForTask=fixedTaskId||oneTimeFolder?.taskId||crypto.randomBytes(5).toString('hex');
   if(previousTask)workspace.resolve(previousTask);
   if(inPlace)assertCheckoutAvailable(st,id,edit,project.identity);
-  const binding=await workspace.bind(project,idForTask,edit,arg.task_workspace,taskScope?taskScope.implementation||taskScope.testing:edit,taskScope,{ownerCwd:inPlace?diagnostic?project.identity.path:session.cwd:null,codexEdit:plainExisting&&!plainOpenCode,assertAvailable:identity=>assertCheckoutAvailable(st,id,edit,identity)});
+  const binding=await workspace.bind(project,idForTask,edit,arg.task_workspace,taskScope?taskScope.implementation||taskScope.testing:edit,taskScope,{ownerCwd:inPlace||directoryReadOnly?diagnostic?project.identity.path:session.cwd:null,codexEdit:plainExisting&&!plainOpenCode,assertAvailable:identity=>assertCheckoutAvailable(st,id,edit,identity)});
   if(previousTask&&!projects.equal(previousTask.checkoutIdentity,binding.checkoutIdentity))throw new Error('Approved workspace changed before continuation');
   assertCheckoutAvailable(st,id,edit,binding.checkoutIdentity);
   const t={id:idForTask,...binding,goal,projectKey:project.key,projectIdentity:project.identity,ownerId:session.ownerId,
    ...(diagnostic?{capabilityEditDiagnostic:true}:{}),...(capabilityQa?{capabilityQa}:{}),...(oneTimeFolder?{oneTimeFolder:true,folderLabel:project.label,...((plainExisting||directoryWork)?{folderProjectId:oneTimeFolder.folderProjectId}:{})}:{}),
    specialists,preferredRoles,allowFileEdits:edit,mode:edit?'implementation':'read_only',background:true,...(approvedTeam?{approvedTeam}:{}),...(routineApprovalPlan?{routineApprovalPlan}:{}),...(directoryWork?{directoryFilePolicy:require('./config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,directoryAssignmentVersion:1,directoryReportPolicy:'coordinator-v1',directoryAgentPlan:require('./config/agent-identity.cjs').directoryRoster(config,taskScope,directoryTeam),...(solo?{soloAgentId:directoryTeam.soloId,soloRole:specialists[0]}:directoryTeam?{directoryTeamId:directoryTeam.id,directoryTeamName:directoryTeam.name,...(directoryTeam.coordinatorRole?{directoryCoordinatorRole:directoryTeam.coordinatorRole}:{})}:{}),directoryCapabilityPlan:Object.fromEntries(config.agents.map(a=>[a.role,require('./config/capability-policy.cjs').capabilitiesFor(a)]))}:{}),
    ...(directoryEditor?{opencodeDirectoryEditRole:directoryEditor.role,opencodeDirectoryEditModel:directoryEditor.model}:{}),
-   state:'queued',admission,createdAt,deadlineAt,approvedAt:edit?createdAt:null,
+   state:'queued',admission,createdAt,deadlineAt,approvedAt:edit||directoryReadOnly?createdAt:null,
    error:null,reportPath:null,permissionProfilePlan,runtimeContractPlan,...(openCodeCeo?{opencodeCeoModel:ceo.model,opencodeCeoApprovalProfile:nativeCeoApprovalProfile,...(opencodeCeoProbeMarker?{opencodeCeoProbeMarker}:{})}:{}),...(taskScope?.opencode_edit?{opencodeEditModel:taskScope.opencode_edit.model}:{}),milestoneSchema:milestones.SCHEMA,...(taskScope?{taskScope,evidenceSchema:1}:{}),...(harnessPlan?{harnessPlan}:{})};
   session.projectKey=project.key;session.projectIdentity=project.identity;session.lastTouchedAt=c.ISO();session.tasks.push(t);
   st.taskIndex=st.taskIndex||{};st.taskIndex[t.id]={sessionId:id,ownerId:t.ownerId};
@@ -283,7 +286,7 @@ async function reopenClosedTeam(s){
  const records=[s.ceo,...Object.values(s.workers||{})].filter(Boolean);
  if(records.some(r=>r.phase!=='exited')||(s.tasks||[]).some(t=>ACTIVE_TASKS.has(t.state)||t.state==='awaiting_owner_approval'))
   throw new Error('Team has unverified exits or pending work; refusing restart');
- if(s.runnerPid===-1||(s.runnerPid&&c.runnerActive(s.runnerPid)))throw new Error('Previous runner is still active; retry after it settles');
+ if(!reservation.idle(reservation.inspect(s,c.runnerActive)))throw new Error('Previous runner is still active or unverified; retry after it settles');
  const all=(await c.herdr(['agent','list'],{timeoutMs:5000})).result?.agents;
  if(!Array.isArray(all))throw new Error('Cannot verify live agent roster before reopening');
  const expectedNames=new Set(c.config().agents.map(a=>require('./session-identity.cjs').agentName(s,a.role)));
@@ -307,7 +310,9 @@ async function scheduleRunner(id,runnerEnv={},expectedAdmission=null) {
  await c.withState(async st=>{
   const s=st.sessions[id];if(!s || s.endRequestedAt)return;
   if(expectedAdmission){const task=s.tasks.find(t=>t.id===expectedAdmission.taskId);if(!require('./tasks/task-admission.cjs').same(task,expectedAdmission.attempt,'ready')||task.cancelRequestedAt)return;}
-  if(s.runnerPid===-1 || (s.runnerPid && c.runnerActive(s.runnerPid)))return;
+  const runner=reservation.inspect(s,c.runnerActive);
+  if(['unverified','legacy_reserved','fenced_dead'].includes(runner))throw Error('Previous runner reservation is unverified or interrupted; inspect before launching.');
+  if(!reservation.idle(runner))return;
   s.runnerPid=-1;s.runnerLaunch={id:launchId,ownerPid:process.pid,createdAt:c.ISO()};should=true;
  });
  if(!should)return false;
@@ -361,7 +366,7 @@ async function resumeTask(id,taskId,clientBinding=null) {
   if(!interruptedLaunch&&(!(['incomplete','needs_review'].includes(t.state)||interruptedRetirement)||!t.ceoDispatched||!(evidenceTracked?retryable:unfinished)))throw new Error('Task has no unfinished delegation or evidence gate eligible for continuation');
   if(t.ceoDispatchAttempt?.state==='pending')throw new Error('Coordinator dispatch is unverified; inspect the exact native turn before continuing');
   if(s.tasks.some(x=>x!==t&&(ACTIVE_TASKS.has(x.state)||x.state==='awaiting_owner_approval')))throw new Error('Another task is pending');
-  if(s.runnerPid===-1||(s.runnerPid&&c.runnerActive(s.runnerPid)))throw new Error('Previous runner is still active');
+  if(!reservation.idle(reservation.inspect(s,c.runnerActive)))throw new Error('Previous runner is still active or unverified');
   // Do not queue behind retirement: active tasks intentionally prevent cleanup.
   // A previous release could erase the end flag while the CEO was exiting.
   if(s.status!=='closed'&&s.ceo?.phase==='exiting'&&!s.endRequestedAt){s.endRequestedAt=c.ISO();s.status='ending';}
@@ -415,7 +420,7 @@ async function endSession(id) {return markSessionEnd(id,'owner');}
 
 async function getStatus(id) {
  c.assertSessionId(id); const registry=c.readState(),s=registry.sessions[id];if(!s)throw new Error('Unknown Codex session');
- const specialist_capacity={reserved:occupiedKeys(registry).size,limit:specialistLimit()};
+ const specialist_capacity=capacityView(registry,specialistLimit());
  const monitor=require('./monitoring/monitoring.cjs'),active=(s.tasks||[]).filter(t=>ACTIVE_TASKS.has(t.state));
  const monitoring=active.length===1?monitor.snapshot(active[0]):null;
  let live=null;try {const result=(await c.herdr(['agent','list'],{timeoutMs:3000})).result?.agents;if(Array.isArray(result))live=result;}catch{}

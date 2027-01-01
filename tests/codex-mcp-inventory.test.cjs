@@ -84,3 +84,20 @@ test('default inventory uses bounded process runner without loading orchestratio
  const result=require('node:child_process').spawnSync(process.execPath,['-e',script],{cwd:path.resolve(__dirname,'..'),encoding:'utf8'});
  assert.equal(result.status,0,result.stderr||result.error?.message);
 });
+
+test('all internal MCP names reject true selection but historical false entries do not alter selected external server',async()=>{
+ const policy=require('../src/config/owner-mcp.cjs'),cli=require('../src/runtimes/codex-cli.cjs');
+ const protectedNames=['multivision','herdr-session','multivision_ceo','multivision_report','mvreport'];
+ assert.deepEqual(policy.PROTECTED_MCP_NAMES,protectedNames);
+ for(const name of protectedNames){
+  const rows=[{name,enabled:true},{name:'playwright',enabled:true}];
+  assert.throws(()=>cli.mcpOverrideArgs({[name]:true},rows,true),/reserved|protected/i);
+  assert.throws(()=>cli.mcpOverrideArgs({[name]:true},rows),/reserved|protected/i);
+  const saved={playwright:true,[name]:false};
+  assert.deepEqual(cli.mcpOverrideArgs(saved,rows,true),['-c','mcp_servers.'+name+'.enabled=false']);
+  assert.deepEqual(saved,{playwright:true,[name]:false});
+  const probe=async(_cwd,{launchFlags})=>[{name:'playwright',enabled:true},{name,enabled:!launchFlags.includes('mcp_servers.'+name+'.enabled=false')}];
+  assert.deepEqual(await cli.verifiedMcpSelection('fixture',saved,[],probe),['-c','mcp_servers.'+name+'.enabled=false']);
+  assert.deepEqual(await cli.verifiedMcpSelection('fixture',saved,[],async()=>[{name:'playwright',enabled:true}]),[]);
+ }
+});

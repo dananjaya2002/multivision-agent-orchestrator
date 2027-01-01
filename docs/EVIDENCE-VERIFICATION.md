@@ -64,3 +64,11 @@ report incomplete rather than weaken the gate.
 
 Main, installed runtime, hooks, approvals and owner state stay unchanged until
 reviewed consolidation and authorized acceptance.
+
+## Directory-task QA report versus check outcome (private 1.3.8)
+
+A specialist may finish collecting and reporting a test result while the tested command genuinely fails. That completed assignment report remains useful evidence; it is not a passing QA gate. A current corroborated nonzero exit can offer a bounded corrective editor even if the report outcome was completed. Both kinds of verified failed-check history count towards the same two corrective rounds. After an edit that supersedes a failed check, delegate a fresh independent check for the updated work rather than retrying the historical result.
+
+A blocked, missing, unsupported or contradictory check result does not establish an actual product failure. The scoped broker emits a concise owner-review reason and current verification status; it does not launch another agent or replay the command. Pending/uncertain dispatch, cancellation, lifecycle requests, unexpected checkout changes, dedicated reviewed workflow gates and previous evidence protections retain their existing authority boundaries. These changes are private and are not in public 1.3.6.
+
+For reviewed workflows (private 1.3.11), an exact native-correlated nonzero check is a verified failed step even when its report was successfully collected. No proof or checkout guards change. A correction outside the approved graph requires a fresh owner review; ambiguous dispatch and missing proof never authorize repeated work. Public 1.3.6 does not contain this change.

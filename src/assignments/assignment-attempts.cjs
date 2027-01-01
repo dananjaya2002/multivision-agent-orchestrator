@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const A=require('./assignment-evidence.cjs'),V=require('../evidence/execution-receipts.cjs');
 const scope=require('../tasks/task-scope.cjs');const MAX_RETRIES=2,MAX_ROUTINE_RETRIES=2,MAX_ATTEMPTS=64;
 // The task record and owned coordinator launch pin this decision. Rejected calls do not consume attempts; persisted dispatch history never resets on worker replacement.
-function routineRetryEnabled(t,ceo){return !!(t&&ceo?.brokerMcp?.routineApprovals===true&&!ceo.teamDispatchTaskId&&V.required(t)&&!Object.hasOwn(t,'approvedTeam')&&!require('../tasks/task-scope.cjs').fixedQa(t));}
+function routineRetryEnabled(t,ceo){return !!(t&&t.routineApprovalPlan?.schema!==2&&ceo?.brokerMcp?.routineApprovals===true&&!ceo.teamDispatchTaskId&&V.required(t)&&!Object.hasOwn(t,'approvedTeam')&&!require('../tasks/task-scope.cjs').fixedQa(t));}
 function needsRetry(t,role){
  const r=t.assignmentResults?.[role];
  if(!r||r.assignmentId!==t.assignmentIds?.[role]||scope.coordinatorReports(t)&&scope.isCheckRole(t,role)&&t.qaSupersededAt)return false;
@@ -13,7 +13,11 @@ function needsRetry(t,role){
 // Old native pane status can remain done after a writer invalidates its checkout evidence.
 function freshAssignmentRequired(t,role){
  if(!V.required(t)||!scope.isCheckRole(t,role))return false;
- if(scope.coordinatorReports(t))return !!t.qaSupersededAt&&t.assignmentResults?.[role]?.outcome==='failed';
+ if(scope.coordinatorReports(t)){
+  const report=t.assignmentResults?.[role];
+  return !!t.qaSupersededAt&&report?.assignmentId===t.assignmentIds?.[role]&&
+   (report?.outcome==='failed'||report?.outcome==='completed'&&!A.qaValid(t));
+ }
  if(t.assignmentIds?.[role])return false;
  const prior=(t.assignmentAttempts||[]).findLast(a=>a.role===role);
  return !!prior?.invalidatedAt;
@@ -21,17 +25,32 @@ function freshAssignmentRequired(t,role){
 // Distinguish a corroborated product/check failure from an actual checkout mismatch.
 // The normal broker still revalidates the directory and native worker before dispatch.
 function verifiedCheckFailure(t){
- if(!V.required(t)||!t.directoryWork||!scope.implementation(t))return false;
+ if(!V.required(t)||!t.directoryWork||!scope.implementation(t)||t.cancelRequestedAt||t.lifecycleRequest||t.scopeViolation||t.qaSupersededAt)return false;
  const role=scope.checkRole(t),id=t.assignmentIds?.[role],r=t.assignmentResults?.[role];
- return !!id&&r?.assignmentId===id&&r.outcome==='failed'&&!!t.reportsRead?.[role]&&['idle','done'].includes(t.delegations?.[role])&&V.verified(t)&&!V.passed(t)&&t.qaExecutionEvidence.checks.some(x=>x.exit_code!==0)&&(scope.coordinatorReports(t)||scope.sameCheckout(scope.baseline(t),t.qaFinalCheckpoint)&&scope.sameCheckout(t.lastScopedCheckpoint,t.qaFinalCheckpoint));
+ return !!id&&r?.assignmentId===id&&['failed','completed'].includes(r.outcome)&&!!t.reportsRead?.[role]&&['idle','done'].includes(t.delegations?.[role])&&V.verified(t)&&!V.passed(t)&&t.qaExecutionEvidence.checks.some(x=>x.exit_code!==0)&&(scope.coordinatorReports(t)||scope.sameCheckout(scope.baseline(t),t.qaFinalCheckpoint)&&scope.sameCheckout(t.lastScopedCheckpoint,t.qaFinalCheckpoint));
 }
-function completedRepairRounds(t){return (t.assignmentAttempts||[]).filter(a=>a.role===scope.checkRole(t)&&a.status==='failed'&&a.verification==='verified'&&a.invalidatedAt&&a.executionReceipt?.checks?.some(x=>x.exit_code!==0)).length;}
+function completedRepairRounds(t){return (t.assignmentAttempts||[]).filter(a=>a.role===scope.checkRole(t)&&['failed','completed'].includes(a.status)&&a.verification==='verified'&&a.invalidatedAt&&a.executionReceipt?.checks?.some(x=>x.exit_code!==0)).length;}
 function repairAdvice(t){
  if(!verifiedCheckFailure(t))return null;
  const role=scope.checkRole(t),remaining=Math.max(0,2-completedRepairRounds(t));
  const eligible=Object.keys(t.directoryCapabilityPlan||{}).filter(r=>scope.directoryCanEdit(t,r)&&!(scope.nativeV2(t,r)&&t.assignmentIds?.[r])&&(!t.assignmentIds?.[r]||A.completed(t,r)));
  const canRepair=remaining>0&&eligible.length>0;
  return {role,assignment_state:'failed',next_action:canRepair?'delegate_corrective_edit':'owner_review',eligible_editors:eligible,corrective_rounds_remaining:remaining,reason:canRepair?'The native check genuinely failed on the current assignment. A missing or incorrect deliverable is not a broker checkpoint mismatch. If the report identifies an in-scope repair, delegate a fresh bounded correction to an eligible editor, preserving exact requested paths and unrelated files. Do not resend a completed one-assignment OpenCode worker. Collect the correction report, then delegate a NEW independent check on the updated work (not retry_worker). Finish required verified releases. Stop for an actual owner approval, stale checkout, unverified evidence, or exhausted corrective budget.':'Verified check failed; no eligible corrective editor or remaining corrective rounds. Request owner review. Do not bypass the checkpoint or native approvals.'};
+}
+// A blocked/missing/contradictory test is not an observed product failure.
+function checkFollowUp(t){
+ if(!V.required(t)||!t.directoryWork||!scope.implementation(t)||!scope.testingRequired(t)||Object.hasOwn(t,'workflow')||
+    t.cancelRequestedAt||t.lifecycleRequest||t.scopeViolation||t.qaSupersededAt)return null;
+ const repair=repairAdvice(t);if(repair)return repair;
+ const role=scope.checkRole(t),id=t.assignmentIds?.[role],report=t.assignmentResults?.[role];
+ if(!id||report?.assignmentId!==id||!t.reportsRead?.[role]||!['idle','done'].includes(t.delegations?.[role]))return null;
+ if(A.qaValid(t)&&(scope.coordinatorReports(t)||V.passed(t)))return null;
+ const observed=V.publicView(t),q=t.qaEvidence;
+ let reason;
+ if(!q||report.outcome==='blocked')reason='The specialist report did not establish a completed check. Inspect the actual blocker; do not claim a pass or assume an edit would fix it.';
+ else if(!V.verified(t))reason='The reported check is not corroborated by matching native execution evidence. Preserve the report and inspect the evidence or native prerequisite; do not infer a product failure or replay uncertain work.';
+ else reason='The current check did not establish a passing result. Review the reported finding and exact observed exit evidence before approving any correction.';
+ return {role,assignment_state:'needs_review',next_action:'owner_review',verification_status:observed?.status||'unverified',reason};
 }
 // Report path evidence from the actual recorded checkpoint, not the writer's prose.
 function completedEditSummary(t,role){
@@ -42,9 +61,10 @@ function completedEditSummary(t,role){
  return {assignment_id:id,changed_count:changed.length,changed_paths:changed.slice(0,40).map(p=>({path:p.slice(0,300),present: Object.hasOwn(after.manifest,p)})),truncated:changed.length>40||changed.some(p=>p.length>300),note:'These are observed checkpoint changes, not proof of correctness. Compare exact requested paths with observed paths before proceeding. If a deliverable is missing, arrange an eligible bounded correction, respecting one-assignment native lanes and all approvals. Do not invent a checkout mismatch.'};
 }
 function continuation(t){
+ if(t.cancelRequestedAt||t.lifecycleRequest||t.scopeViolation||Object.hasOwn(t,'workflow'))return [];
  const role=scope.checkRole(t);
  if(freshAssignmentRequired(t,role))return [{role,assignment_state:'invalidated',next_action:'delegate_worker',reason:'Earlier check failed before a later correction. Request the approved role if needed and delegate a fresh check on the current work. Do not retry the historical assignment.'}];
- const repair=repairAdvice(t);return repair?[repair]:[];
+ const follow=checkFollowUp(t);return follow?[follow]:[];
 }
 function begin(t,role,id,action,now,{nativeRetry=false,routineRetry=false}={}){
  if(!V.required(t)){if(action==='retry')throw new Error('Explicit retries require a new evidence-tracked scoped task');return;}
@@ -101,4 +121,4 @@ function assertReports(t){
   if(!valid)throw new Error('Assignment history report missing or integrity mismatch; owner inspection required');
  }
 }
-module.exports={MAX_RETRIES,MAX_ROUTINE_RETRIES,MAX_ATTEMPTS,routineRetryEnabled,needsRetry,freshAssignmentRequired,repairAdvice,completedEditSummary,continuation,begin,record,view,assertReports};
+module.exports={MAX_RETRIES,MAX_ROUTINE_RETRIES,MAX_ATTEMPTS,routineRetryEnabled,needsRetry,freshAssignmentRequired,repairAdvice,checkFollowUp,completedEditSummary,continuation,begin,record,view,assertReports};

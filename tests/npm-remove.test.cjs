@@ -231,9 +231,9 @@ test('a new Codex connection after an absent review blocks all removal',async t=
 
 
 test('app data cleanup is separate, default keep, and runs only after successful npm removal',async t=>{
- for(const [replies,remove,review] of [[[''],false,false],[['y'],false,false],[['YES'],false,false],[['DELETE MULTIVISION DATA'],false,false],[['n',''],false,true],[['N','yes'],false,true],[['no','DELETE MULTIVISION DATA'],true,true],[['n','DELETE MULTIVISION DATA'],true,true]]){
+ for(const [replies,remove,review] of [[[''],false,false],[['y'],false,false],[['YES'],false,false],[['yes'],false,false],[['n',''],false,true],[['n','no'],false,true],[['n','y'],false,true],[['n','DELETE MULTIVISION DATA'],false,true],[['no','yes'],true,true],[['N','YES'],true,true]]){
   const {opts,calls,root,saved}=fixture(t,['n','y',...replies]);
-  const app={root:'fixture-app-data',selected:['state.json','setup'],preserved:['worktrees']};
+  const app={root:'fixture-app-data',selected:['state.json','setup','capability-edit-aaaaaaaaaa','capability-test-workspace','end-bbbbbbbbbb.pending','reports','events.jsonl','dashboard-background','connection-cache'],preserved:['worktrees','unrecognized-project']};
   opts.reviewApplicationData=async()=>app;
   opts.cleanupApplicationData=async reviewed=>{
    assert.equal(reviewed,app);
@@ -244,13 +244,80 @@ test('app data cleanup is separate, default keep, and runs only after successful
   assert.equal(result.dataRemoved===true,remove);
   assert.equal(calls.includes('data cleaned'),remove);
   assert.ok(calls.includes('Keep MultiVision application data? [Y/n] '));
-  assert.equal(calls.some(x=>typeof x==='string'&&x.includes('Type DELETE MULTIVISION DATA')),review);
+  assert.equal(calls.some(x=>typeof x==='string'&&x.includes('Type yes to permanently delete')),review);
+  if(review){
+   const output=calls.filter(x=>typeof x==='string').join('\n');
+   assert.match(output,/Settings and task history/);
+   assert.match(output,/Compatibility test data/);
+   assert.match(output,/Reports and diagnostics/);
+   assert.match(output,/Project files and worktrees/);
+   assert.doesNotMatch(output,/capability-edit-aaaaaaaaaa|end-bbbbbbbbbb\.pending|state\.json|unrecognized-project/);
+  }
   assert.equal(fs.readFileSync(saved,'utf8'),'retain');
  }
- const {opts,calls}=fixture(t,['n','y','DELETE MULTIVISION DATA']);
+ const {opts,calls}=fixture(t,['n','y','n','yes']);
  opts.run=async()=>{throw Error('npm failed');};
  opts.reviewApplicationData=async()=>assert.fail('must not review cleanup after failed uninstall');
  opts.cleanupApplicationData=async()=>assert.fail('must not delete data after failed uninstall');
  await assert.rejects(guidedRemove([],opts),/npm failed/);
  assert.ok(!calls.includes('data cleaned'));
+});
+
+
+test('package removal rechecks newly recorded active work after the integration check',async()=>{
+ const settled={ceo:{phase:'exited'},workers:{qa:{phase:'exited'}},status:'idle'};
+ for(const change of [
+  {tasks:[{state:'queued'}]},
+  {tasks:[{state:'awaiting_owner_approval'}]},
+  {tasks:[{state:'failed',lifecycleRequest:{action:'release'}}]},
+  {runnerPid:-1},
+  {status:'ending'},
+  {tasks:[null]},
+  {runnerPid:0}
+ ]){
+  const now={sessions:{a:{...settled,...change}}};
+  let processChecks=0;
+  await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>now,
+   processCount:async()=>{processChecks++;return 0;}}),/active|verify|pending/i);
+  assert.equal(processChecks,0);
+ }
+});
+
+test('package removal rechecks recorded work after asynchronous process inventory',async()=>{
+ const settled={ceo:{phase:'exited'},workers:{},status:'idle'};
+ let current={sessions:{a:settled}};
+ await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>current,
+  processCount:async()=>{current={sessions:{a:{...settled,tasks:[{state:'running'}]}}};return 0;}}),/active/i);
+ await assert.rejects(ensurePackageIdle('fixture',{ensureIdle:async()=>{},readState:()=>({sessions:{a:settled}}),
+  processCount:async()=>null}),/verify/i);
+});
+
+test('guided removal may cancel reviewed safe-blocker cleanup before any removal prompts',async t=>{
+ const {opts,calls,root}=fixture(t,[]);
+ opts.idle=async()=>{throw Error('Close other dashboards first')};
+ opts.prepareRemoval=async()=>{calls.push('review declined');return 'cancelled';};
+ assert.deepEqual(await guidedRemove([],opts),{cancelled:true});
+ assert.ok(calls.includes('review declined'));
+ assert.ok(!calls.some(x=>typeof x==='string'&&/Disconnect Codex|Remove Herdr|Remove MultiVision[?]/.test(x)));
+ assert.ok(!calls.some(Array.isArray));
+ assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
+});
+
+test('guided removal re-runs original idle guard after reviewed cleanup; unresolved blockers prevent uninstall',async t=>{
+ for(const clear of [false,true]){
+  const {opts,calls,root}=fixture(t,['n','y']);
+  let closed=false;
+  opts.idle=async()=>{calls.push('strict idle guard');if(!closed)throw Error('Close other dashboards first');};
+  opts.prepareRemoval=async()=>{calls.push('reviewed cleanup');closed=clear;return 'attempted';};
+  if(clear){
+   assert.deepEqual(await guidedRemove([],opts),{removed:true,herdrRemoved:false});
+   assert.ok(calls.indexOf('strict idle guard')<calls.indexOf('reviewed cleanup'));
+   assert.ok(calls.filter(x=>x==='strict idle guard').length>=2);
+  }else{
+   await assert.rejects(guidedRemove([],opts),/Close other dashboards first/);
+   assert.ok(calls.includes('reviewed cleanup'));
+   assert.ok(!calls.some(Array.isArray));
+   assert.ok(fs.existsSync(path.join(root,'src','cli.cjs')));
+  }
+ }
 });

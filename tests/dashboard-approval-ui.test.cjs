@@ -4,12 +4,13 @@ const test=require('node:test'),assert=require('node:assert/strict'),path=requir
 let chromium;
 try{({chromium}=require('playwright'));}catch(error){if(process.env.MV_REQUIRE_PLAYWRIGHT==='1'||error.code!=='MODULE_NOT_FOUND')throw error;}
 const root=path.join(__dirname,'../dashboard');
-test('Routine switches and global exact-check catalog use confirmation, revisioned preferences and readable light/dark states',{skip:!chromium&&'Requires Playwright'},async()=>{
+test('Auto-review switches and global exact-check catalog use confirmation, revisioned preferences and readable light/dark states',{skip:!chromium&&'Requires Playwright'},async()=>{
  const browser=await chromium.launch(process.env.MV_BUNDLED_CHROMIUM==='1'?{}:{channel:'chrome'});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:900}});page.setDefaultTimeout(8000);
   const profiles={read:false,edit:false,test:false,delegate:false},checks=[{id:'npm-test',label:'npm test',command:'npm test',enabled:false},{id:'npm-lint',label:'Lint',command:'npm run lint',enabled:false}];
-  let snapshot={revision:'a'.repeat(64),canChange:true,profiles,checks,support:{read:'Existing read scope only.',edit:'Existing edit scope only.',test:'Saved checks remain subject to native runtime approval; no automatic shell approval is granted yet.',delegate:'Task-scoped worker actions.'}};
+  const effective=(delegate,scoped,canChange=true)=>({native:'runtime-managed',coordination:delegate?'routine':'manual',workflow:delegate&&scoped?'routine-limited':'manual',workflowReviewAvailable:canChange&&delegate&&!scoped});
+  let snapshot={effective:effective(false,false),revision:'a'.repeat(64),canChange:true,profiles,checks,support:{read:'Existing read scope only.',edit:'Existing edit scope only.',test:'Saved checks remain subject to native runtime approval; no automatic shell approval is granted yet.',delegate:'Task-scoped worker actions.'}};
   const capacityPosts=[];let capacity={limit:2,min:1,max:8,reserved:3,canChange:true,revision:'c'.repeat(64)};
   const posts=[],pageErrors=[],registration=[];let fallback=false,legacy={enabled:false,canChange:true,revision:'l'.repeat(64)};
   page.on('pageerror',error=>pageErrors.push(error.message));
@@ -38,7 +39,7 @@ test('Routine switches and global exact-check catalog use confirmation, revision
     if(req.method()==='POST'){
      const body=req.postDataJSON();posts.push(body);
      if(body.revision!==snapshot.revision)return route.fulfill({status:409,json:{error:'Stale approval revision'}});
-     snapshot={...snapshot,revision:String(posts.length).repeat(64).slice(0,64),profiles:body.profiles,checks:snapshot.checks.map(c=>({...c,enabled:body.enabledChecks.includes(c.id)}))};
+     snapshot={...snapshot,revision:String(posts.length).repeat(64).slice(0,64),profiles:body.profiles,checks:snapshot.checks.map(c=>({...c,enabled:body.enabledChecks.includes(c.id)})),effective:effective(body.profiles.delegate,snapshot.effective.workflow==="routine-limited"||body.reviewScopedWorkflow===true||(!snapshot.profiles.delegate&&body.profiles.delegate))};
     }
     json=snapshot;
    }
@@ -57,7 +58,7 @@ test('Routine switches and global exact-check catalog use confirmation, revision
   await id('ceo-broker-summary').click();await dialog.waitFor();await cancel.click();
   assert.equal(posts.length,0);assert.equal(await switchState('ceo-broker-summary'),'false');
   await id('ceo-broker-summary').click();await dialog.waitFor();
-  assert.match(await id('shared-confirmation-message').textContent(),/Routine permits up to two eligible retries per task/);await confirm.click();
+  assert.match(await id('shared-confirmation-message').textContent(),/New scoped workflow retries, unknown actions and scope expansion require review/);await confirm.click();
   await page.waitForFunction(()=>document.querySelector('#ceo-broker-summary').getAttribute('aria-checked')==='true');
   assert.deepEqual(posts[0],{revision:'a'.repeat(64),profiles:{...profiles,delegate:true},enabledChecks:[]});
   await id('approval-settings-link').click();await id('approval-toggle-read').waitFor();
@@ -127,7 +128,21 @@ test('Routine switches and global exact-check catalog use confirmation, revision
    await id('routine-actions').screenshot({path:path.join(require('node:os').tmpdir(),'mv-routine-'+colorScheme+'.png')});
    for(const width of [360,720,1024,1440]){await page.setViewportSize({width,height:900});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow at '+width+' '+colorScheme);}
   }
-  snapshot={...snapshot,canChange:false,revision:null};
+  // Existing owner with legacy coordination ON must explicitly review the new workflow scope.
+  snapshot={...snapshot,revision:'g'.repeat(64),profiles:{...snapshot.profiles,delegate:true},effective:effective(true,false)};
+  await workflow();await id('approval-settings-link').click();
+  const upgrade=id('enable-scoped-workflow');
+  await upgrade.waitFor();assert.match(await id('approval-effective').innerText(),/Native approvals: runtime-managed.*Workflow: manual/);
+  const beforeUpgrade=posts.length;
+  await routine.click();await npm.uncheck();
+  await upgrade.click();await dialog.waitFor();assert.match(await id('shared-confirmation-message').textContent(),/future tasks/);
+  await cancel.click();assert.equal(posts.length,beforeUpgrade);assert.equal(await npm.isChecked(),false);
+  await upgrade.click();await dialog.waitFor();await confirm.click();
+  await upgrade.waitFor({state:'hidden'});
+  assert.deepEqual(posts.at(-1),{revision:'g'.repeat(64),profiles:{...snapshot.profiles},enabledChecks:['npm-test','npm-lint'],reviewScopedWorkflow:true});
+  assert.equal(await npm.isChecked(),false,'unreviewed catalog draft survives upgrade and is not saved');
+  assert.match(await id('approval-effective').innerText(),/Workflow: scoped Auto-review/);
+  snapshot={...snapshot,canChange:false,revision:null,effective:effective(true,true,false)};
   await workflow();assert.equal(await id('ceo-broker-summary').isDisabled(),true);
   await id('approval-settings-link').click();assert.equal(await switchState('approval-toggle-test'),'true');assert.equal(await id('approval-toggle-test').isDisabled(),true);assert.equal(await npm.isDisabled(),true);
   fallback=true;await workflow();assert.equal(await id('ceo-broker-summary').isDisabled(),false);

@@ -22,6 +22,10 @@ function releaseFacts(task){
 }
 function facts(task,verifiedAt,graph){
  const w=task?.workflow,plan=w?.ledger?.plan;
+ // The schema-2 path is presently verified only with synthetic allocation
+ // and transport. Neither fresh certification nor stored seal validation may
+ // turn this into a live native completion until the native lane is enabled.
+ if(plan?.schema===2||Object.hasOwn(w||{},'mockAllocationReceipts'))fail('Parallel workflow is offline only; native completion is not enabled');
  if(w?.schema!==1||plan?.taskId!==task.id||!timestamp(verifiedAt)||task.cancelRequestedAt||task.scopeViolation||!Array.isArray(w.proofs)||!w.proofs.length)fail('Workflow final evidence is missing');
  const view=graph||ledger.view(w.ledger,w.authority);
  if(view.status!=='completed'||w.proofs.length!==w.ledger.events.filter(e=>e.command.kind==='settle').length)fail('Workflow graph is not verified complete');

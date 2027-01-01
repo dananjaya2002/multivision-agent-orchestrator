@@ -57,3 +57,11 @@ test('owner CLI refuses piped cleanup before making a live Herdr request',()=>{
  const result=cp.spawnSync(process.execPath,[path.join(__dirname,'..','src','cli.cjs'),'cleanup-spaces'],{env:{...process.env,HERDR_ENV:''},encoding:'utf8',input:'CLOSE old\n',windowsHide:true});
  assert.equal(result.status,1);assert.match(result.stderr,/reviewed interactively/);
 });
+
+test('unresolved runner fence excludes an otherwise eligible legacy workspace',async t=>{
+ await setup();t.mock.method(c,'runnerActive',()=>false);
+ const plan=await cleanup.plan();assert.equal(plan.candidates.length,1);
+ await c.withState(st=>{const s=st.sessions[sid];s.runnerPid=72;s.runnerLaunch={id:'dd'.repeat(16),ownerPid:71,createdAt:'2026-12-31T10:00:00.000Z'};});
+ const blocked=await cleanup.plan();assert.equal(blocked.candidates.length,0);assert.equal(blocked.blocked.length,1);
+ assert.equal((await cleanup.close(plan,true))[0].state,'retained_or_unverified');assert.ok(!calls.some(x=>x[1]==='close'));
+});

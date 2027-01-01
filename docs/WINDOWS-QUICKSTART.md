@@ -44,11 +44,16 @@ Restart the disposable Codex client, review the hooks with `/hooks` and trust th
 
 `setup status` inspects integration. `status <session-id>` still inspects a session. Use `task-index` and `task-report <task-id>` to locate persisted task reports.
 
+For the private 1.4.1 CLI candidate, the owner can use `multivision task list [--json]` to discover exact saved task IDs, `multivision task status TASK_ID [--json]` to inspect recorded state and evidence, and `multivision session status SESSION_TAG [--json]` to inspect recorded blockers from a session tag. `multivision setup status` and `multivision setup blockers` give readable status and guidance in an interactive terminal. Add `--text` to force this format or `--json` to request machine-readable output; pipes and redirects retain the legacy JSON by default. These read-only diagnostics do not start native agents, retry work, stop processes or authorize removal. Recorded state is not proof of live execution, exit or correctness. Old commands remain supported. The new commands are not available in the published 1.3.6 build.
+
+For local terminal diagnostics, `multivision connections --status [--json]` reports basic runtime and integration discovery without starting a dashboard or running a model. `multivision role-tests --status [--json]` reports recorded compatibility results for the local owner, not fresh runtime qualification. The existing `connections` and `role-tests` shortcuts open the corresponding dashboard view. Prefer one normal dashboard for day-to-day use; separately scoped project and preview dashboards remain supported. Appearance settings offer Indigo and Green palettes with independent light/dark/system preferences; the local owner can persist them even before registering a project.
+
+Guided `multivision remove` can first offer a review of exact idle owned teams and enrolled dashboards, then request cooperative exit only if the user answers yes. If native exit, ownership or process inventory cannot be verified, close/review the original resources manually; the uninstall remains blocked until all original idle guards pass. Old dashboard instances and MCP processes without a current authenticated control receipt are not force-stopped. Herdr package removal and optional application data deletion remain distinct confirmations; checkout/project files are preserved.
 The normal dashboard (`.\multivision.cmd dashboard`) creates private settings from the checkout on first launch if model overrides are enabled. It preserves all configured projects and roles, and never replaces existing private settings. You can still use `project init` to set up a single project explicitly. It can submit read-only tasks and save reviewed role settings. For a reviewed OpenCode Engineer edit on a Git project, use **Tasks → New task → Edit with OpenCode Engineer**. Select one to eight tracked files and review the proposed linked worktree and baseline. The dashboard creates the isolated checkout only after approval. The dashboard starts only the approved task and does not authorize shell, MCP, or QA for that edit. For an existing plain folder, use the no-Git flow from the local Codex chat described in [the MCP task guide](MCP-TASK-API.md).
 
 In **Agent Management**, select an agent and choose a compatible model from AI Connections. The normal owner dashboard can manage this shared team before you register any project. The normal owner dashboard rechecks model availability before saving. Switching Engineer to a local model enables edits to explicitly approved tracked files; choosing a Codex model can restore its prior permissions. In Agents & Teams, create custom agents and teams, select an eligible Codex member as coordinator, and edit configured agents. Default Team members cannot be removed; disable the team instead. Custom agents can be removed only when no saved team or active task depends on them.
 
-**Connections** shows runtime availability. Use `multivision connections [PROJECT]` to open Connections or `multivision role-tests [PROJECT]` to open Model compatibility. Both open a private dashboard without automatically launching a test.
+**Connections** shows runtime availability. Use `multivision connections [PROJECT]` to open Connections or `multivision role-tests [PROJECT]` to open Model compatibility. Both open a private dashboard without automatically launching a test. Use `multivision connections --status` for basic discovery or `multivision role-tests --status` for saved compatibility results. These read-only commands do not launch a dashboard or run new model tests.
 
 In **Connections → Model compatibility**, expand **Test workspace**, refresh its status, and create the reviewed synthetic fixture if needed. Select a supported runtime and model, choose **Review compatibility test**, and confirm **Run approved compatibility test**. The four independent checks cover Read and report, Edit, Run checks (one fixed synthetic check) and Delegate and collect. During a running batch, **View live test** attaches to the exact verified temporary Herdr session when ready. Results and activity remain after verified cleanup. A blocked or unavailable capability is not a pass, and a successful test never grants additional project permissions or establishes general OpenCode coordinator support. See the [agent guide](AGENT-GUIDE.md#owner-approved-test-workspace) for workspace reset and native review, and [selective reset](AGENT-GUIDE.md#selective-reset-and-team-maintenance) for Diagnostics & maintenance.
 
@@ -56,29 +61,24 @@ AI Connections shows the last locally saved check after a restart. Saved model n
 
 MultiVision-managed Codex launches defer startup update checks. Update Codex separately between runs. Folder trust and command approvals still require the owner; MultiVision does not answer those prompts.
 
-### Approval profiles
+### Capability approvals and Auto-review
 
-Open **Settings → Preferences → Approval profile** or use the current profile
-button in **Tasks**. Finish active tasks before switching profiles.
-**Standard** keeps normal Codex prompts. **Routine** selects the task-scoped
-broker for future Codex coordinator tasks across this installation. Confirm
-once to save it. Switch back to Standard to restore normal prompts.
-The preference is stored on the Codex CEO in the private MultiVision
-organization file. It leaves global Codex settings unchanged.
+Open **Settings** and review the capability approval settings. New setup offers
+Auto-review enabled by default for eligible task-scoped coordination, with
+explicit owner confirmation. Existing installations retain their saved choices.
+Turn it off to review coordination requests manually. Settings are pinned when
+a task is accepted and do not authorize an existing task to do more.
 
-Routine skips the extra Codex prompt for `list_workers`, `request_worker`,
-`worker_status`, `delegate_worker`, `read_worker_report`, `release_worker`,
-and `decide_handover`. The broker still enforces the approved task, workspace,
-roles, worker limits, edit scope, and release evidence. For evidence-tracked
-tasks, Routine permits up to two eligible `retry_worker` dispatches per task,
-across all roles; further retries are blocked pending owner review. Standard
-keeps native prompts and existing per-role limits. Other
-servers, shell approvals, folder trust, and sandbox settings are unchanged.
-Remove the setting (or set it to `false`) for future launches to opt out.
+Auto-review can approve supported coordination and newly reviewed initial
+workflow reservations within the exact approved scope. New policy retries and
+unreviewed changes require manual review. Previously accepted policies keep
+their reviewed terms. Native runtime approvals, folder trust, shell checks,
+sandbox rules and external MCP permissions remain independent; Auto-review
+does not answer all native prompts or grant unrestricted access.
 
 The preview dashboard (`.\multivision.cmd dashboard preview`) lets you inspect settings without editing them, and cannot submit tasks.
 
-In the normal interactive bare `multivision` launcher, **Ctrl+C** asks **Do you want to continue the Herdr session? [Y/n]**. Press Enter or Y to close the dashboard and leave Herdr running, or N to request a verified safe server stop. An existing, active or uncertain Herdr server is kept. The explicit `multivision dashboard` command still uses its separate dashboard-only stop confirmation. For an npm installation, use `multivision remove` rather than raw npm uninstall: it reviews MultiVision-owned Codex integration, optionally offers removal of a receipt-verified idle MultiVision-installed Herdr package, and keeps project data and independent native integrations. Close other MultiVision processes first. After the package is removed, the wizard asks Keep MultiVision application data? [Y/n]. Enter or Y retains the data. N opens a review of settings, task history, compatibility data, caches and diagnostic records. Type DELETE MULTIVISION DATA only to confirm permanent cleanup for a fresh installation. Stop Herdr before cleanup. Project folders, Git worktrees, checkout archives, user artifacts and unrecognized locations are preserved.
+In the normal interactive bare `multivision` launcher, **Ctrl+C** asks **Do you want to continue the Herdr session? [Y/n]**. Press Enter or Y to close the dashboard and leave Herdr running, or N to request a verified safe server stop. An existing, active or uncertain Herdr server is kept. The explicit `multivision dashboard` command still uses its separate dashboard-only stop confirmation. On Windows, `multivision start` starts or reuses a background dashboard, `multivision status` lists its instances, and `multivision stop [INSTANCE_ID]` stops a verified instance. Stop offers to stop Herdr only if ownership and idleness are verified; a pre-existing Herdr server is kept. For an npm installation, use `multivision remove` rather than raw npm uninstall: it reviews MultiVision-owned Codex integration, optionally offers removal of a receipt-verified idle MultiVision-installed Herdr package, and keeps project data and independent native integrations. Close other MultiVision processes first. After the package is removed, the wizard asks Keep MultiVision application data? [Y/n]. Enter or Y retains the data. N opens a review of settings, task history, compatibility data, caches and diagnostic records. Type yes only to confirm permanent cleanup for a fresh installation. Stop Herdr before cleanup. Project folders, Git worktrees, checkout archives, user artifacts and unrecognized locations are preserved.
 
 Neither mode asks for startup confirmation or manual enrollment. The normal dashboard lists your tasks across all projects and one-off folders. The plain command always opens the combined history, even with only one registered project, and still lets you manage agents. Use an explicit project key for task submission. Add a project key only to start a task (or to open project-scoped Preview), for example `.\multivision.cmd dashboard demo` or `.\multivision.cmd dashboard preview demo`. The launcher creates or reuses private, seven-day access for the selected project and mode. For scoped tasks, the dashboard uses your explicitly selected Herdr session or confirms the already running local endpoint. If it cannot confirm one, it stops before submitting the task. Don't share the link. The link is colored in supported terminals; `NO_COLOR=1` keeps it plain.
 
@@ -166,3 +166,25 @@ For a small site with no commits or staged files, name every existing root file,
 In Configuration → Teams & Folders, expand Herdr sessions to see their workspaces and agents. A shared Refresh updates the hierarchy; it also refreshes while the panel is visible. Stopped sessions and confirmed absent workspaces are hidden. Unverified records remain under Needs review. Bulk close defaults to managed workspaces with explicit native opt-in. Review an individual target or selected bulk scope; if agents must exit, confirm that separately and re-review the workspace only after verified exit. Active or uncertain agents are retained. An empty verified Herdr session can be stopped through its separate review without deleting persistent session records. If native client identity or terminal focus cannot be verified, use the existing terminal; MultiVision will not guess a tab or attach a duplicate.
 
 Remove from Tasks and Remove all move eligible finished tasks into Archived, retaining reports and recovery evidence; these do not delete project files or active task records.
+
+### Additional owner recovery diagnostics (private 1.3.7 development)
+
+The read-only `multivision setup blockers` may list observed process IDs and reason codes, plus uniquely indexed owner task IDs. A path match is not proof of process ownership; an unreadable command line remains unverified. Do not terminate arbitrary processes based on these IDs. If the original admitting process has exited and a first read-only task is recorded as a valid blocked, never-started admission with no native runner or allocated team, `multivision reconcile-task TASK_ID` reviews the exact task in an interactive local owner terminal outside Herdr. Type `CANCEL TASK_ID` only after inspecting the preview. The action retains task history and artifacts; it neither deletes data nor stops agents. Running, ambiguous, foreign, edited, reviewed-workflow or changed records stay protected. Use normal owner review for other cases. The diagnostic is a snapshot, not authorization for removal; all removal guards are rechecked. This command is not available in the published 1.3.6 build.
+
+### Detached owner dashboard (private Windows development candidate)
+
+From a normal interactive terminal outside Herdr (without custom data/config overrides):
+
+```powershell
+multivision start
+multivision status
+multivision status --json
+multivision connections
+multivision stop
+```
+
+`start` returns the private loopback URL and leaves the dashboard running when the launcher exits. It starts Herdr only for a normal dashboard when the existing verified server is unavailable to reuse; it does not start a task or model. Keep the private URL confidential. A repeated start reuses the exact verified owner/project/mode scope; `dashboard`, `connections`, and `role-tests` can reopen that scope and the appropriate view instead of starting another foreground instance. `start PROJECT` and `start preview PROJECT` have independent credentials and instance IDs. For troubleshooting, `dashboard --foreground [PROJECT]` keeps the old foreground workflow. Bare `multivision` is unchanged.
+
+`status [--json]` does not launch anything and never displays the browser credential; the existing `status SESSION_ID` still inspects the named session. If there is more than one instance, use its exact ID from status: `multivision stop INSTANCE_ID`. The stop review asks whether to stop the launcher-owned Herdr server as well (default No, keep Herdr). Active tasks, pending approvals, unverified work or changed ownership can refuse shutdown. Herdr is kept unless its exact native identity, idle state and no other consumer can be verified. A requested stop, stale receipt or timeout is not proof of exit; review status and the original terminal/Herdr workspace before further action. Do not force-kill arbitrary processes.
+
+This additive local candidate is Windows-specific. Detached mode on Linux, the native Herdr stop path and survival of a real user's terminal closure require separate acceptance; no new system service or auto-start on login is installed.

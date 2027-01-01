@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.9
+
+Consolidates architecture, reliability, CLI and capability-driven team improvements since 1.3.6.
+
+- Recover interrupted admissions and native startup safely; improve capacity reservation, diagnostics, cleanup guards and task history performance.
+- Add the reviewed read-only workflow scheduling foundation. Native parallel dispatch remains unavailable pending runtime verification.
+- Add readable task, session, connection and saved compatibility status commands; start, inspect and stop a verified background dashboard on Windows.
+- Support capability-selected coordinators and specialists instead of requiring a specific QA agent name. Verification remains tied to approved tasks and actual evidence.
+- Improve dashboard navigation, workspace status, settings organization and appearance, including selectable green and indigo palettes.
+- Introduce scoped Auto-review for eligible coordination actions, offered on by default during new owner setup. Existing approvals are preserved; new workflow retries and unreviewed scope changes still require review. Native runtime approval and sandbox policy remain independent.
+- Permit exact owner-reviewed local stdio MCP tool selections for supported non-delegating Codex roles. Unsupported transports, resources, prompts and unselected tools remain blocked; general OpenCode per-tool selection is not enabled.
+- Simplify removal: summarize reviewed application data by category and type yes to confirm permanent cleanup. Enter keeps data; project files, worktrees and independent integrations stay protected.
+
+Windows remains the primary native platform. Portable offline checks also run on Linux; native runtime and model entitlement are separately verified.
+
 ## 1.3.6
 
 Consolidates architecture, coordinated workflows and runtime reliability improvements since 1.0.14. Existing installations retain their owner configuration and task history.

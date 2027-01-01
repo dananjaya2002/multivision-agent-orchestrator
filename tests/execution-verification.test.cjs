@@ -117,6 +117,9 @@ test('verified failure is still a failed gate; same-role retry is explicit and b
 test('Routine rejects a third retry across roles without changing history; Standard remains per-role',()=>fixture(({task})=>{
  const ceo={brokerMcp:{routineApprovals:true}};
  assert.equal(T.routineRetryEnabled(task,ceo),true);assert.equal(T.routineRetryEnabled(task,{brokerMcp:{routineApprovals:false}}),false);
+ const profiles={read:false,edit:false,test:false,delegate:true};
+ assert.equal(T.routineRetryEnabled({...task,routineApprovalPlan:{schema:1,profiles,enabledChecks:[]}},ceo),true,'preserve schema-one retry consent');
+ assert.equal(T.routineRetryEnabled({...task,routineApprovalPlan:{schema:2,profiles,enabledChecks:[]}},ceo),false,'new scoped Auto-review must not grant routine retries');
  assert.equal(T.routineRetryEnabled({...task,approvedTeam:{}},ceo),false);
  assert.equal(T.routineRetryEnabled({...task,evidenceSchema:undefined},ceo),false);
  task.assignmentIds.cto='f'.repeat(24);task.assignmentResults.cto={assignmentId:task.assignmentIds.cto,outcome:'failed'};task.reportsRead.cto=now;task.delegations.cto='done';

@@ -15,7 +15,7 @@ function launch(t,scenario,args=[],sharedDir){
   'const c=require(path.join(root,"src/common.cjs"));let initialized=scenario==="existing";',
   'if(scenario!=="real")c.config=()=>{if(initialized)return {projects:[],useModelOverrides:true};if(scenario==="corrupt")throw Error("Malformed organization");const error=new Error("Missing organization");error.code="ENOENT";error.path=c.CONFIG_PATH;throw error};',
   'const owner=require(path.join(root,"src/setup/dashboard-owner.cjs"));owner.isOwnerTerminal=()=>scenario!=="noninteractive";owner.prepareOwnerDashboard=async()=>{console.log("DASHBOARD OPTIONS");return {ownerMode:"unbound"}};',
-  'const wizard=require(path.join(root,"src/setup/guided-wizard.cjs"));wizard.guidedSetup=async(args,options)=>{console.log("WIZARD "+(options.openingDashboard?"auto":"explicit"));if(args.length)return;if(scenario==="failed")throw Error("Setup failed");return {completed:scenario!=="cancelled"}};',
+  'const wizard=require(path.join(root,"src/setup/guided-wizard.cjs"));wizard.guidedSetup=async(args,options)=>{console.log("WIZARD "+(options.openingDashboard?"auto":"explicit"));if(args.length)return;if(scenario==="failed")throw Error("Setup failed");return {completed:scenario!=="cancelled",...(scenario==="real"?{routineCoordination:true}:{})}};',
   'const lifecycle=require(path.join(root,"src/setup/setup-lifecycle.cjs"));if(scenario==="real"){Object.defineProperty(process.stdin,"isTTY",{value:true});Object.defineProperty(process.stdout,"isTTY",{value:true});}else lifecycle.prepareProjectlessDashboardConfig=async()=>{console.log("SAVE CONFIG");initialized=true;return scenario!=="save-failed"};',
   'require(path.join(root,"src/setup/herdr-lifecycle.cjs")).createHerdrLifecycle=()=>{console.log("HERDR LIFECYCLE");return {available:false,close(){}}};',
   'require(path.join(root,"dashboard/server.cjs")).startDashboard=()=>{console.log("DASHBOARD START");return new EventEmitter()};'
@@ -64,6 +64,6 @@ test('real private config creation persists across separate CLI launches', {skip
  const configs=fs.readdirSync(setup).map(name=>path.join(setup,name,'organization.json')).filter(p=>fs.existsSync(p));
  assert.equal(configs.length,1);
  const before=fs.readFileSync(configs[0]);
- const config=JSON.parse(before);assert.deepEqual(config.projects,[]);assert.equal(config.useModelOverrides,true);
+ const config=JSON.parse(before);assert.deepEqual(config.projects,[]);assert.equal(config.useModelOverrides,true);assert.deepEqual(config.capabilityApprovals,{schema:2,profiles:{read:false,edit:false,test:false,delegate:true},enabledChecks:[]});
  const second=launch(t,'real',[],dir);assert.equal(second.status,0,second.stderr);assert.match(second.stdout,/DASHBOARD START/);assert.doesNotMatch(second.stdout,/WIZARD/);assert.deepEqual(fs.readFileSync(configs[0]),before);
 });

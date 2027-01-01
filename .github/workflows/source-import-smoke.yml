@@ -46,6 +46,14 @@ jobs:
       - name: Guided removal and Herdr exit safeguards
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/npm-remove.test.cjs tests/npm-remove-data.test.cjs tests/herdr-install.test.cjs tests/herdr-lifecycle.test.cjs tests/dashboard-shutdown.test.cjs tests/dashboard-idle-cleanup.test.cjs tests/periodic-idle-sweep.test.cjs tests/idle-worker-timeout.test.cjs
+      - name: Capability-driven team and background CLI regressions
+        if: steps.scope.outputs.scope != 'docs'
+        run: >-
+          node --test --test-concurrency=2
+          tests/cli-connection-status.test.cjs tests/cli-setup-output.test.cjs tests/cli-task-status.test.cjs
+          tests/codex-mcp-scope-launch.test.cjs tests/dashboard-appearance.test.cjs tests/dashboard-background.test.cjs
+          tests/dashboard-control.test.cjs tests/dashboard-mcp-tool-review.test.cjs tests/mcp-tool-policy.test.cjs
+          tests/mcp-tool-proxy.test.cjs tests/npm-remove-preparation.test.cjs tests/opencode-v2-startup-recovery.test.cjs tests/reconcile-unstarted-task.test.cjs
       - name: Owner dashboard onboarding
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/dashboard-onboarding.test.cjs
@@ -120,7 +128,7 @@ jobs:
         env:
           MV_REQUIRE_PLAYWRIGHT: "1"
           MV_BUNDLED_CHROMIUM: "1"
-        run: node --test --test-concurrency=1 tests/dashboard-connections-ui.test.cjs tests/dashboard-owner-management-ui.test.cjs tests/dashboard-task-density-ui.test.cjs tests/dashboard-agents-ui.test.cjs tests/dashboard-approval-ui.test.cjs tests/dashboard-specialist-capacity-ui.test.cjs tests/dashboard-team-templates-ui.test.cjs tests/dashboard-reset-ui.test.cjs tests/dashboard-reset-live-browser.test.cjs
+        run: node --test --test-concurrency=1 tests/dashboard-connections-ui.test.cjs tests/dashboard-owner-management-ui.test.cjs tests/dashboard-task-density-ui.test.cjs tests/dashboard-agents-ui.test.cjs tests/dashboard-approval-ui.test.cjs tests/dashboard-specialist-capacity-ui.test.cjs tests/dashboard-team-templates-ui.test.cjs tests/dashboard-reset-ui.test.cjs tests/dashboard-reset-live-browser.test.cjs tests/dashboard-appearance-ui.test.cjs tests/dashboard-local-preferences-ui.test.cjs tests/dashboard-mcp-tool-ui.test.cjs tests/dashboard-navigation-activity-ui.test.cjs
 
   node22-compatibility:
     strategy:
@@ -159,6 +167,14 @@ jobs:
           tests/directory-checkpoint.test.cjs tests/opencode-v2-direct-read.test.cjs tests/opencode-v2-direct-edit.test.cjs
           tests/opencode-v2-multi-file.test.cjs tests/opencode-v2-managed.test.cjs tests/opencode-v2-output-budget.test.cjs
           tests/resource-lifecycle.test.cjs tests/security-hardening.test.cjs
+      - name: Capability-driven team and background CLI regressions
+        if: steps.scope.outputs.scope != 'docs'
+        run: >-
+          node --test --test-concurrency=2
+          tests/cli-connection-status.test.cjs tests/cli-setup-output.test.cjs tests/cli-task-status.test.cjs
+          tests/codex-mcp-scope-launch.test.cjs tests/dashboard-appearance.test.cjs tests/dashboard-background.test.cjs
+          tests/dashboard-control.test.cjs tests/dashboard-mcp-tool-review.test.cjs tests/mcp-tool-policy.test.cjs
+          tests/mcp-tool-proxy.test.cjs tests/npm-remove-preparation.test.cjs tests/opencode-v2-startup-recovery.test.cjs tests/reconcile-unstarted-task.test.cjs
       - name: Isolated offline npm package smoke
         if: steps.scope.outputs.scope != 'docs'
         run: node --test tests/packed-cli-smoke.test.cjs

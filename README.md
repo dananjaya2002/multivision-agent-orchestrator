@@ -48,6 +48,8 @@ multivision
 
 Doctor and preflight provide read-only readiness checks. Preflight checks the roster without starting agents. Resolve reported blockers before assigning work. On a fresh installation, the last command runs the guided setup first and opens the owner dashboard only after it completes. Existing installations open directly. Keep its local URL private.
 
+On Windows, use `multivision start` to run the dashboard in the background, `multivision status` to inspect it, and `multivision stop` to stop the verified instance. For read-only terminal checks, use `multivision connections --status` and `multivision role-tests --status`; these do not start models.
+
 In **Settings → Connections**, check the tools you intend to use. Open a fresh connected Codex chat in a disposable folder and try:
 
 > Use MultiVision to have a specialist read the README and report the first setup step. Leave all files unchanged.
@@ -68,7 +70,7 @@ Finish active work and close dashboards, parent sessions and agents before remov
 multivision remove
 ~~~
 
-The removal wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects, worktrees and history are kept by default. After successful removal, the wizard asks whether to keep MultiVision application data [Y/n]. Enter or Y keeps it. N reviews the application settings, history, caches and diagnostics; type DELETE MULTIVISION DATA to confirm permanent cleanup for a fresh installation. Project folders, worktrees and unrelated data remain protected. Direct npm uninstall bypasses integration cleanup.
+The removal wizard offers separate choices for owned Codex entries and an eligible MultiVision-installed Herdr package. Both default to keeping them. Keeping Codex references to this installation cancels removal. For a verified idle Herdr server, removal offers to stop it and remove the owned package after showing the consequences for open idle terminals. Active or ambiguous servers and independently managed OpenCode integrations remain protected. Projects, worktrees and history are kept by default. After successful removal, the wizard asks whether to keep MultiVision application data [Y/n]. Enter or Y keeps it. N reviews the application settings, history, caches and diagnostics; type yes to confirm permanent cleanup for a fresh installation. Project folders, worktrees and unrelated data remain protected. Direct npm uninstall bypasses integration cleanup.
 
 Ordinary npm updates skip MultiVision's active-work check. For a verified local archive, use <code>multivision update &lt;local-package.tgz&gt; --sha256 &lt;release-checksum&gt;</code>. The npm package omits legacy Windows wrappers and scheduled cleanup.
 

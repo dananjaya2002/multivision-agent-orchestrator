@@ -23,7 +23,9 @@ const qaValid=assignments.qaValid;
 
 // Preserve the legacy contract and diagnostics for tasks without taskScope.
 // The explicit owner-scoped contract drives milestones for newer tasks.
-function completionGaps(task){
+function completionGaps(task){return gapsWithWorkflowSeal(task,()=>require('./workflow-completion.cjs').valid(task));}
+// Private projection helper: only the current synchronous projection may reuse its own freshly verified seal.
+function gapsWithWorkflowSeal(task,workflowVerified){
  const gaps=Object.entries(task.delegations||{}).filter(([role])=>!roleRead(task,role)).map(([role])=>role);
  if(task.lifecycleRequest)gaps.push('pending broker lifecycle request');
  if(task.harnessPlan?.ceo==='opencode'&&(!task.ceoPromptHash||task.ceoNativeEvidence?.promptHash!==task.ceoPromptHash||!/^[a-f0-9]{64}$/.test(task.ceoNativeEvidence?.reportSha256||'')))gaps.push('verified OpenCode CEO final for the current turn');
@@ -50,7 +52,7 @@ function completionGaps(task){
   if(!qaValid(task))gaps.push('passing QA execution evidence for current handoff');
  }
  if(task.scopeViolation)gaps.push('unexpected checkout changes require owner inspection');
- if(Object.hasOwn(task,'workflow')&&!require('./workflow-completion.cjs').valid(task))gaps.push(task.workflow?.completionFailure||'reviewed workflow native evidence and worker release gate pending');
+ if(Object.hasOwn(task,'workflow')&&!workflowVerified())gaps.push(task.workflow?.completionFailure||'reviewed workflow native evidence and worker release gate pending');
  return [...new Set(gaps)];
 }
 function row(id,label,role,dependencies,status,reason,evidence=[],observedAt=null,gate=false){
@@ -115,6 +117,7 @@ function deriveScoped(task){
  }
  const allRoles=new Set([...scope.requiredRoles(task),...plan.excluded_roles]);
  if(!test&&!plan.testing_optional&&!directoryFlexible(task))allRoles.add(checkRole);
+ if(test&&plan.verification_policy==='required'&&checkRole)allRoles.add(checkRole);
  if(edit&&!directoryFlexible(task))allRoles.add('engineer');
  for(const role of [...allRoles].sort())if(role!=='ceo'&&ROLE.test(role))rows.push(roleRow(task,role,edit));
  const h=handoffReady(task),base=scope.baseline(task),fp=base?.fingerprint;
@@ -123,7 +126,9 @@ function deriveScoped(task){
  let state=test?'pending':'excluded',reason=fixed?'Shell checks are excluded; only the fixed synthetic QA tool is authorized.':test?'Await current QA assignment evidence':directoryFlexible(task)?'No independent verification assignment; no independently verified result claimed':plan.testing_optional?'No QA assignment requested; no tests are claimed passed':'Testing explicitly excluded by owner; no tests are claimed passed';
  const q=task.qaEvidence,read=roleRead(task,checkRole),current=!!q&&(scope.coordinatorReports(task)||!!fp&&q.handoffFingerprint===fp)&&q.assignmentId===task.assignmentIds?.[checkRole];
  if(test){
-  if(scope.coordinatorReports(task)&&read&&!q){state='not_required';reason='Specialist review report collected; no command results recorded, no test pass claimed';}
+  if(plan.verification_policy==='required'&&task.qaSupersededAt){state='invalidated';reason='Later edits require a fresh independent verifier report';}
+  else if(plan.verification_policy==='required'&&!checkRole){state='pending';reason='Choose an eligible independent verifier';}
+  else if(scope.coordinatorReports(task)&&read&&!q){state='not_required';reason='Specialist review report collected; no command results recorded, no test pass claimed';}
   else if(scope.coordinatorReports(task)&&task.qaSupersededAt&&qaValid(task)){state='invalidated';reason='Earlier check report retained; later work may need a fresh review at the coordinator’s discretion';}
   else if(qaValid(task)){state='passed';reason=scope.coordinatorReports(task)?'Current specialist reported passing checks; see observed execution separately':'Reported QA evidence matches the current assignment and checkout baseline; execution is not independently verified';}
   else if(q&&!current){state='invalidated';reason='QA evidence belongs to an older assignment or checkout';}
@@ -132,7 +137,7 @@ function deriveScoped(task){
   else if(read||task.assignmentResults?.[checkRole]?.outcome==='blocked'||task.delegations?.[checkRole]==='blocked'){state='blocked';reason='QA report lacks valid passing evidence or is blocked';}
   else if(['running','working'].includes(task.delegations?.[checkRole])&&!TERMINAL.has(task.state)){state='running';reason='QA assignment is running';}
  }
- rows.push(row('qa_contract',fixed?'Shell QA evidence contract':'QA evidence contract',checkRole,test?[...(scope.coordinatorReports(task)?[]:[edit?'git_handoff':'qa_baseline']),'role_report:'+checkRole]:[],state,reason,test&&current?[{kind:'reported_qa_result',ref:'qaEvidence',handoff_fingerprint:fp,reported_command_count:q.commands?.length||0,assurance:'reported_contract_only'}]:[],task.reportsRead?.[checkRole],test&&!(scope.coordinatorReports(task)&&qaValid(task)&&(!q||task.qaSupersededAt))));
+ rows.push(row('qa_contract',fixed?'Shell QA evidence contract':'QA evidence contract',checkRole,test?[...(scope.coordinatorReports(task)?[]:[edit?'git_handoff':'qa_baseline']),...(checkRole?['role_report:'+checkRole]:[])]:[],state,reason,test&&current?[{kind:'reported_qa_result',ref:'qaEvidence',handoff_fingerprint:fp,reported_command_count:q.commands?.length||0,assurance:'reported_contract_only'}]:[],task.reportsRead?.[checkRole],test&&!(scope.coordinatorReports(task)&&qaValid(task)&&(!q||task.qaSupersededAt))));
  if(fixed){
   const proof=task.assignmentResults?.qa?.nativeQaEvidence;
   const verified=assignments.completed(task,'qa')&&assignments.hasFixedQa(task,'qa',proof);
@@ -155,8 +160,9 @@ function deriveScoped(task){
  }
  if(task.lifecycleRequest)rows.push(row('lifecycle_request','Pending specialist lifecycle request','orchestrator',[],'running','A broker allocation, replacement or release is still pending',[],task.lifecycleRequest.at,true));
  if(task.scopeViolation)rows.push(row('scope_integrity','Checkout integrity','orchestrator',[],'blocked','Unexpected checkout changes require owner inspection',[],null,true));
- if(task.workflow){const sealed=require('./workflow-completion.cjs').valid(task);rows.push(row('workflow_verified','Reviewed workflow evidence and releases','orchestrator',[],sealed?'passed':TERMINAL.has(task.state)?'blocked':'pending',sealed?'Exact native step receipts, final checkout and verified worker exits recorded at settlement; not proof of correctness':task.workflow.completionFailure||'Await final workflow evidence and verified exits',sealed?[{kind:'workflow_completion',ref:'workflow.completion',fingerprint:task.workflow.completion.fingerprint,assurance:'native_receipts_and_final_checkout'}]:[],task.workflow.completion?.verifiedAt,true));}
- const gaps=completionGaps(task);
+ const sealed=Object.hasOwn(task,'workflow')&&require('./workflow-completion.cjs').valid(task);
+ if(task.workflow){rows.push(row('workflow_verified','Reviewed workflow evidence and releases','orchestrator',[],sealed?'passed':TERMINAL.has(task.state)?'blocked':'pending',sealed?'Exact native step receipts, final checkout and verified worker exits recorded at settlement; not proof of correctness':task.workflow.completionFailure||'Await final workflow evidence and verified exits',sealed?[{kind:'workflow_completion',ref:'workflow.completion',fingerprint:task.workflow.completion.fingerprint,assurance:'native_receipts_and_final_checkout'}]:[],task.workflow.completion?.verifiedAt,true));}
+ const gaps=gapsWithWorkflowSeal(task,()=>sealed);
  rows.push(row('report_recorded','Persistent report recorded','orchestrator',[],task.reportPath?'passed':TERMINAL.has(task.state)?'blocked':'pending',task.reportPath?'Report path recorded; claims still require review':'No persistent report path recorded',task.reportPath?[{kind:'report_reference',ref:'reportPath',assurance:'path_recorded'}]:[],task.settledAt));
  const ready=task.state==='needs_review'&&SETTLED.has(task.ceoStatus)&&!gaps.length&&!!task.reportPath;
  rows.push(row('owner_review','Ready for owner review','owner',[...rows.filter(r=>r.gate).map(r=>r.id),'report_recorded'],ready?'passed':['completed','reported'].includes(task.state)?'excluded':requiresOwnerReview(task)||TERMINAL.has(task.state)?'blocked':'pending',['completed','reported'].includes(task.state)?'No owner review is pending':ready?'Required scoped evidence recorded; owner review remains separate':'Required scoped evidence or report is incomplete',[],ready?task.settledAt:null));
@@ -173,7 +179,7 @@ function priorRows(task){
 }
 // Compare only server-derived content. Persist bounded transition metadata, not
 // an unbounded duplicate event log or an agent-supplied pass/fail flag.
-function materialize(task,now=null){
+function materializeRows(task,now=null){
  const {rows,gaps}=derive(task),previous=priorRows(task);
  const result=rows.map(r=>{
   const old=previous.get(r.id);
@@ -186,7 +192,11 @@ function materialize(task,now=null){
   const started=old?.started_at||(['running','passed','failed','blocked','invalidated'].includes(r.status)?r.observed_at||now:null);
   return {...r,ever_passed:ever,started_at:started||null,changed_at:changed,transitions:unchanged?old.transitions||1:(old?.transitions||0)+1};
  });
- return {schema:SCHEMA,tracked:task.milestoneSchema===SCHEMA,profile:scope.dynamic(task)?'owner_scoped':editTask(task)?'legacy_implementation':'legacy_inspection',required_gaps:gaps,rows:result,
+ return {rows:result,gaps};
+}
+function materialize(task,now=null){
+ const {rows,gaps}=materializeRows(task,now);
+ return {schema:SCHEMA,tracked:task.milestoneSchema===SCHEMA,profile:scope.dynamic(task)?'owner_scoped':editTask(task)?'legacy_implementation':'legacy_inspection',required_gaps:gaps,rows,
   ...(scope.dynamic(task)?{scope:scope.publicScope(task),handover_requests:assignments.publicRequests(task)}:{}),
   ...(verification.required(task)?{execution_verification:verification.publicView(task),assignment_attempts:attempts.view(task)}:{}),
   note:scope.coordinatorReports(task)?'Coordinator evaluates collected specialist reports. Native execution corroboration is shown when available; it is not a file-checkpoint gate. No unrun checks are claimed passed.':verification.required(task)?'New scoped testing requires matching native execution receipts as well as the reported QA contract. This corroborates claimed commands, not independent reruns or test coverage. Excluded work is not passed.':scope.dynamic(task)?'Required milestones follow explicit owner scope. Excluded work is not passed. Reported QA evidence is not independent proof of command execution.':'Milestones reflect recorded engineering evidence, not independent proof of every claim. Legacy role requirements are unchanged.'};
@@ -195,15 +205,15 @@ function syncTrackedTasks(state,now=new Date().toISOString()){
  for(const s of Object.values(state.sessions||{}))for(const t of s.tasks||[]){
   if(t.milestoneSchema!==SCHEMA)continue; // leave old historical records untouched
   if(t.workflow)require('./workflow-status.cjs').reconcileCancellation(t,now);
-  const v=materialize(t,now);
-  t.milestoneLedger={schema:SCHEMA,rows:v.rows};
+  const {rows}=materializeRows(t,now);
+  t.milestoneLedger={schema:SCHEMA,rows};
  }
 }
 function view(task){return materialize(task);}
 function summary(task){
- const v=view(task),counts={};
- for(const r of v.rows)counts[r.status]=(counts[r.status]||0)+1;
- return {schema:v.schema,tracked:v.tracked,counts,required_gaps:v.required_gaps};
+ const {rows,gaps}=materializeRows(task),counts={};
+ for(const r of rows)counts[r.status]=(counts[r.status]||0)+1;
+ return {schema:SCHEMA,tracked:task.milestoneSchema===SCHEMA,counts,required_gaps:gaps};
 }
 function markdown(task){
  const v=view(task);

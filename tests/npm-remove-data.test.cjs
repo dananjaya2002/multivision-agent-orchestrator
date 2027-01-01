@@ -75,3 +75,35 @@ test('unexpected entry introduced during staging prevents all permanent deletion
  assert.equal(fs.readFileSync(path.join(stage,'state.json'),'utf8'),'history');
  assert.equal(fs.readFileSync(path.join(root,'worktrees','owner.txt'),'utf8'),'project');
 });
+
+test('dashboard-control is eligible only for reviewed application-data deletion, with unexpected entries preserved',async t=>{
+ const id='00000000-0000-4000-8000-000000000001';
+ for(const unknown of [false,true]){
+  const {root,opts}=fixture(t),dir=path.join(root,'dashboard-control');
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir,id+'.json'),'registration');
+  fs.writeFileSync(path.join(dir,id+'.stop'),'request');
+  if(unknown)fs.writeFileSync(path.join(dir,'owner-project.txt'),'retain');
+  const plan=reviewData(opts);
+  assert.equal(plan.selected.includes('dashboard-control'),!unknown);
+  assert.equal(plan.preserved.includes('dashboard-control'),unknown);
+  if(!unknown)await assert.rejects(deleteData(plan,{...opts,ensureIdle:async()=>{throw Error('dashboard still active');}}),/active/);
+  assert.equal(fs.readFileSync(path.join(dir,id+'.json'),'utf8'),'registration');
+  await deleteData(plan,{...opts,ensureIdle:async()=>{}});
+  assert.equal(fs.existsSync(dir),unknown);
+  if(unknown)assert.equal(fs.readFileSync(path.join(dir,'owner-project.txt'),'utf8'),'retain');
+ }
+});
+
+
+test('known background receipts are reviewed application data but unknown files are preserved',async t=>{
+ const key='a'.repeat(64);
+ for(const unknown of [false,true]){
+  const {root,opts}=fixture(t),dir=path.join(root,'dashboard-background');fs.mkdirSync(dir);
+  for(const kind of ['launch','ready','stop','outcome'])fs.writeFileSync(path.join(dir,key+'.'+kind+'.json'),'fixture');
+  if(unknown)fs.writeFileSync(path.join(dir,'other.txt'),'retain');
+  const plan=reviewData(opts);assert.equal(plan.selected.includes('dashboard-background'),!unknown);
+  if(!unknown)await assert.rejects(deleteData(plan,{...opts,ensureIdle:async()=>{throw Error('active');}}),/active/);
+  await deleteData(plan,{...opts,ensureIdle:async()=>{}});assert.equal(fs.existsSync(dir),unknown);
+ }
+});

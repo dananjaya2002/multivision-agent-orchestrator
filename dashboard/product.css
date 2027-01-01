@@ -696,7 +696,7 @@ dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px
 
 #live-test {
   margin-block:1rem; padding:1rem; background:var(--surface);
-  border-inline-start:4px solid var(--accent); border-radius:8px;
+  border:1px solid var(--line); border-radius:8px;
 }
 #live-test .bar { display:flex; flex-wrap:wrap; gap:.75rem; align-items:center; }
 #live-test h3 { margin:0; min-width:0; font-size:1rem; }
@@ -738,3 +738,222 @@ dialog details[open] { background:var(--canvas); border-radius:9px; padding:12px
 .reviewed-workflow-steps li > p,
 .reviewed-workflow-progress { color:var(--muted); font-size:.85rem; }
 .reviewed-workflow-progress { display:block; overflow-wrap:anywhere; }
+
+/* Shared dashboard visual language: the existing controls and state remain authoritative. */
+:root {
+  --sidebar:#1e1b4b;
+  --nav-current:#37336f;
+  --canvas:#f5f7fb;
+  --line:#d9e0eb;
+  --signal:#c7d2fe;
+  --gap:20px;
+}
+:root[data-scheme="dark"] {
+  --sidebar:#151337;
+  --nav-current:#39376c;
+  --canvas:#101925;
+}
+main { padding-top:32px; }
+main .card, main .task-overview, main .runtime-list:not(:empty) {
+  border-radius:10px;
+  box-shadow:none;
+}
+main h1 { font-size:clamp(1.65rem,2.3vw,2rem); line-height:1.2; letter-spacing:-.02em; }
+main h2 { line-height:1.35; }
+.sidebar nav a[aria-current=page] { box-shadow:none; }
+.sidebar nav a[aria-current=page] svg { color:inherit; }
+#dashboard .task-overview { padding:20px; }
+#dashboard .task-overview-grid { gap:1px; overflow:hidden; border:1px solid var(--line); border-radius:8px; background:var(--line); }
+#dashboard .task-counter { border-radius:0; background:var(--surface); padding:14px 16px; }
+#dashboard .task-counter[data-action=true] { background:var(--alert-surface); }
+#dashboard .home-grid { margin-top:20px; }
+#dashboard .home-history, #dashboard .home-links { padding:20px; }
+#workflow .history button[aria-current=true], #agents .agent-roster button[aria-pressed=true] {
+  border-color:var(--accent); box-shadow:none;
+}
+#workflow .history li:has([aria-current=true]) { border-radius:8px; }
+#workflow .history, #workflow .work { padding:16px; }
+#agents .agent-panel, #ai-connections .ai-group, #configuration [data-settings-panel] { min-width:0; }
+#agents .agent-roster li, #ai-connections .runtime-list li { gap:12px; }
+#configuration [data-settings-panel] { padding:clamp(16px,2vw,24px); }
+#configuration .settings-list .inventory-row { padding-block:12px; }
+@media (max-width:760px) {
+  main { padding-top:20px; }
+  .sidebar nav a[aria-current=page] { box-shadow:inset 0 -2px var(--signal); }
+  #dashboard .task-overview, #dashboard .home-history, #dashboard .home-links { padding:14px; }
+  #dashboard .task-counter { padding:12px; }
+  #workflow .history, #workflow .work { padding:14px; }
+}
+
+/* Overview: keep the task queue prominent and supporting tools easy to scan. */
+#dashboard .home-grid { grid-template-columns:minmax(0,2fr) minmax(15rem,1fr); align-items:start; }
+#dashboard .home-history > .bar, #dashboard .home-links > h2 { padding-bottom:12px; border-bottom:1px solid var(--line); }
+#dashboard .home-task-list button { min-width:0; padding:14px 10px; border-radius:7px; }
+#dashboard .home-task-list .task-state { white-space:normal; text-align:left; }
+#dashboard .home-links a { display:grid; gap:2px; padding:13px 32px 13px 4px; border-bottom:1px solid var(--line); }
+#dashboard .home-links a:last-child { border-bottom:0; }
+#dashboard .home-links a span { color:var(--muted); line-height:1.4; }
+#dashboard .overview-actions { gap:8px; margin-block:16px; }
+
+/* Tasks: separate the selected record, its outcome and the reviewed evidence. */
+#workflow .workspace { align-items:start; }
+#workflow .history > .bar { padding-bottom:8px; border-bottom:1px solid var(--line); }
+#workflow .history .history-views { margin-block:10px; }
+#workflow .history button[data-id] { min-height:58px; padding:11px 10px; }
+#workflow .history button[data-id][aria-current=true] { border:1px solid var(--accent); box-shadow:none; }
+#workflow .work { min-width:0; }
+#workflow-task-header { padding-bottom:14px; }
+#workflow .task-outcome { margin:0 0 14px; padding:14px; border:1px solid var(--line); border-radius:8px; background:var(--canvas); }
+#workflow .task-outcome p { line-height:1.5; }
+#workflow .task-outcome #task-overview-next:not(:empty) { font-weight:650; }
+#workflow #reviewed-workflow { margin-block:14px; padding:16px; background:var(--canvas); }
+#workflow .reviewed-workflow-steps li { padding-block:10px; }
+#workflow .workflow-attention { gap:12px; padding:14px; }
+#workflow .work > .tabs { margin-block:16px 8px; }
+#workflow #task-details dl > div { padding-block:10px; border-bottom:1px solid var(--line); }
+#workflow #task-details dd, #workflow #task-check-details, #workflow #task-saved-report { min-width:0; overflow-wrap:anywhere; }
+#workflow #messages article { padding:18px 4px; }
+#workflow #submit label { font-weight:600; }
+#workflow #submit textarea { min-height:132px; }
+
+/* Connections and agent settings use the same reading and review hierarchy. */
+#ai-connections > .tabs { margin-block:16px 22px; }
+#ai-connections .ai-group { margin-top:22px; }
+#ai-connections .runtime-list:not(:empty) { margin-top:10px; overflow:hidden; }
+#ai-connections .runtime-row { padding:16px 18px; }
+#ai-connections .runtime-details-body { padding-top:8px; }
+#ai-connections .runtime-facts { row-gap:10px; }
+#ai-connections #role-compatibility > p { max-width:70ch; margin-top:6px; }
+#ai-connections #role-compatibility > label { display:block; margin-top:18px; font-weight:600; }
+#ai-connections #live-test { border:1px solid var(--line); background:var(--canvas); }
+#agents .agent-grid { align-items:start; }
+#agents .agent-panel-head { padding-bottom:12px; border-bottom:1px solid var(--line); }
+#agents .roster-scope { line-height:1.5; }
+#agents .team-folder { background:var(--surface); }
+#agents .team-folder > summary { padding:12px; }
+#agents .agent-roster button[data-role] { border:1px solid transparent; border-radius:7px; }
+#agents .agent-roster button[data-role][aria-pressed=true] { border-color:var(--accent); }
+#agents #role-editor > label, #agents #guidance-editor > label, #agents .agent-panel > label { font-weight:600; }
+#agents .assignment-readiness { background:var(--canvas); }
+#agents .assignment-readiness summary { min-height:44px; padding-block:10px; }
+#agents :is(.team-folder,.assignment-readiness,.agent-capability-options) { overflow-wrap:anywhere; }
+
+/* Visible keyboard location is independent of selection, color scheme and contrast mode. */
+:is(#dashboard,#workflow,#ai-connections,#agents) :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
+  outline:3px solid var(--accent); outline-offset:3px;
+}
+:root[data-scheme=dark] :is(#dashboard,#workflow,#ai-connections,#agents) :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline-color:var(--signal); }
+@media (max-width:760px) {
+  #dashboard .home-grid { grid-template-columns:minmax(0,1fr); }
+  #dashboard .home-history, #dashboard .home-links { padding:14px; }
+  #workflow .work > .tabs { width:100%; }
+  #workflow .task-outcome, #workflow #reviewed-workflow { padding:12px; }
+  #ai-connections .runtime-row { padding:14px; }
+  #ai-connections .runtime-facts { grid-template-columns:minmax(0,1fr); gap:3px; }
+  #ai-connections .runtime-facts dd { margin-bottom:8px; }
+  #agents .agent-panel-head { align-items:flex-start; }
+}
+@media (forced-colors:active) {
+  .sidebar nav a[aria-current=page] { position:relative; }
+  .sidebar nav a[aria-current=page]::after { content:""; position:absolute; inset:0; border:2px solid Highlight; border-radius:inherit; pointer-events:none; }
+  .sidebar nav a:focus-visible, :root[data-scheme] .sidebar nav a:focus-visible { outline:3px solid Highlight; outline-offset:3px; }
+  :is(#dashboard,#workflow,#ai-connections,#agents) :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid Highlight; }
+  :root[data-scheme=dark] :is(#dashboard,#workflow,#ai-connections,#agents) :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline-color:Highlight; }
+  #workflow .history button[data-id][aria-current=true], #agents .agent-roster button[data-role][aria-pressed=true] { border:2px solid Highlight; }
+}
+
+/* Settings navigation and forms share the dashboard's reading rhythm. */
+#configuration { max-width:1100px; }
+#configuration > .bar:first-child { gap:12px; align-items:center; }
+#configuration .connection-strip { line-height:1.5; }
+#configuration .settings-switch { margin-block:16px 20px; align-items:stretch; }
+#configuration .settings-switch button { min-height:44px; white-space:normal; text-align:center; }
+#configuration .settings-switch button[aria-pressed=true] { box-shadow:inset 0 0 0 1px var(--accent); }
+#configuration [data-settings-panel] { margin-top:16px; }
+#configuration [data-settings-panel] > h2:first-child { margin-bottom:8px; }
+#configuration :is(.config-actions,.capacity-controls) { gap:10px; }
+#configuration :is(form label,fieldset legend) { font-weight:600; }
+#configuration :is(input,select,textarea) { max-width:100%; }
+#configuration :is([role=status],code,pre) { overflow-wrap:anywhere; }
+#configuration :is(.setup-steps,.config-notices) { line-height:1.5; }
+#configuration .setup-steps > li + li { padding-top:16px; border-top:1px solid var(--line); }
+#configuration .setup-steps p { max-width:70ch; }
+#configuration .specialist-capacity-settings { margin-block:20px; }
+#configuration .approval-profile-row { gap:12px; padding-block:14px; }
+#configuration #dashboard-preferences { max-width:38rem; }
+#configuration #dashboard-preferences > label { display:block; }
+#configuration #dashboard-preferences .config-notices { margin-block:16px; }
+
+/* Resource identity, evidence and review actions remain separate in the tree. */
+#configuration #resource-panel .resource-meta { padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--canvas); }
+#configuration #resource-panel .resource-guide { margin-block:12px; }
+#configuration #resource-panel #resource-tree { border-block:1px solid var(--line); }
+#configuration #resource-tree :is(.resource-session,.resource-workspace,.resource-agent) > summary { min-height:48px; padding-block:12px; }
+#configuration #resource-panel .resource-actions { padding:4px 0 8px; }
+#configuration #resource-panel :is(#resource-unresolved,details[id$="-outcomes"]) { margin-block:12px; }
+#configuration #resource-panel :is(#resource-unresolved,details[id$="-outcomes"]) > summary { border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+#configuration #resource-panel .resource-flag { color:var(--alert-ink); }
+
+/* Read-only diagnostics stay visually distinct from the sample and reset actions. */
+#configuration [data-settings-panel=diagnostics] .config-actions { margin-block:16px; }
+#configuration #checks:not(:empty) { margin-block:16px; padding:0 14px; border:1px solid var(--line); border-radius:8px; background:var(--canvas); }
+#configuration #checks article { padding-block:12px; }
+#configuration #model-history label { display:block; margin-top:14px; }
+#configuration #model-history .role-compatibility-table { margin-block:14px; }
+#configuration #application-reset { margin-top:24px; padding-top:20px; }
+#configuration #application-reset #reset-review { border:1px solid currentColor; }
+
+#configuration :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible {
+  outline:3px solid var(--accent); outline-offset:3px;
+}
+:root[data-scheme=dark] #configuration :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline-color:var(--signal); }
+@media (max-width:760px) {
+  #configuration .settings-switch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #configuration [data-settings-panel] { padding:14px; }
+  #configuration .config-actions > button { flex:1 1 12rem; }
+  #configuration #resource-panel .resource-meta { align-items:flex-start; }
+  #configuration #resource-panel .resource-actions { justify-content:flex-start; }
+  #configuration .setup-steps { padding-inline-start:20px; }
+}
+@media (forced-colors:active) {
+  #configuration :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline:3px solid Highlight; }
+  :root[data-scheme=dark] #configuration :is(button,a,input,select,textarea,summary,[tabindex]):focus-visible { outline-color:Highlight; }
+  #configuration .settings-switch button[aria-pressed=true] { border:2px solid Highlight; box-shadow:none; }
+}
+
+/* Give overview content room before the narrow navigation breakpoint. */
+@media (min-width:761px) and (max-width:1100px) {
+  #dashboard .home-grid { grid-template-columns:minmax(0,1fr); }
+  #dashboard .task-overview-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
+#workflow .workflow-approval-row { margin-block:8px 12px; }
+#workflow .work { overflow-wrap:anywhere; }
+#workflow #messages article { max-width:80ch; }
+#configuration #resource-panel .resource-actions > .muted { line-height:1.5; }
+#configuration #resource-panel .resource-copy { row-gap:4px; }
+@media (max-height:400px) {
+  #toast { top:8px; max-width:min(300px,calc(100vw - 28px)); padding-block:6px; }
+  #workflow .workflow-heading { padding-bottom:4px; }
+  #workflow .workflow-approval-row { margin-block:4px; }
+}
+@media (min-width:761px) and (max-height:500px) {
+  .sidebar { overflow-y:auto; }
+  .sidebar nav { flex-shrink:0; }
+}
+
+/* Recreated green palette; scheme and contrast remain independent preferences. */
+:root[data-palette=green] {
+  --sidebar:#12382f; --nav-current:#205a49; --accent:#12614d;
+  --accent-hover:#0d493a; --accent-soft:#e8f6ef; --action:#12614d;
+  --signal:#a4f1d1;
+}
+:root[data-palette=green][data-scheme=dark] {
+  --sidebar:#0c2923; --nav-current:#205a49; --accent:#82ebc3;
+  --accent-soft:#163e36; --action:#12614d; --signal:#a4f1d1;
+}
+#appearance-settings { padding-bottom:18px; margin-bottom:20px; border-bottom:1px solid var(--line); }
+#appearance-settings label { display:block; font-weight:600; }
+#appearance-settings select { max-width:24rem; }
+.mcp-tool-review, .mcp-tool-review fieldset, .mcp-tool-review label, .mcp-tool-review pre { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.mcp-tool-review pre { white-space:pre-wrap; }
+#configuration [data-settings-panel=teams] > .team-templates { margin:0; padding:0; border:0; }

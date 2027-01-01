@@ -11,8 +11,9 @@ const fail=message=>{throw Error(message);};
 function derive(task,role,worker,nativeFinal,after){
  const workflow=task?.workflow,plan=workflow?.ledger?.plan;
  if(!workflow||workflow.schema!==1||plan?.taskId!==task.id||!scope.coordinatorReports(task)||!V.required(task))fail('Missing approved workflow native report scope');
+ if(plan.schema===2)require('./workflow-transport-history.cjs').verifyHistory(task,workflow.authority);
  const view=ledger.view(workflow.ledger,workflow.authority),agent=task.directoryAgentPlan?.[role],assignmentId=task.assignmentIds?.[role];
- const rows=view.attempts.filter(a=>a.agentId===agent?.id&&a.assignmentId===assignmentId&&['dispatch_pending','uncertain','running'].includes(a.status));
+ const rows=view.attempts.filter(a=>a.agentId===agent?.id&&a.assignmentId===assignmentId&&['dispatch_pending','transport_accepted','uncertain','running'].includes(a.status));
  if(rows.length!==1)fail('No current exact workflow assignment attempt');
  const attempt=rows[0],step=plan.steps.find(s=>s.id===attempt.stepId),current=view.steps.find(s=>s.id===attempt.stepId),purpose={read:'read',edit:'edit',test:'verify'}[step?.capability],roleIdentity=scope.assignmentIdentity(task,role);
  if(current?.attemptId!==attempt.attemptId||!purpose||roleIdentity?.purpose!==purpose||roleIdentity.agentId!==attempt.agentId||!scope.assignmentIdentityMatches(task,role,assignmentId))fail('Workflow assignment purpose or specialist identity changed');
@@ -33,7 +34,7 @@ function derive(task,role,worker,nativeFinal,after){
   if(claim&&V.verified(task)&&qa.source==='codex_native_events'&&scope.sameCheckout(task.qaFinalCheckpoint,after)&&qa.checkoutFingerprint===observation.afterFingerprint&&qa.indexFingerprint===observation.indexFingerprint&&isDeepStrictEqual(saved.executionReceipt,qa)&&saved.verification==='verified'&&saved.executionSourceSha256===qa.sourceSha256&&qa.claimSha256===V.claimDigest(claim)){
    executionSha256=V.digest(qa);
    if(report.outcome==='completed'&&V.passed(task)){outcome='succeeded';evidenceKind='verified_test_pass';reason='verified_native_command_pass';}
-   else if(report.outcome==='failed'&&claim.passed===false&&qa.checks.some(check=>check.exit_code!==0)){outcome='failed';evidenceKind='verified_test_failure';reason='verified_native_command_failure';}
+   else if(['completed','failed'].includes(report.outcome)&&claim.passed===false&&qa.checks.some(check=>check.exit_code!==0)){outcome='failed';evidenceKind='verified_test_failure';reason='verified_native_command_failure';}
    else reason='contradictory_or_blocked_check_report';
   }else reason='native_command_or_checkout_evidence_unverified';
  }else if(openCode&&(report.outcome!=='completed'||nativeEvidence.writeStatus!=='observed_write'||observation.changedCount===0))

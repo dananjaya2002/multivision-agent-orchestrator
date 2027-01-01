@@ -234,7 +234,7 @@ async function exercise({executable,origin,key,dir,captureDir,taskId,editFixture
   assert.equal(await switchState(),'false','Cancel must leave the preference unchanged');
   await evaluate("document.querySelector('#ceo-broker-summary').click()");
   await until(()=>evaluate("document.querySelector('#shared-confirmation').open"),'Enable confirmation missing');
-  assert.match(await evaluate("document.querySelector('#shared-confirmation-message').textContent"),/Routine permits up to two eligible retries per task/);
+  assert.match(await evaluate("document.querySelector('#shared-confirmation-message').textContent"),/New scoped workflow retries, unknown actions and scope expansion require review|Legacy evidence-tracked paths may approve up to two eligible retries/);
   await evaluate("document.querySelector('#shared-confirmation-accept').click()");
   await until(async()=>await switchState()==='true','Worker approval preference did not turn on');
   await evaluate("document.querySelector('#approval-settings-link').click()");

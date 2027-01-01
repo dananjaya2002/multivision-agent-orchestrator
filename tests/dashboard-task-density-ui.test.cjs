@@ -577,8 +577,8 @@ test('shared history follows external updates, scope changes and visibility with
   rows.unshift(make(50));await tick();await page.locator('#home-task-list button[data-id="'+id(50)+'"]').waitFor();
   console.log('Overview GETs',count('/api/tasks'),'History contains external task',await row(50).count(),'capacity at startup',count('/api/specialist-capacity'));
   await nav('configuration');holdPrefs=true;
-  const preferences=page.locator('[data-settings-view="preferences"]');
-  await preferences.click();await preferences.click();await until(()=>pendingPrefs.length>=3);
+  const automation=page.locator('[data-settings-view="automation"]'),teams=page.locator('[data-settings-view="teams"]');
+  await automation.click();await automation.click();await teams.click();await teams.click();await until(()=>pendingPrefs.length>=3);
   const counts=['/api/agent-teams','/api/specialist-capacity','/api/idle-cleanup'].map(count);
   console.log('Preferences GETs including startup',counts);
   holdPrefs=false;pendingPrefs.splice(0).forEach(resolve=>resolve());

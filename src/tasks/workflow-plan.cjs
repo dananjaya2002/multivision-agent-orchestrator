@@ -3,7 +3,7 @@
 // authenticated, reviewed task; no proposal can grant runtime permissions.
 const {createHash}=require('node:crypto'),{isDeepStrictEqual}=require('node:util');
 const {CAPABILITIES}=require('../config/capability-policy.cjs');
-const SCHEMA=1,MAX_STEPS=24,MAX_MEMBERS=24;
+const SCHEMA=1,PARALLEL_SCHEMA=2,MAX_STEPS=24,MAX_MEMBERS=24;
 const workerCapabilities=CAPABILITIES.filter(value=>value!=='delegate');
 const agentId=value=>typeof value==='string'&&/^[a-f0-9]{16}$/.test(value);
 const taskId=value=>typeof value==='string'&&/^[a-f0-9]{10}$/.test(value);
@@ -36,13 +36,15 @@ function normalizeAuthority(input){
 }
 function create(proposal,trustedAuthority){
  const authority=normalizeAuthority(trustedAuthority);
- if(!exact(proposal,['schema','steps'])||proposal.schema!==SCHEMA||!Array.isArray(proposal.steps)||!proposal.steps.length||proposal.steps.length>MAX_STEPS)invalid('Invalid bounded workflow proposal');
+ const parallel=proposal?.schema===PARALLEL_SCHEMA;
+ if(!exact(proposal,parallel?['schema','steps','executionPolicy']:['schema','steps'])||!parallel&&proposal.schema!==SCHEMA||!Array.isArray(proposal.steps)||!proposal.steps.length||proposal.steps.length>MAX_STEPS)invalid('Invalid bounded workflow proposal');
+ if(parallel&&(!exact(proposal.executionPolicy,['mode','maxReaders'])||proposal.executionPolicy.mode!=='parallel-read-only'||proposal.executionPolicy.maxReaders!==2))invalid('Invalid reviewed workflow execution policy');
  const byId=new Map(),steps=[];
  for(const input of proposal.steps){
   if(!exact(input,['id','goal','capability','dependsOn'],['agentId'])||!stepId(input.id)||byId.has(input.id)||!goal(input.goal)||!authority.allowedCapabilities.includes(input.capability))invalid('Invalid or unauthorized workflow step');
   const pinned=Object.hasOwn(input,'agentId')?input.agentId:null;
   if(Object.hasOwn(input,'agentId')&&!agentId(pinned))invalid('Invalid pinned workflow specialist');
-  const candidates=authority.members.filter(member=>member.capabilities.includes(input.capability)&&(input.capability!=='test'||!member.capabilities.includes('edit'))&&(!pinned||member.id===pinned)).map(member=>member.id);
+  const candidates=authority.members.filter(member=>member.capabilities.includes(input.capability)&&(!parallel||input.capability!=='read'||member.capabilities.length===1)&&(input.capability!=='test'||!member.capabilities.includes('edit'))&&(!pinned||member.id===pinned)).map(member=>member.id);
   if(!candidates.length)invalid('No eligible specialist for the workflow step');
   const step={id:input.id,goal:input.goal,capability:input.capability,dependsOn:list(input.dependsOn,stepId,MAX_STEPS-1),agentId:pinned,candidateAgentIds:candidates};
   byId.set(step.id,step);steps.push(step);
@@ -65,12 +67,13 @@ function create(proposal,trustedAuthority){
  for(let i=0;i<writers.length;i++)for(let j=i+1;j<writers.length;j++)if(!ancestors.get(writers[i].id).has(writers[j].id)&&!ancestors.get(writers[j].id).has(writers[i].id))invalid('Shared-checkout workflow writers must be ordered');
  for(const step of steps)if(step.capability==='test'&&writers.some(writer=>!ancestors.get(step.id).has(writer.id)))invalid('Independent check must follow every edit in the workflow');
  steps.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
- const plan={schema:SCHEMA,taskId:authority.taskId,authorityFingerprint:digest(authority),steps};
+ const plan={schema:proposal.schema,taskId:authority.taskId,authorityFingerprint:digest(authority),steps,...(parallel?{executionPolicy:{mode:'parallel-read-only',maxReaders:2}}:{})};
  return {...plan,fingerprint:digest(plan)};
 }
 function assertCurrent(plan,trustedAuthority){
- if(!exact(plan,['schema','taskId','authorityFingerprint','steps','fingerprint'])||!Array.isArray(plan.steps)||!plan.steps.length||plan.steps.length>MAX_STEPS||!hash(plan.fingerprint)||!hash(plan.authorityFingerprint))invalid('Invalid stored workflow plan');
- const draft={schema:plan.schema,steps:plan.steps.map(step=>({id:step.id,goal:step.goal,capability:step.capability,dependsOn:step.dependsOn,...(step.agentId===null?{}:{agentId:step.agentId})}))};
+ const parallel=plan?.schema===PARALLEL_SCHEMA;
+ if(!exact(plan,parallel?['schema','taskId','authorityFingerprint','steps','fingerprint','executionPolicy']:['schema','taskId','authorityFingerprint','steps','fingerprint'])||!Array.isArray(plan.steps)||!plan.steps.length||plan.steps.length>MAX_STEPS||!hash(plan.fingerprint)||!hash(plan.authorityFingerprint))invalid('Invalid stored workflow plan');
+ const draft={schema:plan.schema,...(parallel?{executionPolicy:plan.executionPolicy}:{}),steps:plan.steps.map(step=>({id:step.id,goal:step.goal,capability:step.capability,dependsOn:step.dependsOn,...(step.agentId===null?{}:{agentId:step.agentId})}))};
  const expected=create(draft,trustedAuthority);
  if(!isDeepStrictEqual(plan,expected))invalid('Workflow plan or approved task authority changed; review again');
  return expected;
