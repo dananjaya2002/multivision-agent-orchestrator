@@ -357,7 +357,7 @@ async function plan(context, op) {
 }
 
 function assertOwner() {
-  if (!process.stdin.isTTY || !process.stdout.isTTY ||
+  if (((!process.stdin.isTTY || !process.stdout.isTTY)&&!require('./dashboard-owner-admission.cjs').isAdmittedOwner()) ||
       ['HERDR_ENV','HERDR_PANE_ID','HERDR_WORKSPACE_ID','HERDR_TAB_ID'].some(name=>process.env[name]))
     throw new Error('Setup apply requires an interactive owner terminal outside Herdr.');
 }

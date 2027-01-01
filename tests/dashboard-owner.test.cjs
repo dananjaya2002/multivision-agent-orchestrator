@@ -562,6 +562,8 @@ test('owner dashboard starts without prompts, reuses access and protects browser
  assert.equal((await fetch(preview.origin+'/api/resource-inventory',{headers:ph})).status,403);
  assert.equal(previewConfig.canUseSettings,false);
  assert.equal((await fetch(preview.origin+'/api/dashboard-preferences',{headers:ph})).status,403);
+ assert.equal((await fetch(preview.origin+'/api/dashboard-local-preferences',{headers:ph})).status,403);
+ assert.equal((await fetch(preview.origin+'/api/dashboard-local-preferences',{method:'POST',headers:{...ph,Origin:preview.origin,'Content-Type':'application/json'},body:'{}'})).status,403);
  assert.equal(previewConfig.herdrTabUnavailable,'owner_dashboard_required');
  const previewHistory=await (await fetch(preview.origin+'/api/tasks',{headers:ph})).json();
  assert.ok(!previewHistory.tasks.some(t=>t.task_id===oneOffId));

@@ -3,7 +3,7 @@ const test=require('node:test'),assert=require('node:assert/strict'),path=requir
 let chromium;
 try{({chromium}=require('playwright'));}catch(error){if(error.code!=='MODULE_NOT_FOUND'||process.env.MV_REQUIRE_PLAYWRIGHT==='1')throw error;}
 
-test('Preferences saves live capacity with a single toast and honors owner access and stale revisions',{skip:!chromium&&'Requires Chrome and Playwright'},async()=>{
+test('Workflow & approvals saves live capacity with a single toast and honors owner access and stale revisions',{skip:!chromium&&'Requires Chrome and Playwright'},async()=>{
  const browser=await chromium.launch(process.env.MV_BUNDLED_CHROMIUM==='1'?{}:{channel:'chrome'});
  try{
   const page=await browser.newPage(),root=path.join(__dirname,'../dashboard'),errors=[],posts=[];
@@ -46,7 +46,7 @@ test('Preferences saves live capacity with a single toast and honors owner acces
    return route.fulfill({json});
   });
   await page.goto('http://fixture.invalid/');
-  const preferences=page.locator('[data-settings-view="preferences"]');
+  const preferences=page.locator('[data-settings-view="automation"]');
   await page.locator('nav a[href="#configuration"]').click();
   await preferences.click();
   const get=s=>page.locator('#specialist-capacity-'+s);

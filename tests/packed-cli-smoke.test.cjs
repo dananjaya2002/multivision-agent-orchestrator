@@ -127,7 +127,7 @@ test('offline npm archive installs into an isolated prefix and reports its packa
       {...options, timeout: 60_000, env: {...browserEnv, MV_REQUIRE_PLAYWRIGHT:'1', MV_TEST_DASHBOARD_DIR:path.join(packageRoot, 'dashboard')}});
     assert.match(result, /Connections separates availability/);
     assert.match(result, /Owner dashboard reviews bulk recovery/);
-    assert.match(result, /Preferences creates a named starter team/);
+    assert.match(result, /Workspaces & sessions creates a named starter team/);
     // Native project setup is currently Windows-only. On other platforms,
     // verify the real installed CLI fails closed without writing owner state.
     // Browser asset tests above and npm uninstall below still run everywhere.

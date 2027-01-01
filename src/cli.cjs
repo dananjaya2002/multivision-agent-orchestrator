@@ -12,7 +12,10 @@ const usage=()=>`MultiVision for Windows (multivision)
 Getting started
   init [--check]                       Guided Herdr and Codex setup
   project init KEY [PROJECT_DIR]       Set up one project (directory must be absolute)
-  dashboard [PROJECT]                  Open the dashboard without starting Herdr
+  start [PROJECT]                      Start or reuse a private background dashboard (Windows)
+  status [--json]                     Show registered background dashboard status
+  stop [INSTANCE_ID]                   Stop one verified dashboard; optionally stop its Herdr server
+  dashboard [--foreground] [PROJECT]   Open/reuse the dashboard without starting Herdr
   dashboard preview [PROJECT]          Inspect without saving or submitting tasks
 
 Connections and diagnostics
@@ -200,6 +203,11 @@ async function main(){
   process.exitCode=await require('./diagnostics/cli-connection-status.cjs').run(op,[id,...rest]);
   return;
  }
+ else if(op==='start'||op==='stop'||op==='status'&&(!id||id==='--json')){
+  const background=require('./setup/dashboard-background.cjs');
+  await background[op](process.argv.slice(3));
+  return;
+ }
  else if(op==='dashboard'||op==='connections'||op==='role-tests'||op===undefined){
   const owner=require('./setup/dashboard-owner.cjs');
   if(op!==undefined&&compatibility.status!=='supported')console.warn('[!] '+compatibility.message);
@@ -210,11 +218,13 @@ async function main(){
   const legacy=op==='dashboard'&&((!rest.length&&['--client','--allow-role-settings'].includes(id))||
    (!id&&!owner.isOwnerTerminal()&&process.env.HSO_CLIENT_CREDENTIAL_FILE));
   const shortcut=op==='connections'||op==='role-tests'?op:undefined;
-  const options=legacy?undefined:await owner.prepareOwnerDashboard(process.argv.slice(3));
+  const foreground=op==='dashboard'&&id==='--foreground';
+  const options=legacy?undefined:await owner.prepareOwnerDashboard(process.argv.slice(foreground?4:3));
   if(options===null){
    console.log('Dashboard setup cancelled. No project was saved.');
    return;
   }
+  if(!legacy&&op!==undefined&&!foreground&&await require('./setup/dashboard-background.cjs').reuse(options,shortcut))return;
   const herdr=!legacy&&options.ownerMode!=='preview'
    ? require('./setup/herdr-lifecycle.cjs').createHerdrLifecycle() : null;
   const dashboard=require('../dashboard/server.cjs').startDashboard({...options,herdrLifecycle:herdr,initialView:shortcut});

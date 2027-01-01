@@ -20,3 +20,35 @@ test('existing full preference forms and scheme-only updates preserve the select
  p=ui.save(state,owner,'preferences',{revision:p.revision,theme:'default',notifications:{attention:true,failed:true,completed:false}},cfg);
  assert.equal(p.palette,'green');assert.equal(p.colorScheme,'dark');
 });
+test('local preferences only expose and update personal notice and contrast settings',()=>{
+ const preset={id:'1'.repeat(16),label:'Reader',model:'fixture',harness:'codex'};
+ const state={dashboardPreferences:{[owner]:{palette:'green',presets:[preset]},[other]:{theme:'contrast'}}};
+ const otherBefore=structuredClone(state.dashboardPreferences[other]);
+ const first=ui.localPreferences(state,owner);
+ assert.deepEqual(Object.keys(first).sort(),['colorScheme','notifications','revision','theme']);
+ assert.equal(first.theme,'default');
+ const notifications={attention:false,failed:false,completed:true};
+ const saved=ui.saveLocalPreferences(state,owner,{revision:first.revision,theme:'contrast',notifications,colorScheme:'dark'});
+ assert.deepEqual(saved,{theme:'contrast',notifications,colorScheme:'dark',revision:saved.revision});
+ assert.notEqual(saved.revision,first.revision);
+ assert.deepEqual(ui.localPreferences(state,owner),saved);
+ assert.equal(ui.appearance(state,owner).palette,'green');
+ assert.deepEqual(ui.view(state,owner,cfg).presets,[preset]);
+ assert.deepEqual(state.dashboardPreferences[other],otherBefore);
+ assert.throws(()=>ui.saveLocalPreferences(state,owner,{revision:first.revision,theme:'default',notifications}),error=>error.status===409);
+ for(const invalid of [
+  {theme:'bad',notifications}, {theme:'default',notifications:{...notifications,other:true}},
+  {theme:'default',notifications:{attention:true,failed:true}}, {theme:'default',notifications:{...notifications,completed:'yes'}},
+  {theme:'default',notifications,palette:'indigo'}, {theme:'default',notifications,presets:[]},
+  {theme:'default',notifications,project:'x'}, {theme:'default',notifications,colorScheme:'bad'}
+ ])assert.throws(()=>ui.saveLocalPreferences(state,owner,{revision:saved.revision,...invalid}),error=>error.status===400);
+ assert.deepEqual(ui.localPreferences(state,owner),saved);
+ const appearance=ui.appearance(state,owner);
+ ui.saveAppearance(state,owner,{revision:appearance.revision,palette:'indigo'});
+ assert.equal(ui.localPreferences(state,owner).revision,saved.revision);
+ const newer=ui.saveLocalPreferences(state,owner,{revision:saved.revision,theme:'default',notifications});
+ assert.equal(newer.colorScheme,'dark');
+ const changedAppearance=ui.appearance(state,owner);
+ ui.saveAppearance(state,owner,{revision:changedAppearance.revision,colorScheme:'light'});
+ assert.throws(()=>ui.saveLocalPreferences(state,owner,{revision:newer.revision,theme:'contrast',notifications}),error=>error.status===409);
+});

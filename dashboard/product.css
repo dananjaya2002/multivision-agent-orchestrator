@@ -954,3 +954,4 @@ main h2 { line-height:1.35; }
 #appearance-settings { padding-bottom:18px; margin-bottom:20px; border-bottom:1px solid var(--line); }
 #appearance-settings label { display:block; font-weight:600; }
 #appearance-settings select { max-width:24rem; }
+#configuration [data-settings-panel=teams] > .team-templates { margin:0; padding:0; border:0; }

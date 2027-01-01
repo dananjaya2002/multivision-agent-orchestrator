@@ -4,7 +4,8 @@ const fs=require('node:fs'),path=require('node:path');
 test('Workflow has one Routine switch and Settings exposes focused capability profiles and a reviewed exact-command catalog',()=>{
  const dashboard=name=>fs.readFileSync(path.join(__dirname,'../dashboard',name),'utf8');
  const markup=dashboard('index.html'),script=dashboard('app.js');
- const panel=markup.split('<div id="ceo-broker-settings" hidden>')[1]?.split('<h2 id="mv-settings-title">')[0];
+ // Bound the approval copy to its own container, not the previous Settings heading.
+ const panel=markup.match(/<div id="ceo-broker-settings" hidden>([\s\S]*?)<p id="ceo-broker-status" role="status"><\/p>\s*<\/div>/)?.[1];
  assert.ok(panel);
  assert.match(markup,/<button[^>]*id="ceo-broker-summary"[^>]*role="switch"[^>]*aria-checked="false"/);
  assert.doesNotMatch(markup,/id="ceo-broker-standard"/);

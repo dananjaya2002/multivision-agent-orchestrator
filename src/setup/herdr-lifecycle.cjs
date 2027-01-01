@@ -42,7 +42,7 @@ function ready(child,socket,timeout=12000){
 
 function createHerdrLifecycle({platform=process.platform,env=process.env,find=binary,run=runCommand,launch=spawn,waitReady=ready,
  lock=fn=>require('../state-repository.cjs').withStateLock(fn),
- ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),
+ ensureIdle=()=>require('./setup-lifecycle.cjs').ensureIdle(),readState=()=>require('../common.cjs').readState(),
  createFinder=options=>require('../../dashboard/herdr-sessions.cjs').createSessionFinder(options)}={}){
  let pending,ownership,closing=false;
  const available=platform==='win32';
@@ -89,7 +89,7 @@ function createHerdrLifecycle({platform=process.platform,env=process.env,find=bi
   if(!pending)pending=startOnce().finally(()=>{pending=null;});
   return pending;
  }
- async function stopOwnedIdle(){
+ async function stopOwnedIdle({verifyNativeOwner=false}={}){
   const owned=ownership;
   if(!owned||!alive(owned.child)||closing){
    // This is a read-only status check, not authority to stop another server.
@@ -116,7 +116,11 @@ function createHerdrLifecycle({platform=process.platform,env=process.env,find=bi
    // The recorded process must still own its startup endpoint. Use Herdr’s
    // graceful socket operation; never kill a process by name or PID.
    if(closing||!alive(child)||ownership!==owned)return {action:'kept',reason:'Herdr server ownership changed.'};
-   await invoke(exe,['server','stop'],pinned);
+   if(verifyNativeOwner){
+    const state=readState(),review=await reviewOwnedReset(state);
+    if(review.proof.workspaceCount!==0||review.proof.idlePanes.length!==0)return {action:'kept',reason:'Herdr has retained workspaces.'};
+    await applyOwnedReset(review,state);
+   }else await invoke(exe,['server','stop'],pinned);
    const after=await probe(exe,pinned);
    return after.socket===socket&&after.status==='not_running'&&after.running===false
     ?{action:'stopped'}:{action:'unverified',reason:'Herdr did not confirm shutdown.'};

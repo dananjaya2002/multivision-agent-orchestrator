@@ -1244,7 +1244,7 @@ async function loadCapabilityApprovals(){
 }
 get('approval-settings-link').addEventListener('click',event=>{
  event.preventDefault();location.hash='#configuration';route();
- document.querySelector('[data-settings-view="preferences"]').click();get('approval-title').focus();
+ document.querySelector('[data-settings-view="automation"]').click();get('approval-title').focus();
 });
 const delegateReview='Automatically approve listing, requesting, assigning, checking and releasing workers, reading reports and deciding handovers. Routine permits up to two eligible retries per task; further retries require owner review.';
 async function saveCapabilityApprovalChange(reviewed,profiles,enabledChecks,status,{preserveDraft=false}={}){
@@ -1350,7 +1350,7 @@ async function configuration() {
     get('new-task').hidden = !settings.canSubmit;
     get('dashboard-new-task').hidden = !settings.canSubmit;
     await loadDashboardPreferences();
-    if(location.hash==='#configuration'&&document.querySelector('[data-settings-view="preferences"]')?.getAttribute('aria-pressed')==='true')void loadSpecialistCapacity(true);
+    if(location.hash==='#configuration'&&document.querySelector('[data-settings-view="automation"]')?.getAttribute('aria-pressed')==='true')void loadSpecialistCapacity(true);
   } catch (error) {
     herdrConfigState = 'failed';
     showHerdrAvailability();
@@ -1655,7 +1655,9 @@ function configureExtraControls(allowed){
   get('run-sample').disabled=!roles.length;
   if(!roles.length)get('sample-status').textContent='Open a normal dashboard for a project with a compatible Codex role to run the sample.';
   else get('sample-status').textContent='';
-  get('dashboard-preferences').hidden=!allowed||!dashboardPrefs;
+  get('dashboard-preferences').hidden=!dashboardPrefs;
+  get('dashboard-color-scheme').hidden=!allowed;
+  document.querySelector('label[for="dashboard-color-scheme"]').hidden=!allowed;
 }
 function renderDashboardNotices(){
   const element=get('dashboard-notices');
@@ -1682,7 +1684,7 @@ function renderDashboardPreferences(data){
   get('dashboard-theme').value=data.theme;
   applyScheme?.(data.colorScheme);
   for(const [key,enabled] of Object.entries(data.notifications))get('notice-'+key).checked=enabled;
-  configureExtraControls(true);
+  configureExtraControls(settings?.canUseSettings===true);
   renderDashboardNotices();
 }
 let capacitySnapshot=null,capacitySaving=false,capacityLoadVersion=0;
@@ -1815,10 +1817,12 @@ get('idle-cleanup-form').addEventListener('submit',event=>{
 async function loadDashboardPreferences(){
   configureExtraControls(settings?.canUseSettings===true);
   if(settings?.canUseAppearance)await loadAppearance();
-  if(!settings?.canUseSettings)return;
-  try{renderDashboardPreferences(await read('/api/dashboard-preferences'));}
-  catch(error){get('preferences-status').textContent=error.message;}
+  if(!settings?.canUseSettings&&!settings?.canUseAppearance){dashboardPrefs=null;configureExtraControls(false);get('preferences-status').textContent='Dashboard preferences are unavailable in this view.';return;}
+  get('preferences-status').textContent='Loading dashboard preferences…';
+  try{renderDashboardPreferences(await read(preferencesEndpoint()));get('preferences-status').textContent='';}
+  catch(error){dashboardPrefs=null;configureExtraControls(settings?.canUseSettings===true);get('preferences-status').textContent=error.message;}
 }
+function preferencesEndpoint(){return settings?.canUseSettings?'/api/dashboard-preferences':'/api/dashboard-local-preferences';}
 function renderAppearance(data){
   if(!data||!['indigo','green'].includes(data.palette)||!['system','light','dark'].includes(data.colorScheme)||typeof data.revision!=='string')throw Error('Appearance is unavailable. Refresh Settings.');
   appearanceSnapshot=data;
@@ -1838,7 +1842,15 @@ async function saveAppearance(change){
   await run(async()=>{
     try{
       renderAppearance(await settingsPost('/api/dashboard-appearance',{revision:appearanceSnapshot.revision,...change}));
-      if(dashboardPrefs)dashboardPrefs=await read('/api/dashboard-preferences');
+      if(dashboardPrefs){
+        const previous=dashboardPrefs;
+        let current;
+        try{current=await read(preferencesEndpoint());}
+        catch(error){dashboardPrefs=null;configureExtraControls(settings?.canUseSettings===true);get('preferences-status').textContent='Preferences unavailable: '+error.message;throw error;}
+        const unchanged=current.theme===previous.theme&&['attention','failed','completed'].every(key=>current.notifications?.[key]===previous.notifications?.[key]);
+        if(unchanged)dashboardPrefs=current;
+        else get('preferences-status').textContent='Preferences changed in another dashboard. Your draft is preserved; refresh the connection to review the saved settings before saving.';
+      }
       get('appearance-status').textContent='Appearance saved.';
     }catch(error){await loadAppearance();get('appearance-status').textContent=error.message;}
   });
@@ -1910,8 +1922,8 @@ get('dashboard-preferences').addEventListener('submit',event=>{
   run(async()=>{
     try{
       const theme=get('dashboard-theme').value,notifications=Object.fromEntries(['attention','failed','completed'].map(key=>[key,get('notice-'+key).checked]));
-      const colorScheme=get('dashboard-color-scheme').value;
-      renderDashboardPreferences(await settingsPost('/api/dashboard-preferences',{revision:dashboardPrefs.revision,theme,notifications,colorScheme}));
+      const colorScheme=settings?.canUseSettings?get('dashboard-color-scheme').value:(appearanceSnapshot?.colorScheme||dashboardPrefs.colorScheme);
+      renderDashboardPreferences(await settingsPost(preferencesEndpoint(),{revision:dashboardPrefs.revision,theme,notifications,colorScheme}));
       if(settings?.canUseAppearance)await loadAppearance();
       status.textContent='';
     notify('Preferences saved');
@@ -2004,7 +2016,8 @@ for(const view of settingsViews)view.addEventListener('click',()=>{
     panel.hidden=panel.dataset.settingsPanel!==view.dataset.settingsView;
   resourceInventory?.syncVisibility();
   if(view.dataset.settingsView==='diagnostics'){updateCompatibility();void refreshRoleTests();}
-  if(view.dataset.settingsView==='preferences'){void loadAgentTeamPlans();void loadSpecialistCapacity();void loadIdleCleanup();}
+  if(view.dataset.settingsView==='teams')void loadAgentTeamPlans();
+  if(view.dataset.settingsView==='automation'){void loadSpecialistCapacity();void loadIdleCleanup();}
 });
 
 let roleData;
@@ -4160,7 +4173,7 @@ function syncTaskView(){
 }
 document.addEventListener?.('visibilitychange',syncTaskView);
 const dashboardPolling=setInterval(()=>{
-  if(settings&&location.hash==='#configuration'&&!document.hidden&&document.querySelector('[data-settings-view="preferences"]')?.getAttribute('aria-pressed')==='true'&&!busy)void loadIdleCleanup();
+  if(settings&&location.hash==='#configuration'&&!document.hidden&&document.querySelector('[data-settings-view="automation"]')?.getAttribute('aria-pressed')==='true'&&!busy)void loadIdleCleanup();
   refreshVisibleTasks();
 },10000);
 run(async () => {

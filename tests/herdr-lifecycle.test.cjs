@@ -156,3 +156,29 @@ test('closing a stopped or already exited owned server reports stopped without s
   assert.equal(stops,0);
  }
 });
+
+
+test('background Herdr stop additionally pins native default server identity and empty workspace proof',async()=>{
+ for(const variant of ['owned','foreign-pid','foreign-socket','workspace','existing']){
+  let status=variant==='existing'?started:stopped,applies=0,direct=0;
+  const child=Object.assign(new EventEmitter(),{pid:12345,exitCode:null,signalCode:null,stderr:new PassThrough(),unref(){}});
+  const state={sessions:{}};
+  const proof={name:'default',default:true,socket:variant==='foreign-socket'?'C:\\other\\herdr.sock':socket,
+   stamp:(variant==='foreign-pid'?'54321':'12345')+':1234567890123',workspaceCount:variant==='workspace'?1:0,
+   idlePanes:variant==='workspace'?[['w1']]:[]};
+  const x=createHerdrLifecycle({platform:'win32',env:{},find:()=>exe,readState:()=>state,
+   launch:()=>{status=started;return child;},waitReady:async()=>{},lock:fn=>fn(),ensureIdle:async()=>{},
+   run:async(_bin,args)=>{
+    if(args[0]==='status')return JSON.stringify(status);
+    if(args[0]==='agent')return JSON.stringify({result:{agents:[]}});
+    if(args[0]==='workspace')return JSON.stringify({result:{workspaces:[]}});
+    direct++;throw Error('Unverified direct shutdown');
+   },createFinder:()=>({review:async(_name,value)=>{assert.equal(value,state);return proof;},
+    apply:async(value,s)=>{assert.equal(value,proof);assert.equal(s,state);status=stopped;applies++;return {state:'stopped'};}})
+  });
+  await x.start();
+  if(['foreign-pid','foreign-socket'].includes(variant))await assert.rejects(x.stopOwnedIdle({verifyNativeOwner:true}),/could not be verified/);
+  else assert.equal((await x.stopOwnedIdle({verifyNativeOwner:true})).action,variant==='owned'?'stopped':'kept');
+  assert.equal(direct,0);assert.equal(applies,variant==='owned'?1:0);
+ }
+});

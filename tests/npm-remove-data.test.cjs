@@ -94,3 +94,16 @@ test('dashboard-control is eligible only for reviewed application-data deletion,
   if(unknown)assert.equal(fs.readFileSync(path.join(dir,'owner-project.txt'),'utf8'),'retain');
  }
 });
+
+
+test('known background receipts are reviewed application data but unknown files are preserved',async t=>{
+ const key='a'.repeat(64);
+ for(const unknown of [false,true]){
+  const {root,opts}=fixture(t),dir=path.join(root,'dashboard-background');fs.mkdirSync(dir);
+  for(const kind of ['launch','ready','stop','outcome'])fs.writeFileSync(path.join(dir,key+'.'+kind+'.json'),'fixture');
+  if(unknown)fs.writeFileSync(path.join(dir,'other.txt'),'retain');
+  const plan=reviewData(opts);assert.equal(plan.selected.includes('dashboard-background'),!unknown);
+  if(!unknown)await assert.rejects(deleteData(plan,{...opts,ensureIdle:async()=>{throw Error('active');}}),/active/);
+  await deleteData(plan,{...opts,ensureIdle:async()=>{}});assert.equal(fs.existsSync(dir),unknown);
+ }
+});

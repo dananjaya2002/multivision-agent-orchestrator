@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),path=require('node:path');
 const plans=require('../dashboard/agent-teams.cjs');
 let chromium;try{({chromium}=require('playwright'));}catch(error){if(error.code!=='MODULE_NOT_FOUND'||process.env.MV_REQUIRE_PLAYWRIGHT==='1')throw error;}
-test('Preferences creates a named starter team after review and does not create duplicate agents',{skip:!chromium&&'Requires Playwright'},async()=>{
+test('Workspaces & sessions creates a named starter team after review and does not create duplicate agents',{skip:!chromium&&'Requires Playwright'},async()=>{
  const browser=await chromium.launch(process.env.MV_BUNDLED_CHROMIUM==='1'?{}:{channel:'chrome'});
  try{
  const page=await browser.newPage({viewport:{width:1366,height:820}});page.setDefaultTimeout(10000);
@@ -27,7 +27,7 @@ test('Preferences creates a named starter team after review and does not create 
  });
  await page.goto('http://fixture.invalid/');
  await page.locator('nav a[href="#configuration"]').click();
- await page.locator('[data-settings-view="preferences"]').click();
+ await page.locator('[data-settings-view="teams"]').click();
  const add=page.getByRole('button',{name:/Add team .*Product Delivery Team/});
  await add.waitFor();
  const delivery=page.locator('#team-templates-list > li').nth(2);
@@ -65,7 +65,7 @@ test('Preferences creates a named starter team after review and does not create 
  await manage.click();
  await page.locator('#agents').waitFor();
  await page.locator('nav a[href="#configuration"]').click();
- await page.locator('[data-settings-view="preferences"]').click();
+ await page.locator('[data-settings-view="teams"]').click();
  cfg.agents.splice(2,0,docs);
  await page.locator('#refresh-team-templates').click();
  await manage.waitFor({state:'hidden'});

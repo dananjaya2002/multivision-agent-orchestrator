@@ -226,6 +226,7 @@
     <div class="settings-switch" role="group" aria-label="Settings sections">
       <button type="button" data-settings-view="connections" aria-pressed="true">Connections</button>
       <button type="button" data-settings-view="teams" aria-pressed="false">Workspaces &amp; sessions</button>
+      <button type="button" data-settings-view="automation" aria-pressed="false">Workflow &amp; approvals</button>
       <button type="button" data-settings-view="preferences" aria-pressed="false">Preferences</button>
       <button type="button" data-settings-view="diagnostics" aria-pressed="false">Diagnostics &amp; maintenance</button>
     </div>
@@ -299,6 +300,25 @@
         <div id="appearance-scheme-field" hidden><label for="appearance-scheme">Color scheme</label><select id="appearance-scheme"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select></div>
         <p id="appearance-status" role="status"></p>
       </section>
+      <h2 id="mv-settings-title">Dashboard preferences</h2>
+      <form id="dashboard-preferences" hidden>
+        <label for="dashboard-color-scheme">Color scheme</label>
+        <select id="dashboard-color-scheme"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        <label for="dashboard-theme">Contrast</label>
+        <select id="dashboard-theme"><option value="default">Default</option><option value="contrast">High contrast</option></select>
+        <fieldset class="config-notices">
+          <legend>Dashboard notices</legend>
+          <label><input type="checkbox" id="notice-attention"> Needs attention</label>
+          <label><input type="checkbox" id="notice-failed"> Task failed</label>
+          <label><input type="checkbox" id="notice-completed"> Task completed</label>
+        </fieldset>
+        <button type="submit">Save preferences</button>
+      </form>
+      <p id="preferences-status" role="status"></p>
+
+    </section>
+    <section class="card diagnostics-card" data-settings-panel="automation" hidden aria-labelledby="automation-title">
+      <h2 id="automation-title">Workflow &amp; approvals</h2>
       <div id="ceo-broker-settings" hidden>
         <h2 id="approval-title" tabindex="-1">Approval profiles</h2>
         <p class="muted" id="ceo-broker-help">Routine applies to new tasks only. Native approvals, task scope, file access and sandbox permissions remain unchanged. Unknown commands still ask.</p>
@@ -348,21 +368,8 @@
         <p id="idle-cleanup-access" class="muted" role="status"></p>
         <p id="idle-cleanup-last" class="muted"></p>
       </section>
-      <h2 id="mv-settings-title">Dashboard preferences</h2>
-      <form id="dashboard-preferences" hidden>
-        <label for="dashboard-color-scheme">Color scheme</label>
-        <select id="dashboard-color-scheme"><option value="system">Use system setting</option><option value="light">Light</option><option value="dark">Dark</option></select>
-        <label for="dashboard-theme">Contrast</label>
-        <select id="dashboard-theme"><option value="default">Default</option><option value="contrast">High contrast</option></select>
-        <fieldset class="config-notices">
-          <legend>Dashboard notices</legend>
-          <label><input type="checkbox" id="notice-attention"> Needs attention</label>
-          <label><input type="checkbox" id="notice-failed"> Task failed</label>
-          <label><input type="checkbox" id="notice-completed"> Task completed</label>
-        </fieldset>
-        <button type="submit">Save preferences</button>
-      </form>
-      <p id="preferences-status" role="status"></p>
+    </section>
+    <section class="card diagnostics-card" data-settings-panel="teams" hidden aria-labelledby="team-templates-title">
       <section class="team-templates" aria-labelledby="team-templates-title">
         <div class="bar"><h2 id="team-templates-title">Team templates</h2><button id="refresh-team-templates" type="button">Refresh</button></div>
         <p class="muted">Reuse your agents and models without starting a task or changing permissions.</p>

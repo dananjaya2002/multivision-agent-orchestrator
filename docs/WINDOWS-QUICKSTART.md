@@ -175,3 +175,21 @@ Remove from Tasks and Remove all move eligible finished tasks into Archived, ret
 ### Additional owner recovery diagnostics (private 1.3.7 development)
 
 The read-only `multivision setup blockers` may list observed process IDs and reason codes, plus uniquely indexed owner task IDs. A path match is not proof of process ownership; an unreadable command line remains unverified. Do not terminate arbitrary processes based on these IDs. If the original admitting process has exited and a first read-only task is recorded as a valid blocked, never-started admission with no native runner or allocated team, `multivision reconcile-task TASK_ID` reviews the exact task in an interactive local owner terminal outside Herdr. Type `CANCEL TASK_ID` only after inspecting the preview. The action retains task history and artifacts; it neither deletes data nor stops agents. Running, ambiguous, foreign, edited, reviewed-workflow or changed records stay protected. Use normal owner review for other cases. The diagnostic is a snapshot, not authorization for removal; all removal guards are rechecked. This command is not available in the published 1.3.6 build.
+
+### Detached owner dashboard (private Windows development candidate)
+
+From a normal interactive terminal outside Herdr (without custom data/config overrides):
+
+```powershell
+multivision start
+multivision status
+multivision status --json
+multivision connections
+multivision stop
+```
+
+`start` returns the private loopback URL and leaves the dashboard running when the launcher exits. It starts Herdr only for a normal dashboard when the existing verified server is unavailable to reuse; it does not start a task or model. Keep the private URL confidential. A repeated start reuses the exact verified owner/project/mode scope; `dashboard`, `connections`, and `role-tests` can reopen that scope and the appropriate view instead of starting another foreground instance. `start PROJECT` and `start preview PROJECT` have independent credentials and instance IDs. For troubleshooting, `dashboard --foreground [PROJECT]` keeps the old foreground workflow. Bare `multivision` is unchanged.
+
+`status [--json]` does not launch anything and never displays the browser credential; the existing `status SESSION_ID` still inspects the named session. If there is more than one instance, use its exact ID from status: `multivision stop INSTANCE_ID`. The stop review asks whether to stop the launcher-owned Herdr server as well (default No, keep Herdr). Active tasks, pending approvals, unverified work or changed ownership can refuse shutdown. Herdr is kept unless its exact native identity, idle state and no other consumer can be verified. A requested stop, stale receipt or timeout is not proof of exit; review status and the original terminal/Herdr workspace before further action. Do not force-kill arbitrary processes.
+
+This additive local candidate is Windows-specific. Detached mode on Linux, the native Herdr stop path and survival of a real user's terminal closure require separate acceptance; no new system service or auto-start on login is installed.

@@ -40,6 +40,27 @@ function saveAppearance(state,owner,input){
  state.dashboardPreferences??={};state.dashboardPreferences[owner]=current;
  return appearance(state,owner);
 }
+function localPreferences(state,owner){
+ const {theme,notifications,colorScheme}=prefs(state,owner),current={theme,notifications,colorScheme};
+ return {...current,revision:digest(current)};
+}
+function saveLocalPreferences(state,owner,input){
+ const current=localPreferences(state,owner);
+ if(!input||current.revision!==input.revision)throw failure('Preferences changed. Refresh and review again.',409);
+ const hasScheme=own(input,'colorScheme');
+ if(!fields(input,['revision','theme','notifications',...(hasScheme?['colorScheme']:[])])||
+    !themes.has(input.theme)||!fields(input.notifications,Object.keys(defaultNotifications))||
+    Object.values(input.notifications).some(value=>typeof value!=='boolean')||
+    hasScheme&&!colorSchemes.has(input.colorScheme))throw failure('Choose valid dashboard preferences.');
+ const previous=state.dashboardPreferences?.[owner];
+ state.dashboardPreferences??={};
+ state.dashboardPreferences[owner]={
+  ...(previous&&typeof previous==='object'&&!Array.isArray(previous)?previous:{}),
+  theme:input.theme,notifications:{...input.notifications},
+  ...(hasScheme?{colorScheme:input.colorScheme}:{})
+ };
+ return localPreferences(state,owner);
+}
 function view(state,owner,cfg){
  const current=prefs(state,owner),ceo=cfg.agents.find(a=>a.role==='ceo');
  return {...current,revision:digest(current),
@@ -134,4 +155,4 @@ async function cliHooks({find=require('../src/executable-discovery.cjs').findExe
   {id:'opencode',detected:opencode,hooks:'not_applicable',mcp:'not_applicable',herdr:integrationState(integrations,'opencode')}
  ];
 }
-module.exports={view,save,appearance,saveAppearance,diagnostics,cliHooks,failure,fields};
+module.exports={view,save,appearance,saveAppearance,localPreferences,saveLocalPreferences,diagnostics,cliHooks,failure,fields};

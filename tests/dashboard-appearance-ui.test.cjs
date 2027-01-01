@@ -10,7 +10,7 @@ test('owner appearance persists across dashboard origins',{skip:!chromium&&'Requ
    const req=route.request(),p=new URL(req.url()).pathname;
    if(['/','/app.js','/inventory.js','/style.css','/product.css','/favicon.svg'].includes(p))return route.fulfill({path:path.join(root,p==='/'?'index.html':p.slice(1))});
    if(p==='/api/dashboard-appearance'&&req.method()==='POST'){const body=req.postDataJSON();assert.equal(body.revision,saved.revision);saved={...saved,...body,revision:'r'+(++writes)};}
-   return route.fulfill({json:p==='/api/config'?{project:null,roles:[],canUseSettings:false,canUseAppearance:true}:p==='/api/dashboard-appearance'?saved:p==='/api/tasks'?{tasks:[],folders:[]}:p==='/api/ai-connections'?{providers:[]}:{}});
+   return route.fulfill({json:p==='/api/config'?{project:null,roles:[],canUseSettings:false,canUseAppearance:true}:p==='/api/dashboard-appearance'?saved:p==='/api/dashboard-local-preferences'?{theme:'default',colorScheme:saved.colorScheme,notifications:{attention:true,failed:false,completed:false},revision:'pref-'+saved.revision}:p==='/api/tasks'?{tasks:[],folders:[]}:p==='/api/ai-connections'?{providers:[]}:{}});
   });
   for(const origin of ['http://fixture.invalid:10001','http://fixture.invalid:10002']){
    await page.goto(origin+'/');await page.locator('nav a[href="#configuration"]').click();await page.locator('[data-settings-view=preferences]').click();
