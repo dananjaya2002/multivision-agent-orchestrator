@@ -14,7 +14,7 @@ const fixtureSource=[
  "send({id:m.id,result:{contents:[{uri:'fixture://hidden',text:'UNAUTHORIZED'}]}});});"
 ].join('\n');
 function fixture(t){
- const root=fs.mkdtempSync(path.join(os.tmpdir(),'mv-mcp-proxy-test-')),proxies=[];
+ const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'mv-mcp-proxy-test-')),proxies=[];
  t.after(async()=>{for(const proxy of proxies)await proxy.close();fs.rmSync(root,{recursive:true,force:true});});
  const script=path.join(root,'fixture.cjs');fs.writeFileSync(script,fixtureSource);
  const transport=()=>reviewTransport({command:fs.realpathSync.native(process.execPath),args:[script],cwd:root});
@@ -110,4 +110,14 @@ test('generic shell/interpreter and package launcher names are not supported as 
  const {argumentShape}=require('../src/config/mcp-tool-profile.cjs');
  for(const name of ['cmd.exe','powershell.exe','pwsh','bash','sh','wscript.exe','cscript.exe','rundll32.exe','mshta.exe','python3.12','npm','npx','deno','bun','wsl.exe'])
   assert.throws(()=>argumentShape(name,[]),/generic shell|interpreter|launcher/i);
+});
+
+test('transport review still rejects a directory alias rather than silently redirecting it',t=>{
+ const f=fixture(t),real=path.join(f.root,'actual'),alias=path.join(f.root,'alias');
+ fs.mkdirSync(real);
+ fs.symlinkSync(real,alias,process.platform==='win32'?'junction':'dir');
+ const command=fs.realpathSync.native(process.execPath);
+ assert.equal(reviewTransport({command,args:[f.script],cwd:real}).cwd,real);
+ assert.throws(()=>reviewTransport({command,args:[f.script],cwd:alias}),/directory identity/);
+ assert.deepEqual(f.calls(),[]);
 });
