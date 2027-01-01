@@ -3096,7 +3096,11 @@ function teamFolder(team,canEdit,open){
    const member=projectPlanRow(agent,id===team.coordinator,canEdit,agent.builtIn?()=>selectRosterAgent(agent.legacyRole):()=>editPlannedAgent(agent),null);
    members.append(member);
   }
-  const status=planLabel('p',team.mode==='solo'?'Previous solo record. Unavailable for direct requests.':team.directoryReady===true?'Available for current-directory tasks':team.dispatchReady===true?'Ready to review':team.eligibility==='verified-capabilities'?'Capabilities verified; review required':'Review required before use');status.className='muted team-folder-status';
+  const readiness=typeof team.directoryReady==='boolean'&&typeof team.readOnlyReady==='boolean'
+   ?team.readOnlyReady?(team.directoryReady?'Compatible with inspection and delivery':'Compatible with inspection only')
+    :(team.directoryReady?'Compatible with delivery only':'Unavailable for inspection and delivery')
+   :team.directoryReady===true?'Available for current-directory tasks':team.dispatchReady===true?'Ready to review':team.eligibility==='verified-capabilities'?'Capabilities verified; review required':'Review required before use';
+  const status=planLabel('p',team.mode==='solo'?'Previous solo record. Unavailable for direct requests.':readiness);status.className='muted team-folder-status';
   folder.append(status,members);if(team.dispatchReason){const why=document.createElement('details');why.className='team-folder-status';why.append(planLabel('summary','Run availability'),planLabel('p',team.dispatchReason));folder.append(why);}row.append(folder);
   header.className='team-folder-actions';
   if(canEdit)header.append(

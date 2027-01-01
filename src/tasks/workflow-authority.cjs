@@ -24,7 +24,7 @@ function derive(state,sessionId,id,rawConfig,owner,{mixed=false}={}){
  if(!projects.equal(checkout,task.checkoutIdentity))fail('Workflow checkout approval changed');
  const team=directory.selectDirectoryTeam(state,owner,rawConfig,task.directoryTeamId);
  if((team?.id??null)!==(task.directoryTeamId??null)||(team?.coordinatorRole??null)!==(task.directoryCoordinatorRole??null))fail('Workflow selected team or coordinator changed');
- const cfg=coordinator.project(rawConfig,team?.coordinatorRole),currentScope=syntax.normalize(directory.directoryPlan(rawConfig,plannedScope.required_roles,team,{git:task.checkoutMode==='in_place'}),true,cfg.agents.map(a=>a.role));
+ const cfg=coordinator.project(rawConfig,team?.coordinatorRole),currentScope=syntax.normalize(directory.directoryPlan(rawConfig,plannedScope.required_roles,team,{git:task.checkoutMode==='in_place',verification:plannedScope.verification_policy}),true,cfg.agents.map(a=>a.role));
  if(!isDeepStrictEqual(currentScope,plannedScope))fail('Workflow approved directory scope changed; review again');
  const fresh=identities.directoryRoster(rawConfig,currentScope,team),roles=Object.keys(task.directoryAgentPlan).sort();
  if(!isDeepStrictEqual(roles,Object.keys(fresh).sort())||!roles.includes('ceo'))fail('Workflow team membership changed');
@@ -66,7 +66,7 @@ function graphAuthority(id,scopeFingerprint,directoryAgentPlan,plannedScope){
   const pinned=directoryAgentPlan[role];if(!pinned||!members.some(m=>m.id===pinned.id))fail('Required workflow specialist is not eligible');return pinned.id;
  }).sort();
  const allowedCapabilities=['edit','read',...(plannedScope.testing?['test']:[])];
- const requiredCapabilities=['edit',...(plannedScope.testing&&(!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
+ const requiredCapabilities=['edit',...(plannedScope.testing&&(plannedScope.verification_policy==='required'||!plannedScope.testing_optional||verifierRoles.some(role=>plannedScope.required_roles.includes(role)))?['test']:[])];
  return {taskId:id,scopeFingerprint,coordinatorId,allowedCapabilities,requiredCapabilities,requiredAgentIds,members};
 }
 function preview(id,scopeFingerprint,rawConfig,plannedScope,team,{mixed=false,git=false}={}){

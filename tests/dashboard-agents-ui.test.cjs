@@ -27,6 +27,11 @@ const plans={
     instructions:'Review documentation.',requiredCapabilities:['read'],checks:[]}],
   teams:[
     {id:'research',directoryReady:true,name:'Research',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo',dispatchReady:true},
+    {id:'inspect',directoryReady:false,readOnlyReady:true,name:'Inspection team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'deliver',directoryReady:true,readOnlyReady:false,name:'Delivery team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'both',directoryReady:true,readOnlyReady:true,name:'Both modes team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'neither',directoryReady:false,readOnlyReady:false,name:'Unavailable team',agents:['ceo','docs'],mode:'delegating',coordinator:'ceo'},
+    {id:'solo-old',directoryReady:true,readOnlyReady:true,name:'Previous solo',agents:['docs'],mode:'solo'},
     {id:'qa',name:'Release quality and integration checks',agents:['engineer','qa'],dispatchReady:false,dispatchReason:'A managed check is unavailable.'}
   ]
 };
@@ -83,6 +88,12 @@ test('Agents shows teams, capabilities and review controls without changing the 
         await page.goto('http://fixture.invalid/?view=connections');
         await page.locator('nav a[href="#agents"]').click();
         await team.waitFor();
+        for(const [id,label] of Object.entries({
+          inspect:'Compatible with inspection only',deliver:'Compatible with delivery only',
+          both:'Compatible with inspection and delivery',neither:'Unavailable for inspection and delivery',
+          research:'Available for current-directory tasks',
+          'solo-old':'Previous solo record. Unavailable for direct requests.'
+        })) assert.equal(await page.locator(`details[data-team-id="${id}"] .team-folder-status`).first().textContent(),label);
         await get('agent-roster').locator('[data-role=engineer]').waitFor();
         await page.waitForFunction(value=>document.documentElement.dataset.scheme===value,scheme);
         const capture=async(name,anchor)=>{

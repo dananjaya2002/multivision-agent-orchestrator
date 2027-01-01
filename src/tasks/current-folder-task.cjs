@@ -112,7 +112,7 @@ async function editHere(id,goal,existingFiles,askOwner,recover,listCodexModels){
   null,null,plan);
 }
 const {soloReason,selectDirectoryTeam,directoryPlan,directoryBinding,resolveRequestedRoles}=require('./directory-team-policy.cjs');
-async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId,soloId,workflowProposal,{readOnly=false}={}){
+async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId,soloId,workflowProposal,{readOnly=false,verification}={}){
  if(typeof readOnly!=='boolean'||readOnly&&(soloId!==undefined||workflowProposal!==undefined))throw Error('Read-only inspection requires a delegating team without a structured delivery plan.');
  const state=c.readState(),session=state.sessions[id],{identity,anchor}=assertEditable(id,session);
  if(typeof goal!=='string'||goal.trim().length<12||goal.length>12000||/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(goal))
@@ -151,14 +151,14 @@ async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId
   if(found.length!==1)throw Error('Requested specialist is unknown or ambiguous for the selected team.');
   return found[0].role;
  }));
- const taskScope=directoryPlan(config,requiredRoles,team,{git,readOnly}),profile=directoryBinding(config,requiredRoles,team,{git,readOnly});
+ const taskScope=directoryPlan(config,requiredRoles,team,{git,readOnly,verification}),profile=directoryBinding(config,requiredRoles,team,{git,readOnly,verification});
  const checkpoint=await capture();
  const taskId=crypto.randomBytes(5).toString('hex'),folderProjectId=anchor?.id||taskId;
  const key='folder-'+folderProjectId;
  const plan={id,key,taskId,folderProjectId,identity,label:'Current folder: '+path.basename(identity.path),
-  hookAt:session.lastHookAt,goal:goal.trim(),directoryWork:true,...(readOnly?{directoryReadOnly:true}:{}),...(git?{gitDirectory:true}:{}),requiredRoles:[...requiredRoles].sort(),...(team?.soloId?{soloId}:team?{teamId:team.id,...(team.coordinatorRole?{coordinatorRole:team.coordinatorRole}:{})}:{}),profile,fingerprint:checkpoint.fingerprint,expires:Date.now()+120000};
+  hookAt:session.lastHookAt,goal:goal.trim(),directoryWork:true,...(readOnly?{directoryReadOnly:true}:{}),...(verification?{verificationPolicy:verification}:{}),...(git?{gitDirectory:true}:{}),requiredRoles:[...requiredRoles].sort(),...(team?.soloId?{soloId}:team?{teamId:team.id,...(team.coordinatorRole?{coordinatorRole:team.coordinatorRole}:{})}:{}),profile,fingerprint:checkpoint.fingerprint,expires:Date.now()+120000};
  const workflowReview=workflowProposal===undefined?null:require('./workflow-admission.cjs').prepare(plan,session.ownerId,config,taskScope,team,workflowProposal);
- if(await askOwner((readOnly?'Allow MultiVision read-only inspection in this directory?':'Allow MultiVision to work in this directory?')+'\n'+identity.path+(readOnly?'\nOwner objective: '+plan.goal+'\nNo file edits or test execution are authorized. Eligible readers: '+Object.values(require('../config/agent-identity.cjs').directoryRoster(config,taskScope,team)).filter(a=>a.role!=='ceo').map(a=>a.name+' ('+a.id+')').join(', '):'')+(team?.soloId?'\nSolo editor: '+team.name+' ('+config.agents.find(a=>a.role===team.members[0].role).model+')':team?'\nTeam: '+team.name+'\nCoordinator: '+team.members.find(m=>m.id===team.coordinator)?.name+' (delegate only for this team)':'')+
+ if(await askOwner((readOnly?'Allow MultiVision read-only inspection in this directory?':'Allow MultiVision to work in this directory?')+'\n'+identity.path+(readOnly?'\nOwner objective: '+plan.goal+'\nNo file edits or test execution are authorized. Eligible readers: '+Object.values(require('../config/agent-identity.cjs').directoryRoster(config,taskScope,team)).filter(a=>a.role!=='ceo').map(a=>a.name+' ('+a.id+')').join(', '):'')+(verification?'\nOwner objective: '+plan.goal+'\nIndependent verification: '+(verification==='required'?'required after the implementation report; use an eligible verifier.':'excluded; do not run checks.'):'')+(team?.soloId?'\nSolo editor: '+team.name+' ('+config.agents.find(a=>a.role===team.members[0].role).model+')':team?'\nTeam: '+team.name+'\nCoordinator: '+team.members.find(m=>m.id===team.coordinator)?.name+' (delegate only for this team)':'')+
   (release?'\nRelease the previous verified-exited team reservation '+release.tag+' first. No processes or files will be removed.':'')+(workflowReview?.text||''))!==true)
   return {state:'not_submitted',message:'Approval was declined. Nothing was changed.'};
  if(Date.now()>plan.expires)throw new Error('Approval expired. Nothing was submitted.');
@@ -168,7 +168,7 @@ async function workHere(id,goal,askOwner,listCodexModels,requiredRoles=[],teamId
   throw new Error('Directory changed after owner review. Nothing was submitted.');
  await checkDirectoryModels(require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole),taskScope,listCodexModels,team?.soloId);
  if(release){
-  if(Date.now()>plan.expires||directoryBinding(c.config(),requiredRoles,selectDirectoryTeam(c.readState(),session.ownerId,c.config(),plan.teamId,plan.soloId),{git,readOnly})!==plan.profile||
+  if(Date.now()>plan.expires||directoryBinding(c.config(),requiredRoles,selectDirectoryTeam(c.readState(),session.ownerId,c.config(),plan.teamId,plan.soloId),{git,readOnly,verification})!==plan.profile||
      (await capture()).fingerprint!==plan.fingerprint)
    throw new Error('Directory approval changed. Nothing was submitted.');
   await release.recovery.recover(session.ownerId,release.tag,release.proof,release.verify);

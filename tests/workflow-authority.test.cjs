@@ -161,3 +161,26 @@ test('owner-reviewed current-folder inspection uses only selected read-only agen
   const report=A.parseCapturedReport(task,'researcher',captured,null,captured);assert.ok(report);const reportFile=R.workerCapture(task,'researcher',captured);task.workerReports={researcher:reportFile};task.reportsRead={researcher:at};task.delegations.researcher='done';assert.equal(A.record(task,'researcher',report,null,at),true);T.record(task,'researcher',report,captured,reportFile,null,at);assert.equal(A.completed(task,'researcher'),true);assert.deepEqual(M.completionGaps(task),[]);assert.equal(M.view(task).rows.find(r=>r.id==='qa_contract').status,'excluded');assert.equal(task.qaEvidence,undefined);assert.deepEqual(fs.readdirSync(folder),['sample.txt']);
  }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
 });
+test('owner-selected verification policy is bound at admission and structured workflow authority, not a named role',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),cfg=JSON.parse(original);
+ cfg.agents=[{role:'lead',capability:'delegate',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'ceo.md'},
+  {role:'maker',capability:'edit',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'engineer.md'},
+  {role:'auditor',capability:'test',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'qa.md'},
+  {role:'reviewer',capability:'test',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'qa.md'}];
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(cfg));
+ try{
+  const owner=c.localOwnerId(),catalog=require('../src/config/team-catalog.cjs'),lead=catalog.rosterId('lead'),maker=catalog.rosterId('maker'),auditor=catalog.rosterId('auditor'),reviewer=catalog.rosterId('reviewer'),teamId='ab222222ab222222';
+  await c.withState(state=>{state.dashboardAgentPlans={...state.dashboardAgentPlans,[owner]:{agents:[],teams:[{id:teamId,name:'Custom verification',mode:'delegating',agents:[lead,maker,auditor,reviewer],coordinator:lead}],defaultTeamEnabled:false}};});
+  const models=async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),goal='Create a bounded owner-approved example.',S=require('../src/tasks/task-scope.cjs'),M=require('../src/tasks/task-milestones.cjs');
+  for(const verification of ['none','required']){
+   const folder=path.join(root,'explicit-'+verification);fs.mkdirSync(folder);const sid='workflow_explicit_'+verification+'_123';await manager.registerSession({session_id:sid,cwd:folder});
+   const edit={id:'edit',goal:'Write approved example',capability:'edit',agentId:maker,dependsOn:[]},check={id:'check',goal:'Independently check example',capability:'test',dependsOn:['edit']};
+   if(verification==='required')await assert.rejects(here.workHere(sid,goal,async()=>{throw Error('Unexpected owner prompt');},models,[],teamId,undefined,{schema:1,steps:[edit]},{verification}),/omits a required capability/);
+   const proposal={schema:1,steps:verification==='none'?[edit]:[edit,check]},accepted=await here.workHere(sid,goal,async message=>{assert.match(message,new RegExp('Independent verification: '+(verification==='none'?'excluded':'required')));return true;},models,[],teamId,undefined,proposal,{verification});
+   const state=c.readState(),task=state.sessions[sid].tasks[0],authority=a.derive(state,sid,accepted.task_id,c.config(),owner);assert.equal(task.taskScope.verification_policy,verification);assert.equal(S.testingRequired(task),verification==='required');
+   assert.deepEqual(authority.requiredCapabilities,verification==='none'?['edit']:['edit','test']);
+   if(verification==='none'){assert.ok(!task.directoryAgentPlan.auditor&&!task.directoryAgentPlan.reviewer);assert.match(S.workerPolicy(task,'maker'),/do not run tests/);assert.throws(()=>plans.create({schema:1,steps:[edit,check]},authority));}
+   else{assert.equal(S.checkRole(task),null);assert.deepEqual(task.workflow.ledger.plan.steps.find(s=>s.id==='check').candidateAgentIds,[auditor,reviewer].sort());assert.equal(M.view(task).rows.find(r=>r.id==='qa_contract').gate,true);assert.ok(!M.view(task).rows.some(r=>r.dependencies.includes('role_report:null')));}
+  }
+ }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
+});

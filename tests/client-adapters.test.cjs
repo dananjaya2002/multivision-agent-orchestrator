@@ -60,7 +60,7 @@ test('bound MCP discovery hides credentials and owner-only tools; owner schema i
  assert.equal(owner.length,19);
  const workflow=owner.find(t=>t.name==='multivision_workflow_here');
  assert.ok(workflow);assert.deepEqual(workflow.inputSchema.required,['session_id','session_token','goal','workflow_plan']);
- assert.equal(workflow.inputSchema.additionalProperties,false);
+ assert.equal(workflow.inputSchema.additionalProperties,false);assert.deepEqual(workflow.inputSchema.properties.verification.enum,['none','required']);
  assert.equal(workflow.inputSchema.properties.workflow_plan.additionalProperties,false);
  assert.deepEqual(workflow.inputSchema.properties.workflow_plan.required,['schema','steps']);
  assert.equal(workflow.inputSchema.properties.workflow_plan.properties.steps.maxItems,24);
@@ -70,7 +70,7 @@ test('bound MCP discovery hides credentials and owner-only tools; owner schema i
  assert.equal(teamList.annotations.readOnlyHint,true);
  assert.ok(![...tools,...writer].some(t=>t.name==='multivision_list_teams'));
  const workHere=owner.find(t=>t.name==='multivision_work_here');
- assert.ok(workHere);assert.deepEqual(workHere.inputSchema.required,['session_id','session_token','goal']);assert.equal(workHere.inputSchema.properties.read_only.const,true);
+ assert.ok(workHere);assert.deepEqual(workHere.inputSchema.required,['session_id','session_token','goal']);assert.equal(workHere.inputSchema.properties.read_only.const,true);assert.deepEqual(workHere.inputSchema.properties.verification.enum,['none','required']);
  assert.ok(![...tools,...writer].some(t=>t.name==='multivision_work_here'));
  const folderEdit=owner.find(t=>t.name==='multivision_edit_here');
  assert.ok(folderEdit);

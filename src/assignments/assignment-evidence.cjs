@@ -228,7 +228,16 @@ function record(t,role,report,checkpoint,now,nativeEvidence){
 // Only task-owned, completed, collected assignment history can satisfy an
 // explicitly accepted ordinary-directory follow-up. No file checkpoint is involved.
 function eligibleHandoverMembers(t,r){
- return Object.values(t.directoryAgentPlan||{}).filter(a=>a?.role!==r.sourceRole&&AGENT_ID.test(a?.id||'')&&scope.allowed(t,a.role)&&(!r.requestedCapability||a.capabilities?.includes(r.requestedCapability)));
+ return Object.values(t.directoryAgentPlan||{}).filter(a=>{
+  if(a?.role===r.sourceRole||!AGENT_ID.test(a?.id||'')||!scope.allowed(t,a.role))return false;
+  if(!r.requestedCapability)return true;
+  if(!a.capabilities?.includes(r.requestedCapability))return false;
+  // A declared capability is not a different native assignment purpose.
+  // Older unpinned records retain their existing compatibility behavior.
+  if(t.directoryAssignmentVersion!==1)return true;
+  const purpose=scope.assignmentIdentity(t,a.role)?.purpose;
+  return purpose===(r.requestedCapability==='test'?'verify':r.requestedCapability);
+ });
 }
 function linkedAttempt(t,r,id){
  if(!ID.test(id||'')||!scope.allowed(t,r.targetRole)||r.targetAgentId&&t.directoryAgentPlan?.[r.targetRole]?.id!==r.targetAgentId)return null;
@@ -282,6 +291,7 @@ function handoverGaps(t){
  return (t.handoverRequests||[]).filter(r=>(r.status==='accepted'||r.blocking)&&!resolved(t,r)).map(r=>'unresolved assistance request '+r.id);
 }
 function qaValid(t){
+ if(t.taskScope?.verification_policy==='required'&&t.qaSupersededAt)return false;
  const q=t.qaEvidence;
  if(scope.coordinatorReports(t)&&!q)return completed(t,scope.checkRole(t));
  if(!Array.isArray(q?.commands)||!q.commands.every(x=>typeof x==='string'&&x.trim())||!Array.isArray(q.exitCodes))return false;

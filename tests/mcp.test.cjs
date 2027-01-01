@@ -450,7 +450,7 @@ async function currentFolderCases(soloOnly){
        onReview(q.params.message);
        assert.equal(count(auth.session_id),priorCount);
        if(q.params.message.startsWith('Release the previous team'))assert.match(q.params.message,/team [a-f0-9]{10}/);
-       else if(directoryHere){if(extra?.read_only===true){assert.match(q.params.message,/read-only inspection/);assert.match(q.params.message,/No file edits or test execution/);assert.ok(q.params.message.includes(fs.realpathSync.native(root)));}else{assert.match(q.params.message,/Allow MultiVision to work in this directory/);assert.ok(q.params.message.includes(fs.realpathSync.native(root)));assert.doesNotMatch(q.params.message,/No new files|No shell|No tests|Requested work:|Edit index.html/);}}else if(editHere){assert.match(q.params.message,/Allow MultiVision to make the requested edits in this folder/);assert.ok(q.params.message.includes(fs.realpathSync.native(root)));}
+       else if(directoryHere){if(extra?.read_only===true){assert.match(q.params.message,/read-only inspection/);assert.match(q.params.message,/No file edits or test execution/);assert.ok(q.params.message.includes(fs.realpathSync.native(root)));}else{assert.match(q.params.message,/Allow MultiVision to work in this directory/);assert.ok(q.params.message.includes(fs.realpathSync.native(root)));if(extra?.verification)assert.match(q.params.message,/Independent verification:/);else assert.doesNotMatch(q.params.message,/No new files|No shell|No tests|Requested work:|Edit index.html/);}}else if(editHere){assert.match(q.params.message,/Allow MultiVision to make the requested edits in this folder/);assert.ok(q.params.message.includes(fs.realpathSync.native(root)));}
        else assert.equal(q.params.message,'Trust the current empty folder for MultiVision to create new files?');
        if(decision==='cancel')send({method:'notifications/cancelled',params:{requestId:2}});
        else if(decision==='client_cancel')send({id:q.id,result:{action:'cancel'}});
@@ -556,6 +556,10 @@ async function currentFolderCases(soloOnly){
    const denyRead=await run(research,'decline',{directoryHere:true,extra:researchRequest});assert.equal(denyRead.requests,1);assert.equal(JSON.parse(denyRead.result.content[0].text).state,'not_submitted');
    const acceptedRead=await run(research,'accept',{directoryHere:true,extra:researchRequest});assert.equal(acceptedRead.requests,1);assert.equal(acceptedRead.result.isError,undefined,acceptedRead.result.content[0].text);
    const readTask=state().sessions[research.session_id].tasks[0];assert.equal(readTask.mode,'read_only');assert.equal(readTask.allowFileEdits,false);assert.equal(readTask.taskScope.testing,false);assert.deepEqual(Object.keys(readTask.directoryAgentPlan).sort(),['ceo','researcher']);assert.deepEqual(fs.readdirSync(root),['sample.txt']);
+   root=path.join(tmp,'explicit-delivery-verification');fs.mkdirSync(root);const explicit=await credentials('explicit_verification');
+   const wrong=await run(explicit,'accept',{directoryHere:true,extra:{team_id,verification:'required'}});assert.equal(wrong.requests,0);assert.ok(wrong.result.isError);assert.match(wrong.result.content[0].text,/independent verifier/);
+   const allowed=await run(explicit,'accept',{directoryHere:true,extra:{team_id,verification:'none',goal:'Create a bounded sample without checks.'}});assert.equal(allowed.requests,1);assert.equal(allowed.result.isError,undefined,allowed.result.content[0].text);
+   const explicitTask=state().sessions[explicit.session_id].tasks[0];assert.equal(explicitTask.taskScope.verification_policy,'none');assert.equal(explicitTask.taskScope.testing,false);
   }finally{
    fs.writeFileSync(file,permanent);fs.writeFileSync(mockPath,originalMock);
    if(priorState)fs.writeFileSync(statefile,priorState);

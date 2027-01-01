@@ -54,7 +54,8 @@ function selectDirectoryTeam(state,owner,config,teamId,soloId){
  const coordinatorRole=members.find(m=>m.id===team.coordinator)?.sourceRole;
  return {id:team.id,name:team.name,coordinator:team.coordinator,members,...(coordinatorRole?{coordinatorRole}:{})};
 }
-function directoryPlan(config,requiredRoles=[],team=null,{git=false,readOnly=false}={}){
+function directoryPlan(config,requiredRoles=[],team=null,{git=false,readOnly=false,verification}={}){
+ if(verification!==undefined&&(!['none','required'].includes(verification)||readOnly||team?.soloId))throw Error('Explicit verification policy requires ordinary delegating implementation.');
  config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
  const profiles=require('../config/capability-policy.cjs');
  const allowed=agent=>team?team.members.some(m=>m.role===agent.role):agent.directoryOnly!==true;
@@ -85,16 +86,18 @@ function directoryPlan(config,requiredRoles=[],team=null,{git=false,readOnly=fal
  const checkers=config.agents.filter(a=>supported(a)&&runtimePolicy.independentChecker(a)).map(a=>a.role).sort();
  const requestedCheckers=checkers.filter(role=>requiredRoles.includes(role));
  if(requestedCheckers.length>1)throw new Error('This workflow supports one independent verification assignment; select one required verifier.');
- const candidates=requestedCheckers.length?requestedCheckers:checkers,testing=candidates.length>0;
+ if(verification==='none'&&requestedCheckers.length)throw Error('An explicitly requested verifier conflicts with the excluded verification policy.');
+ const candidates=verification==='none'?[]:requestedCheckers.length?requestedCheckers:checkers,testing=candidates.length>0;
+ if(verification==='required'&&!testing)throw Error('The assigned team has no eligible independent verifier. Nothing was submitted.');
  if(!Array.isArray(requiredRoles)||requiredRoles.length>24||new Set(requiredRoles).size!==requiredRoles.length||
     requiredRoles.some(role=>role==='ceo'||!config.agents.some(a=>a.role===role&&supported(a))))
   throw new Error('An explicitly requested specialist is unavailable for this native directory workflow.');
- return {implementation:true,testing,directory_work:true,...(testing?{testing_optional:true,...(candidates.length>1?{testing_roles:candidates}:{testing_role:candidates[0]})}:{}),required_roles:[...requiredRoles].sort(),
+ return {implementation:true,testing,directory_work:true,...(verification?{verification_policy:verification}:{}),...(testing?{...(verification==='required'?{}:{testing_optional:true}),...(candidates.length>1?{testing_roles:candidates}:{testing_role:candidates[0]})}:{}),required_roles:[...requiredRoles].sort(),
   excluded_roles:config.agents.filter(a=>a.role!=='ceo'&&(!supported(a)||!testing&&profiles.capabilitiesFor(a).every(cap=>cap==='test'))).map(a=>a.role).sort()};
 }
-function directoryBinding(config,requiredRoles=[],team=null,{git=false,readOnly=false}={}){
+function directoryBinding(config,requiredRoles=[],team=null,{git=false,readOnly=false,verification}={}){
  config=require('../config/task-coordinator.cjs').project(config,team?.coordinatorRole);
- const scope=directoryPlan(config,requiredRoles,team,{git,readOnly});
+ const scope=directoryPlan(config,requiredRoles,team,{git,readOnly,verification});
  return JSON.stringify({scope,filePolicy:require('../config/capability-approvals.cjs').DIRECTORY_FILE_POLICY,profiles:require('../config/capability-policy.cjs').plan(config),
   routine:require('../config/capability-approvals.cjs').plan(config),
   models:require('../config/agent-identity.cjs').directoryRoster(config,scope,team),team,git,overrides:config.useModelOverrides});
