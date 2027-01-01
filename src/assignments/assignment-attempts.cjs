@@ -4,7 +4,7 @@ const fs=require('node:fs'),path=require('node:path');
 const A=require('./assignment-evidence.cjs'),V=require('../evidence/execution-receipts.cjs');
 const scope=require('../tasks/task-scope.cjs');const MAX_RETRIES=2,MAX_ROUTINE_RETRIES=2,MAX_ATTEMPTS=64;
 // The task record and owned coordinator launch pin this decision. Rejected calls do not consume attempts; persisted dispatch history never resets on worker replacement.
-function routineRetryEnabled(t,ceo){return !!(t&&ceo?.brokerMcp?.routineApprovals===true&&!ceo.teamDispatchTaskId&&V.required(t)&&!Object.hasOwn(t,'approvedTeam')&&!require('../tasks/task-scope.cjs').fixedQa(t));}
+function routineRetryEnabled(t,ceo){return !!(t&&t.routineApprovalPlan?.schema!==2&&ceo?.brokerMcp?.routineApprovals===true&&!ceo.teamDispatchTaskId&&V.required(t)&&!Object.hasOwn(t,'approvedTeam')&&!require('../tasks/task-scope.cjs').fixedQa(t));}
 function needsRetry(t,role){
  const r=t.assignmentResults?.[role];
  if(!r||r.assignmentId!==t.assignmentIds?.[role]||scope.coordinatorReports(t)&&scope.isCheckRole(t,role)&&t.qaSupersededAt)return false;

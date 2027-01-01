@@ -48,8 +48,15 @@ function brokerArgs(record,grant,batchEnv,task){
  const args=Object.entries(settings).flatMap(([key,value])=>['-c',base+'.'+key+'='+value]);
  if(task?.workflow){
   if(task.workflow.schema!==1||task.workflow.ledger?.plan?.taskId!==task.id||!/^[a-f0-9]{64}$/.test(task.workflow.ledger.plan.fingerprint||'')||record.teamDispatchTaskId)throw Error('Reviewed workflow launch binding is invalid');
-  args.push('-c',base+'.enabled_tools='+JSON.stringify(require('../tasks/workflow-broker-contract.cjs').names));
-  // New actions have not inherited the old literal Routine tool approvals.
+  const contract=require('../tasks/workflow-broker-contract.cjs');
+  const routine=record.brokerMcp.routineApprovals===true&&require('../config/capability-approvals.cjs').workflowRoutineFor(task);
+  args.push('-c',base+'.enabled_tools='+JSON.stringify(routine?contract.scopedRoutineNames:contract.names));
+  // New workflow approvals require a schema-2 owner choice pinned at acceptance.
+  // The old compound reserve/retry tool always prompts in the newly opted-in lane.
+  if(routine){
+   for(const tool of contract.routineNames)args.push('-c',base+'.tools.'+tool+'.approval_mode="approve"');
+   args.push('-c',base+'.tools.workflow_reserve_step.approval_mode="prompt"');
+  }
   return args;
  }
  if(record.teamDispatchTaskId)args.push('-c',base+'.enabled_tools='+JSON.stringify(['list_workers','request_worker','delegate_worker','worker_status','read_worker_report']));

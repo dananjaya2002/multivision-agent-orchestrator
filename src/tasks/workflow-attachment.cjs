@@ -28,7 +28,7 @@ function reviewInternal(sessionId,id,proposal,owner,offline=false){
  if(offline){if(process.env.HSO_TEST_MODE!=='1'||task.checkoutMode!=='plain_folder')fail('Offline parallel workflow review requires explicit test-only plain folder context');authority.assertOfflineParallelPlan(plan,task.directoryAgentPlan);}else authority.assertNativePlan(plan,task.directoryAgentPlan);
  const grant=Object.freeze({}),expires=Math.min(now+REVIEW_MS,Date.parse(task.deadlineAt));
  grants.set(grant,{owner,sessionId,id,plan,pinned,expires,offline});
- return {grant,preview:{taskId:id,fingerprint:plan.fingerprint,steps:structuredClone(plan.steps),...(offline?{executionPolicy:structuredClone(plan.executionPolicy),nativeExecutionEnabled:false}:{}),expiresAt:new Date(expires).toISOString()}};
+ return {grant,preview:{taskId:id,fingerprint:plan.fingerprint,steps:structuredClone(plan.steps),autoReview:offline?'unavailable':require('../config/capability-approvals.cjs').workflowRoutineFor(task)?'routine-limited':'manual',...(offline?{executionPolicy:structuredClone(plan.executionPolicy),nativeExecutionEnabled:false}:{}),expiresAt:new Date(expires).toISOString()}};
 }
 function review(sessionId,id,proposal,owner){return reviewInternal(sessionId,id,proposal,owner);}
 function reviewOfflineParallel(sessionId,id,proposal,owner){return reviewInternal(sessionId,id,proposal,owner,true);}

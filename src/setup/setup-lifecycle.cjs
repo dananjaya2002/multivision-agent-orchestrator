@@ -108,14 +108,19 @@ async function prepareDashboardConfig() {
   });
 }
 
-async function prepareProjectlessDashboardConfig() {
+async function prepareProjectlessDashboardConfig({routineCoordination}={}) {
   assertOwner();
   if(process.env.HSO_CONFIG)return false;
   const target=c.LOCAL_CONFIG_PATH;
   return c.withStateLock(()=>{
     if(regularFile(target)===null){
-      const settings=require('./config-readiness.cjs').configOrUninitialized(c)??defaultOrganization();
+      const existing=require('./config-readiness.cjs').configOrUninitialized(c);
+      const settings=existing??defaultOrganization();
       if(settings.projects.length)return false;
+      // Only fresh guided setup with an explicit owner answer may choose a new default.
+      // Existing configurations and unreviewed dashboard fallback stay unchanged.
+      if(!existing&&typeof routineCoordination==='boolean')
+        settings.capabilityApprovals=require('../config/capability-approvals.cjs').initialPolicy(routineCoordination);
       settings.useModelOverrides=true;
       updateFile(target,null,Buffer.from(json(settings)));
     }

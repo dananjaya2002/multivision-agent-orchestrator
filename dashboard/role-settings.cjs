@@ -176,10 +176,15 @@ function capabilityApprovalStatus(file,canChange){
  return require('../src/config/capability-approvals.cjs').view(cfg,{revision:version(before),canChange});
 }
 function applyCapabilityApprovals(file,body,state){
- if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).sort().join(',')!=='enabledChecks,profiles,revision'||!(/^[a-f0-9]{64}$/.test(body.revision||'')))throw failure(400,'Review the complete Routine approval preferences.');
+ if(!body||typeof body!=='object'||Array.isArray(body)||!['enabledChecks,profiles,revision','enabledChecks,profiles,reviewScopedWorkflow,revision'].includes(Object.keys(body).sort().join(','))||(Object.hasOwn(body,'reviewScopedWorkflow')&&body.reviewScopedWorkflow!==true)||!(/^[a-f0-9]{64}$/.test(body.revision||'')))throw failure(400,'Review the complete Routine approval preferences.');
  exactFile(file);const before=fs.readFileSync(file);if(version(before)!==body.revision)throw failure(409,'Approval settings changed. Refresh and review again.');
  const cfg=JSON.parse(before.toString('utf8')),policy=require('../src/config/capability-approvals.cjs');let next;
- try{next=policy.validate({schema:1,profiles:body.profiles,enabledChecks:body.enabledChecks});}catch(error){throw failure(422,error.message);}
+ try{
+  const previous=policy.settings(cfg);
+  if(body.reviewScopedWorkflow===true&&body.profiles?.delegate!==true)throw Error('Enable routine coordination before granting scoped workflow review.');
+  const schema=previous.schema===2||body.reviewScopedWorkflow===true||!previous.profiles.delegate&&body.profiles?.delegate===true?2:1;
+  next=policy.validate({schema,profiles:body.profiles,enabledChecks:body.enabledChecks});
+ }catch(error){throw failure(422,error.message);}
  if(!state?.sessions)throw failure(409,'Cannot verify the current owner state.');
  if(Object.hasOwn(cfg,'capabilityApprovals')&&JSON.stringify(policy.settings(cfg))===JSON.stringify(next))return {...policy.view(cfg,{revision:body.revision,canChange:true}),changed:false};
  // Save a future-launch policy only. Running and accepted tasks retain their pinned plans.

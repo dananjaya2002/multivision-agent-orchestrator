@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path');
-test('Workflow has one Routine switch and Settings exposes focused capability profiles and a reviewed exact-command catalog',()=>{
+test('Workflow has one Auto-review switch and Settings exposes focused capability profiles and a reviewed exact-command catalog',()=>{
  const dashboard=name=>fs.readFileSync(path.join(__dirname,'../dashboard',name),'utf8');
  const markup=dashboard('index.html'),script=dashboard('app.js');
  // Bound the approval copy to its own container, not the previous Settings heading.
@@ -13,11 +13,11 @@ test('Workflow has one Routine switch and Settings exposes focused capability pr
  assert.match(panel,/id="ceo-broker-toggle"[^>]*role="switch"/);
  assert.match(panel,/id="capability-check-catalog"/);
  assert.match(panel,/repository scripts in any approved project/);
- assert.match(panel,/Native approvals, task scope, file access and sandbox permissions remain unchanged/);
- assert.match(panel,/Routine permits up to two eligible retries per task/);
+ assert.match(panel,/Native approval prompts and sandbox permissions remain runtime-managed/);
+ assert.match(panel,/New scoped workflow retries, unknown actions and scope expansion require review/); assert.match(panel,/id="enable-scoped-workflow"[^>]*hidden/); assert.match(panel,/id="approval-effective"[^>]*role="status"/);
  assert.doesNotMatch(panel,/\bCodex\b/i);
  assert.match(script,/read\('\/api\/capability-approvals'/);
- assert.match(script,/Use Routine for future tasks across this installation\?/);
- assert.match(script,/Disable Routine for future tasks across this installation\?/);
- assert.match(script,/notify\(result\.enabled\?'Routine approvals enabled':'Standard prompts restored','success','Applies to new tasks only\.'\)/);
+ assert.match(script,/Use legacy Auto-review for future tasks across this installation\?/);
+ assert.match(script,/Disable Auto-review for future tasks across this installation\?/);
+ assert.match(script,/notify\(result\.enabled\?'Auto-review enabled':'Standard prompts restored','success','Applies to new tasks only\.'\)/);
 });

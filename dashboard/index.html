@@ -50,7 +50,7 @@
     <div class="overview-actions" role="group" aria-label="Quick actions">
       <button id="overview-refresh" type="button">Refresh connections</button>
       <button id="overview-teams" type="button" hidden>Workspaces &amp; sessions</button>
-      <a href="#configuration" id="overview-routine">Routine workflow · Not checked</a>
+      <a href="#configuration" id="overview-routine">Auto-review · Not checked</a>
     </div>
     <p id="dashboard-herdr-feedback" class="muted workflow-feedback" role="status"></p>
     <p id="dashboard-notices" class="muted" role="status" hidden></p>
@@ -91,7 +91,7 @@
     </header>
     <p id="workflow-feedback" class="muted workflow-feedback" role="status"></p>
     <p id="workflow-herdr-feedback" class="muted workflow-feedback" role="status"></p>
-    <div class="workflow-approval-row"><button type="button" id="ceo-broker-summary" role="switch" aria-checked="false" class="routine-switch workflow-approval-settings" hidden><span>Routine worker approvals</span><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button><a href="#configuration" id="approval-settings-link" hidden>Approval settings</a><p id="workflow-approval-status" class="muted" role="status"></p></div>
+    <div class="workflow-approval-row"><button type="button" id="ceo-broker-summary" role="switch" aria-checked="false" class="routine-switch workflow-approval-settings" hidden><span>Worker Auto-review</span><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button><a href="#configuration" id="approval-settings-link" hidden>Approval settings</a><p id="workflow-approval-status" class="muted" role="status"></p></div>
     <div id="task-workspace" class="workspace" data-view="list">
       <section class="card history" aria-labelledby="history">
         <div class="bar"><h2 id="history">History</h2><div class="history-actions">
@@ -321,16 +321,18 @@
       <h2 id="automation-title">Workflow &amp; approvals</h2>
       <div id="ceo-broker-settings" hidden>
         <h2 id="approval-title" tabindex="-1">Approval profiles</h2>
-        <p class="muted" id="ceo-broker-help">Routine applies to new tasks only. Native approvals, task scope, file access and sandbox permissions remain unchanged. Unknown commands still ask.</p>
+        <p class="muted" id="ceo-broker-help">For MultiVision-supported coordination, Off asks for approval and On enables Auto-review only for eligible actions. Preferences apply to new tasks only; accepted tasks keep their settings. Native approval prompts and sandbox permissions remain runtime-managed and are not changed by these preferences. New scoped workflow retries, unknown actions and scope changes require review; previously approved legacy tasks retain their prior bounded retry terms.</p>
+        <p id="approval-effective" class="muted" role="status"></p>
+        <button id="enable-scoped-workflow" type="button" hidden>Enable scoped workflow Auto-review</button>
         <div class="capability-approval-profiles" aria-labelledby="approval-title" aria-describedby="ceo-broker-help">
-          <div class="approval-profile-row" data-approval-profile="read" hidden><div><strong>Read and report</strong><p id="approval-support-read" class="muted"></p></div><button type="button" id="approval-toggle-read" class="routine-switch" role="switch" aria-label="Routine for Read and report" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
-          <div class="approval-profile-row" data-approval-profile="edit" hidden><div><strong>Edit</strong><p id="approval-support-edit" class="muted"></p></div><button type="button" id="approval-toggle-edit" class="routine-switch" role="switch" aria-label="Routine for Edit" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
-          <div class="approval-profile-row" data-approval-profile="test" hidden><div><strong>Run checks</strong><p id="approval-support-test" class="muted"></p></div><button type="button" id="approval-toggle-test" class="routine-switch" role="switch" aria-label="Routine for Run checks" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
-          <div class="approval-profile-row" data-approval-profile="delegate"><div><strong>Delegate and collect</strong><p id="approval-support-delegate" class="muted"></p></div><button type="button" id="ceo-broker-toggle" class="routine-switch" role="switch" aria-label="Routine for Delegate and collect" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="read" hidden><div><strong>Read and report</strong><p id="approval-support-read" class="muted"></p></div><button type="button" id="approval-toggle-read" class="routine-switch" role="switch" aria-label="Auto-review for Read and report" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="edit" hidden><div><strong>Edit</strong><p id="approval-support-edit" class="muted"></p></div><button type="button" id="approval-toggle-edit" class="routine-switch" role="switch" aria-label="Auto-review for Edit" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="test" hidden><div><strong>Run checks</strong><p id="approval-support-test" class="muted"></p></div><button type="button" id="approval-toggle-test" class="routine-switch" role="switch" aria-label="Auto-review for Run checks" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
+          <div class="approval-profile-row" data-approval-profile="delegate"><div><strong>Delegate and collect</strong><p id="approval-support-delegate" class="muted"></p></div><button type="button" id="ceo-broker-toggle" class="routine-switch" role="switch" aria-label="Auto-review for Delegate and collect" aria-checked="false"><span class="routine-track" aria-hidden="true"></span><span class="routine-state" aria-hidden="true">Off</span></button></div>
         </div>
         <details id="routine-actions">
-          <summary>Routine worker actions <span class="muted" id="check-count"></span></summary>
-          <p>List workers, request a worker, check status, assign work, read reports, release a worker and decide handovers. Routine permits up to two eligible retries per task; further retries require owner review.</p>
+          <summary>Auto-review worker actions <span class="muted" id="check-count"></span></summary>
+          <p>Eligible initial coordination actions can be reviewed within the approved task scope. New scoped workflow retries, unknown actions and scope expansion require review; previously approved legacy tasks retain their prior bounded retry terms.</p>
           <fieldset id="capability-check-catalog" hidden><legend>Approved check commands</legend>
             <p class="muted" id="capability-check-help">These commands can run repository scripts in any approved project. Task scope and native approvals still apply.</p>
             <div id="capability-check-list" aria-describedby="capability-check-help"></div>

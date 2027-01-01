@@ -149,3 +149,20 @@ test('new reviewed workflow tools remain exact scoped names and never inherit th
  const prefix='mcp_servers.multivision_ceo.enabled_tools=',arg=calls[0].find(x=>x.startsWith(prefix));assert.ok(arg);assert.deepEqual(JSON.parse(arg.slice(prefix.length)),['workflow_summary','workflow_reserve_step','workflow_request_worker','workflow_dispatch_step','workflow_native_status','workflow_collect_step','workflow_release_worker']);
  assert.deepEqual(approval(calls[0]),[]);assert.ok(calls[0].includes('read-only'));assert.ok(!calls[0].includes('--dangerously-bypass-approvals-and-sandbox'));
 });
+
+test('new owner-approved workflow routine policy autoapproves only exact initial coordination, not retries, and preserves old pins',async t=>{
+ write(ceo);t.after(()=>write());const calls=[];t.mock.method(c,'herdr',async args=>{calls.push(args);return {result:{}};});
+ const policy=require('../src/config/capability-approvals.cjs');
+ const wf={...task,directoryWork:true,workflow:{schema:1,ledger:{plan:{taskId:task.id,fingerprint:'a'.repeat(64)}}},routineApprovalPlan:policy.initialPolicy(true)};
+ const scoped={...record,brokerMcp:{...record.brokerMcp,routineApprovals:true}};
+ await codex.start(scoped,30000,{brokerGrant:grant,task:wf,inventory:async()=>[]});
+ const approved=approval(calls[0]).filter(x=>x.endsWith('approval_mode="approve"'));assert.deepEqual(approved,[
+  'workflow_summary','workflow_reserve_initial_step','workflow_request_worker','workflow_dispatch_step','workflow_native_status','workflow_collect_step','workflow_release_worker'
+ ].map(name=>'mcp_servers.multivision_ceo.tools.'+name+'.approval_mode="approve"'));
+ assert.ok(!JSON.stringify(calls[0]).includes('approvals_reviewer'));
+ assert.ok(!approved.some(x=>x.includes('workflow_reserve_step')));assert.ok(approval(calls[0]).includes('mcp_servers.multivision_ceo.tools.workflow_reserve_step.approval_mode="prompt"'));
+ assert.ok(calls[0].includes('read-only'));
+ const previous={...wf,routineApprovalPlan:{...wf.routineApprovalPlan,schema:1}};
+ await codex.start(scoped,30000,{brokerGrant:grant,task:previous,inventory:async()=>[]});
+ assert.deepEqual(approval(calls[1]),[]);
+});

@@ -37,3 +37,30 @@ test('owner settings update is revisioned and can save future-launch settings wi
  const legacy=settings.applyCeoBrokerApprovals(file,{enabled:true,revision:changed.revision},state);
  assert.equal(legacy.enabled,true);assert.equal(settings.capabilityApprovalStatus(file,true).checks.find(x=>x.id==='npm-test').enabled,true);
 });
+
+test('existing Auto-review choices and accepted schema-1 pins survive unrelated settings saves; workflow scope needs explicit owner review',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'mv-scoped-routine-'));t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const file=path.join(dir,'organization.json'),previous={schema:1,profiles:{read:false,edit:false,test:false,delegate:true},enabledChecks:[]};
+ const task={id:'accepted',routineApprovalPlan:previous},state={sessions:{one:{tasks:[task]}}};
+ fs.writeFileSync(file,JSON.stringify({...cfg,capabilityApprovals:previous}));
+ let view=settings.capabilityApprovalStatus(file,true);
+ assert.deepEqual(view.effective,{native:'runtime-managed',coordination:'routine',workflow:'manual',workflowReviewAvailable:true});
+ const body={revision:view.revision,profiles:{...previous.profiles,test:true},enabledChecks:['npm-test']};
+ view=settings.applyCapabilityApprovals(file,body,state);
+ assert.equal(JSON.parse(fs.readFileSync(file)).capabilityApprovals.schema,1);
+ assert.equal(view.effective.workflow,'manual');
+ assert.throws(()=>settings.applyCapabilityApprovals(file,{...body,revision:view.revision,reviewScopedWorkflow:false},state),{status:400});
+ assert.throws(()=>settings.applyCapabilityApprovals(file,{...body,revision:view.revision,profiles:{...body.profiles,delegate:false},reviewScopedWorkflow:true},state),{status:422});
+ view=settings.applyCapabilityApprovals(file,{...body,revision:view.revision,reviewScopedWorkflow:true},state);
+ assert.equal(view.effective.workflow,'routine-limited');
+ assert.equal(view.effective.workflowReviewAvailable,false);
+ assert.equal(policy.workflowRoutineFor(task),false);
+ const pin=policy.plan(JSON.parse(fs.readFileSync(file)));
+ assert.equal(pin.schema,2);assert.equal(policy.workflowRoutineFor({routineApprovalPlan:pin}),true);
+ view=settings.applyCapabilityApprovals(file,{...body,revision:view.revision,profiles:{...body.profiles,delegate:false}},state);
+ assert.equal(view.effective.coordination,'manual');assert.equal(view.effective.workflow,'manual');
+ assert.deepEqual(task.routineApprovalPlan,previous);
+ assert.equal(policy.workflowRoutineFor({routineApprovalPlan:pin}),true);
+ assert.throws(()=>policy.initialPolicy(undefined),/explicit owner choice/);
+ assert.deepEqual(policy.initialPolicy(false),{schema:2,profiles:{read:false,edit:false,test:false,delegate:false},enabledChecks:[]});
+});

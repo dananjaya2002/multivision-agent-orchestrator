@@ -1182,6 +1182,7 @@ function isCapabilityApprovalSnapshot(value){
   value.checks.every(c=>typeof c.id==='string'&&typeof c.command==='string'&&typeof c.label==='string'&&typeof c.enabled==='boolean');
 }
 const enabledCheckIds=snapshot=>snapshot.checks.filter(c=>c.enabled).map(c=>c.id);
+const validApprovalEffective=value=>!!value&&value.native==='runtime-managed'&&['routine','manual'].includes(value.coordination)&&['routine-limited','manual'].includes(value.workflow)&&typeof value.workflowReviewAvailable==='boolean';
 const checkDraftDirty=()=>!!capabilityApprovals&&!!checkDraft&&JSON.stringify([...checkDraft].sort())!==JSON.stringify(enabledCheckIds(capabilityApprovals).sort());
 function setRoutineState(button,enabled){
  button.setAttribute('aria-checked',String(enabled));button.querySelector('.routine-state').textContent=enabled?'On':'Off';
@@ -1191,6 +1192,7 @@ function syncApprovalControls(){
  const disabled=busy||!available;
  for(const cap of Object.keys(approvalIds))get(approvalIds[cap]).disabled=disabled;
  get('ceo-broker-summary').disabled=disabled;
+ get('enable-scoped-workflow').disabled=disabled;
  for(const input of get('capability-check-list').querySelectorAll('input'))input.disabled=disabled;
  const dirty=checkDraftDirty();
  get('capability-check-save').disabled=disabled||!dirty;
@@ -1218,11 +1220,14 @@ function renderCapabilityApprovals({preserveDraft=false}={}){
   setRoutineState(get(approvalIds[cap]),snapshot?.profiles[cap]===true||!snapshot&&cap==='delegate'&&legacy?.enabled===true);
   const support=snapshot?.support?.[cap];
   get('approval-support-'+cap).textContent=snapshot?
-   (support==='unavailable'||typeof support!=='string'?'Runtime approval unavailable. Permission still required.':support):
-   cap==='delegate'?"Manage routine actions for this task's workers. Routine permits up to two eligible retries per task; further retries require owner review.":'';
+   (support==='unavailable'||typeof support!=='string'?'Runtime approval unavailable. Permission still required.':support.replace(/\bRoutine\b/g,'Auto-review').replace(/\broutine\b/g,'auto-review')):
+   cap==='delegate'?'Legacy worker coordination preference. Native prompts remain in effect.':'';
  }
+ const effective=validApprovalEffective(snapshot?.effective)?snapshot.effective:null;
+ get('approval-effective').textContent=effective?'Native approvals: runtime-managed. Coordination: '+(effective.coordination==='routine'?'Auto-review':'manual')+'. Workflow: '+(effective.workflow==='routine-limited'?'scoped Auto-review':'manual')+'.':'Effective runtime support is not available; native prompts remain managed by the runtime.';
+ get('enable-scoped-workflow').hidden=!(snapshot?.canChange&&effective?.workflowReviewAvailable===true);
  setRoutineState(get('ceo-broker-summary'),snapshot?.profiles.delegate===true||!snapshot&&legacy?.enabled===true);
- get('overview-routine').textContent='Routine workflow · '+(!exists?'Unavailable':snapshot?.profiles.delegate===true||!snapshot&&legacy?.enabled===true?'On':'Off');
+ get('overview-routine').textContent='Auto-review · '+(!exists?'Unavailable':snapshot?.profiles.delegate===true||!snapshot&&legacy?.enabled===true?'On':'Off');
  get('capability-check-catalog').hidden=!snapshot;
  if(snapshot){
   if(!preserveDraft||!checkDraft)checkDraft=new Set(enabledCheckIds(snapshot));
@@ -1246,13 +1251,13 @@ get('approval-settings-link').addEventListener('click',event=>{
  event.preventDefault();location.hash='#configuration';route();
  document.querySelector('[data-settings-view="automation"]').click();get('approval-title').focus();
 });
-const delegateReview='Automatically approve listing, requesting, assigning, checking and releasing workers, reading reports and deciding handovers. Routine permits up to two eligible retries per task; further retries require owner review.';
-async function saveCapabilityApprovalChange(reviewed,profiles,enabledChecks,status,{preserveDraft=false}={}){
+const delegateReview='Eligible coordination actions are reviewed within the approved task scope. New scoped workflow retries, unknown actions and scope expansion require review; previously approved legacy tasks retain their prior bounded retry terms.';
+async function saveCapabilityApprovalChange(reviewed,profiles,enabledChecks,status,{preserveDraft=false,reviewScopedWorkflow=false}={}){
  if(!capabilityApprovals||reviewed.revision!==capabilityApprovals.revision||busy)return;
  await run(async()=>{
   status.textContent='Saving approval preferences.';
   try{
-   const value=await read('/api/capability-approvals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:reviewed.revision,profiles,enabledChecks})});
+   const value=await read('/api/capability-approvals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:reviewed.revision,profiles,enabledChecks,...(reviewScopedWorkflow?{reviewScopedWorkflow:true}:{})})});
    if(!isCapabilityApprovalSnapshot(value))throw Error('Could not verify saved approvals. Refresh Settings.');
    capabilityApprovals=value;status.textContent='';
    notify(status===get('capability-check-status')?'Approved checks saved':'Approval preferences saved','success','Applies to new tasks only.');
@@ -1265,9 +1270,9 @@ async function toggleRoutine(cap,workflow=false){
  if(reviewed){
   if(!reviewed.canChange||busy)return;
   const enabled=!reviewed.profiles[cap],support=reviewed.support?.[cap];
-  const text=(enabled?'Enable':'Disable')+' Routine for '+approvalLabels[cap]+' across this installation? '+
+  const text=(enabled?'Enable':'Disable')+' Auto-review for '+approvalLabels[cap]+' across this installation? '+
    (cap==='delegate'&&enabled?delegateReview+' ':cap==='test'&&enabled?'Only explicitly approved check commands are eligible; repository scripts can run in any approved project. ':'')+
-   (enabled&&typeof support==='string'?'Current support: '+support+'. ':'')+
+   (enabled&&typeof support==='string'?'Current support: '+support.replace(/\bRoutine\b/g,'Auto-review').replace(/\broutine\b/g,'auto-review')+' ':'')+
    'Changes apply to new tasks on their next managed launch; already queued or running tasks keep their approvals. Native approvals, sandbox and task scope remain unchanged.';
   if(!await confirmReview(text))return;
   await saveCapabilityApprovalChange(reviewed,{...reviewed.profiles,[cap]:enabled},enabledCheckIds(reviewed),status,{preserveDraft:checkDraftDirty()});
@@ -1276,7 +1281,7 @@ async function toggleRoutine(cap,workflow=false){
  const legacy=settings?.ceoBrokerApprovals;
  if(approvalRequestKnown||cap!=='delegate'||!legacy?.canChange||busy)return;
  const enabled=!legacy.enabled;
- if(!await confirmReview((enabled?'Use Routine for future tasks across this installation? '+delegateReview:'Disable Routine for future tasks across this installation? Worker actions will use standard prompts.')+' File and shell permissions stay unchanged.'))return;
+ if(!await confirmReview((enabled?'Use legacy Auto-review for future tasks across this installation? Legacy evidence-tracked paths may approve up to two eligible retries; other retries require review.':'Disable Auto-review for future tasks across this installation? Worker actions will use standard prompts.')+' File and shell permissions stay unchanged.'))return;
  if(settings?.ceoBrokerApprovals?.revision!==legacy.revision||busy)return;
  await run(async()=>{
   status.textContent='Saving approval profile.';
@@ -1284,12 +1289,18 @@ async function toggleRoutine(cap,workflow=false){
    const result=await read('/api/ceo-broker-approvals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled,revision:legacy.revision})});
    settings.ceoBrokerApprovals={...legacy,enabled:result.enabled,revision:result.revision};
    status.textContent='';
-   notify(result.enabled?'Routine approvals enabled':'Standard prompts restored','success','Applies to new tasks only.');
+   notify(result.enabled?'Auto-review enabled':'Standard prompts restored','success','Applies to new tasks only.');
   }catch(error){const refreshed=await read('/api/config').catch(()=>null);settings.ceoBrokerApprovals=refreshed?.ceoBrokerApprovals??{...legacy,canChange:false};status.textContent=error.message;}
   finally{renderCapabilityApprovals();}
  });
 }
 get('ceo-broker-summary').addEventListener('click',()=>void toggleRoutine('delegate',true));
+get('enable-scoped-workflow').addEventListener('click',async()=>{
+ const reviewed=capabilityApprovals;
+ if(!reviewed?.canChange||!validApprovalEffective(reviewed.effective)||reviewed.effective.workflowReviewAvailable!==true||busy)return;
+ if(!await confirmReview('Enable scoped workflow Auto-review for future tasks? Only eligible initial actions within the approved workflow scope are covered. Retries, unknown actions and scope expansion still require review. Accepted tasks keep their existing settings. Native prompts and sandbox permissions remain managed by the runtime.'))return;
+ await saveCapabilityApprovalChange(reviewed,{...reviewed.profiles},enabledCheckIds(reviewed),get('ceo-broker-status'),{preserveDraft:checkDraftDirty(),reviewScopedWorkflow:true});
+});
 for(const cap of Object.keys(approvalIds))get(approvalIds[cap]).addEventListener('click',()=>void toggleRoutine(cap));
 get('capability-check-save').addEventListener('click',async()=>{
  const reviewed=capabilityApprovals;
@@ -2273,7 +2284,7 @@ function capabilityReviewScope(runtime,row){
     return 'MultiVision gives Codex one fixed MCP tool to read a disposable synthetic file, then verifies the exact result and clean exit. Herdr does not start.';
   if(row.executionPath==='direct')return (directCompatibilityScope[row.capability]||'This runs directly in the selected runtime.')+' Herdr does not start.';
   if(row.executionPath==='managed-coordinator'&&runtime==='opencode')
-    return 'This starts a fresh isolated Herdr session. The OpenCode coordinator delegates a synthetic text task to a Codex Note-taker using the scoped Routine broker. Codex is only its test specialist.';
+    return 'This starts a fresh isolated Herdr session. The OpenCode coordinator delegates a synthetic text task to a Codex Note-taker using scoped Auto-review. Codex is only its test specialist.';
   if(runtime==='codex'&&(row.capability==='read'||row.capability==='delegate'))
     return 'This starts a fresh isolated Herdr session and uses the separate Codex compatibility profile. It verifies the synthetic read, the actual worker report, and the worker exit.';
   return 'This runs a task using a disposable fixture and verifies the selected managed workflow in an isolated Herdr session.';
@@ -3195,7 +3206,7 @@ get('planned-run-form').addEventListener('submit',async event=>{
       get('planned-run-brief').readOnly=true;
       get('planned-run-review-text').textContent='Project: '+review.project+'. Members: '+
        review.members.map(member=>roleLabel(member.role)+' ('+displayModel(member.model)+')').join(', ')+
-       '. '+(review.approvalProfile==='Routine'?'Routine scoped coordination':'Standard worker prompts')+'. Native approvals remain unchanged. No shell, project file access, edits or tests are granted by this run.';
+       '. '+(review.approvalProfile==='Routine'?'Auto-review for scoped coordination':'Standard worker prompts')+'. Native approvals remain unchanged. No shell, project file access, edits or tests are granted by this run.';
       button.textContent='Start reviewed team';
       status.textContent='Review these details before starting.';
       return;

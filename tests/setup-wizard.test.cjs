@@ -301,3 +301,15 @@ test('unverified Herdr inventory explains why integration was deferred',async()=
  assert.match(lines.join('\n'),/Herdr integrations deferred/);
  assert.match(lines.join('\n'),/multivision init/);
 });
+
+test('fresh owner wizard preselects scoped Routine coordination only after review',async()=>{
+ for(const [answer,expected] of [['',true],['y',true],['n',false],[null,null]]){
+  const prompts=[],lines=[];
+  const result=await guidedSetup([],{reviewApprovalDefault:true,inspectRuntime:async()=>discovered('current'),inspectConnection:async()=>({mcp:'owned',hooks:'owned'}),
+   ask:async prompt=>{prompts.push(prompt);return answer;},write:text=>lines.push(text)});
+  assert.equal(result.completed,expected!==null);
+  if(expected!==null)assert.equal(result.routineCoordination,expected);
+  assert.match(prompts.at(-1),/\[Y\/n\]/);
+  assert.match(lines.join('\n'),/native.*manual/i);
+ }
+});
