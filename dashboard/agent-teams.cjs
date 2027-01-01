@@ -38,12 +38,13 @@ const starterTemplates=Object.freeze([
  {id:'demo-studio',name:'Product Delivery Team',description:'Two writers and an independent checker. Prefers reviewed mixed runtimes.',writers:2,checker:true}
 ]);
 function templates(current,cfg){
- const here=require('../src/tasks/directory-team-policy.cjs'),profiles=require('../src/config/capability-policy.cjs');
+ const here=require('../src/tasks/directory-team-policy.cjs'),profiles=require('../src/config/capability-policy.cjs'),coordinatorPolicy=require('../src/config/task-coordinator.cjs');
  const members=rosterAgents(cfg).filter(a=>{
   const native=cfg.agents.find(x=>x.role===a.legacyRole);
-  return profiles.supportsDirectoryRuntime(native)||require('../src/runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(cfg,a.legacyRole);
+  return profiles.supportsDirectoryRuntime(native)||a.requiredCapabilities.includes('delegate')&&coordinatorPolicy.eligible(native)||require('../src/runtimes/opencode-v2-managed.cjs').eligibleDirectoryEditor(cfg,a.legacyRole);
  });
- const coordinator=members.find(a=>a.requiredCapabilities.includes('delegate')&&a.legacyRole==='ceo');
+ const coordinators=members.filter(a=>a.requiredCapabilities.includes('delegate')&&coordinatorPolicy.eligible(cfg.agents.find(x=>x.role===a.legacyRole)));
+ const coordinator=coordinators.find(a=>a.legacyRole==='ceo')||(coordinators.length===1?coordinators[0]:null);
  const editors=members.filter(a=>a.requiredCapabilities.includes('edit')&&!a.requiredCapabilities.includes('delegate'))
   .sort((a,b)=>Number(b.runtime==='codex')-Number(a.runtime==='codex'));
  const checkers=members.filter(a=>a.runtime==='codex'&&a.requiredCapabilities.includes('test')&&!a.requiredCapabilities.includes('edit')&&!a.requiredCapabilities.includes('delegate'));
@@ -57,7 +58,7 @@ function templates(current,cfg){
     for(const second of alternatives){
      for(const verifier of checker?checkers:[null]){
       const candidate=[coordinator,first,second,verifier].filter(Boolean);
-      try{here.directoryPlan(cfg,[],{members:candidate.map(a=>({role:a.legacyRole}))});selected=candidate;break;}catch{}
+      try{here.directoryPlan(cfg,[],{members:candidate.map(a=>({role:a===coordinator?'ceo':a.legacyRole})),...(coordinator.legacyRole!=='ceo'?{coordinatorRole:coordinator.legacyRole}:{})});selected=candidate;break;}catch{}
      }
      if(selected)break;
     }

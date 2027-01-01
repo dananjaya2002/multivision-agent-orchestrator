@@ -204,3 +204,19 @@ test('any supported Codex team member can coordinate in its own task without cha
  assert.equal(task.directoryAgentPlan.ceo.id,lead.id);assert.throws(()=>require('../src/config/task-coordinator.cjs').forTask({...config,agents:config.agents.map(a=>a.role==='product-lead'?{...a,model:'changed'}:a)},task),/changed since directory approval/);
  assert.deepEqual(config,original);
 });
+
+test('starter development template uses a unique explicitly delegate-capable coordinator without a CEO-named agent',()=>{
+ const config={useModelOverrides:true,agents:[
+  {role:'lead',displayName:'Studio Lead',capability:'delegate',harness:'codex',model:'lead',effort:'low',instructions:'ceo.md'},
+  {role:'maker',capability:'edit',harness:'codex',model:'maker',effort:'low',instructions:'engineer.md'},
+  {role:'auditor',capability:'test',harness:'codex',model:'auditor',effort:'low',instructions:'qa.md'}
+ ]},state={},owner='fixture';
+ const view=plans.view(state,owner,config),lead=plans.rosterId('lead'),maker=plans.rosterId('maker'),auditor=plans.rosterId('auditor');
+ const development=view.templates.find(t=>t.id==='quick-build'),verify=view.templates.find(t=>t.id==='build-verify');
+ assert.equal(development.available,true);assert.equal(development.coordinator,lead);assert.deepEqual(development.members.map(a=>a.id),[lead,maker]);
+ assert.equal(verify.available,true);assert.deepEqual(verify.members.map(a=>a.id),[lead,maker,auditor]);
+ const saved=plans.save(state,owner,{action:'save-team',revision:view.revision,id:null,name:'Custom delivery',mode:'delegating',agents:development.members.map(a=>a.id),coordinator:development.coordinator},config);
+ assert.equal(saved.teams[0].directoryReady,true);assert.equal(saved.teams[0].eligibility,'not-verified'); // a compatible lane is not live proof
+ const ambiguous={...config,agents:[...config.agents,{...config.agents[0],role:'other-lead'}]};
+ assert.equal(plans.view({},owner,ambiguous).templates.find(t=>t.id==='quick-build').available,false);
+});

@@ -83,3 +83,45 @@ test('mixed native planning permits a single reviewed OpenCode editor only in th
  const unpinned=structuredClone(steps);delete unpinned[1].agentId;assert.throws(()=>a.assertNativePlan(plans.create({schema:1,steps:unpinned},p.authority),p.roster),/pin.*edit/i);
  const duplicate=structuredClone(steps);duplicate[1].agentId=writer;assert.throws(()=>a.assertNativePlan(plans.create({schema:1,steps:duplicate},p.authority),p.roster),/one.*OpenCode|OpenCode.*one/i);
 });
+
+test('an explicitly selected delegate-capable coordinator and editor work without CEO, Engineer or QA named agents',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),cfg=JSON.parse(original);
+ cfg.agents=[{role:'lead',displayName:'Delivery Lead',capability:'delegate',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'ceo.md',guidance:'Coordinate the reviewed goal'},
+  {role:'maker',displayName:'Content Maker',capability:'edit',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'engineer.md'}];
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(cfg));
+ try{
+  const owner=c.localOwnerId(),catalog=require('../src/config/team-catalog.cjs'),lead=catalog.rosterId('lead'),maker=catalog.rosterId('maker'),teamId='abcd1234abcd1234';
+  await c.withState(state=>{state.dashboardAgentPlans={...state.dashboardAgentPlans,[owner]:{agents:[],teams:[{id:teamId,name:'Content team',mode:'delegating',agents:[lead,maker],coordinator:lead}],defaultTeamEnabled:false}};});
+  const folder=path.join(root,'no-legacy-role-names');fs.mkdirSync(folder);const id='workflow_no_legacy_roles_123';await manager.registerSession({session_id:id,cwd:folder});
+  const accepted=await here.workHere(id,'Write the bounded owner-reviewed example content.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),[],teamId);
+  assert.equal(accepted.state,'queued');const state=c.readState(),task=state.sessions[id].tasks[0],authority=a.derive(state,id,accepted.task_id,c.config(),owner);
+  assert.equal(authority.coordinatorId,lead);assert.deepEqual(authority.members,[{id:maker,capabilities:['edit']}]);assert.deepEqual(authority.requiredCapabilities,['edit']);assert.deepEqual(authority.allowedCapabilities,['edit','read']);
+  assert.equal(task.taskScope.testing,false);assert.equal(task.directoryAgentPlan.ceo.id,lead);assert.equal(task.directoryAgentPlan.maker.id,maker);assert.ok(!task.directoryAgentPlan.qa&&!task.directoryAgentPlan.engineer);
+  const plan=plans.create({schema:1,steps:[{id:'write',goal:'Write the approved example',capability:'edit',agentId:maker,dependsOn:[]}]},authority);assert.equal(plan.steps.length,1);
+  assert.throws(()=>plans.create({schema:1,steps:[{id:'check',goal:'Run unapproved checks',capability:'test',dependsOn:[]}]},authority));
+  const renamed=structuredClone(cfg);renamed.agents[0].displayName='New lead';renamed.agents[1].displayName='New maker';assert.deepEqual(a.derive(state,id,accepted.task_id,renamed,owner),authority);
+  const changed=structuredClone(cfg);changed.agents[0].model='different';assert.throws(()=>a.derive(state,id,accepted.task_id,changed,owner));
+  assert.equal(c.config().agents.some(x=>x.role==='ceo'),false); // transport alias must never rewrite owner configuration
+ }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
+});
+test('custom verifier is required only by the reviewed objective and cannot be replaced by the writer',async()=>{
+ const original=fs.readFileSync(process.env.HSO_CONFIG,'utf8'),cfg=JSON.parse(original);
+ cfg.agents=[{role:'lead',capability:'delegate',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'ceo.md'},
+  {role:'maker',capability:'edit',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'engineer.md'},
+  {role:'auditor',capability:'test',harness:'codex',model:'choose-with-codex',effort:'low',instructions:'qa.md'}];
+ fs.writeFileSync(process.env.HSO_CONFIG,JSON.stringify(cfg));
+ try{
+  const owner=c.localOwnerId(),catalog=require('../src/config/team-catalog.cjs'),lead=catalog.rosterId('lead'),maker=catalog.rosterId('maker'),auditor=catalog.rosterId('auditor'),teamId='abcd4321abcd4321';
+  await c.withState(state=>{state.dashboardAgentPlans={...state.dashboardAgentPlans,[owner]:{agents:[],teams:[{id:teamId,name:'Verified team',mode:'delegating',agents:[lead,maker,auditor],coordinator:lead}],defaultTeamEnabled:false}};});
+  for(const required of [[],[auditor]]){
+   const verify=required.length!==0,folder=path.join(root,verify?'custom-required-verifier':'custom-optional-verifier');fs.mkdirSync(folder);const id=verify?'workflow_custom_required_123':'workflow_custom_optional_123';await manager.registerSession({session_id:id,cwd:folder});
+   const accepted=await here.workHere(id,'Create the owner-reviewed example content.',async()=>true,async()=>({account:'connected',models:[{id:'choose-with-codex'}]}),required,teamId);
+   const state=c.readState(),task=state.sessions[id].tasks[0],authority=a.derive(state,id,accepted.task_id,c.config(),owner);assert.equal(task.taskScope.testing_role,'auditor');assert.deepEqual(authority.requiredCapabilities,verify?['edit','test']:['edit']);
+   const edit={id:'edit',goal:'Write the example',capability:'edit',agentId:maker,dependsOn:[]},check={id:'check',goal:'Check the example',capability:'test',agentId:auditor,dependsOn:['edit']};
+   if(verify)assert.throws(()=>plans.create({schema:1,steps:[edit]},authority),/omits a required capability/);else assert.doesNotThrow(()=>plans.create({schema:1,steps:[edit]},authority));
+   assert.doesNotThrow(()=>plans.create({schema:1,steps:[edit,check]},authority));
+   assert.throws(()=>plans.create({schema:1,steps:[edit,{...check,agentId:maker}]},authority),/No eligible specialist/);
+   const changed=structuredClone(cfg);changed.agents.find(x=>x.role==='auditor').capability='read';assert.throws(()=>a.derive(state,id,accepted.task_id,changed,owner));
+  }
+ }finally{fs.writeFileSync(process.env.HSO_CONFIG,original);}
+});
