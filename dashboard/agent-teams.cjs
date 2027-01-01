@@ -18,16 +18,17 @@ function proof(evidence,query){
  const value=evidence(query);
  return {lastPass:!!value?.lastPass,latest:['passed','failed'].includes(value?.latestAttempt?.result)?value.latestAttempt.result:null};
 }
-function evaluate(agent,cfg,evidence){
+function evaluate(agent,cfg,evidence,runtimeEvidence){
  const linked=(cfg?.agents||[]).find(row=>row.role===agent.legacyRole);
  const exactAssignment=!!linked&&(linked.harness||'codex')===agent.runtime&&linked.model===agent.model;
  const checks=agent.requiredCapabilities.map(capability=>{
   const query={runtime:agent.runtime,model:agent.model,capability};
-  const direct=proof(evidence,{...query,executionPath:'direct',role:agent.legacyRole});
   const permission=exactAssignment&&permissionFor(linked,capability);
+  const direct=permission?proof(evidence,{...query,executionPath:'direct',role:linked.role,profileIdentity:identity(linked)}):{lastPass:false,latest:null};
   const executionPath=capability==='delegate'?'managed-coordinator':'managed-worker';
   const managed=permission?proof(evidence,{...query,executionPath,role:linked.role,profileIdentity:identity(linked)}):{lastPass:false,latest:null};
-  return {capability,permission:permission?'existing-profile':'not-established',executionPath,direct,managed,
+  const runtimeDiagnostics={direct:proof(runtimeEvidence,{...query,executionPath:'direct'}),managed:proof(runtimeEvidence,{...query,executionPath})};
+  return {capability,permission:permission?'existing-profile':'not-established',executionPath,direct,managed,runtimeDiagnostics,
    eligible:permission&&managed.lastPass&&managed.latest!=='failed'};
  });
  return {...agent,checks,exactAssignment,canCoordinate:exactAssignment&&JSON.stringify([...agent.requiredCapabilities].sort())===JSON.stringify([...require('../src/config/capability-policy.cjs').capabilitiesFor(linked)].sort())&&require('../src/config/task-coordinator.cjs').eligible(linked),eligible:checks.every(row=>row.eligible)};
@@ -73,8 +74,8 @@ function templates(current,cfg){
    members:(selected||[]).map(a=>({id:a.id,name:a.name,runtime:a.runtime,model:a.model,capabilities:a.requiredCapabilities}))};
  });
 }
-function view(state,owner,cfg,{canEdit=false,evidence}={}){
- const current=snapshot(state,owner),all=combined(current,cfg).map(a=>evaluate(a,cfg,evidence));
+function view(state,owner,cfg,{canEdit=false,evidence,runtimeEvidence}={}){
+ const current=snapshot(state,owner),all=combined(current,cfg).map(a=>evaluate(a,cfg,evidence,runtimeEvidence));
  const agents=all.filter(a=>!a.builtIn),built=all.filter(a=>a.builtIn);
  const teams=current.teams.map(team=>{
   const members=team.agents.map(id=>all.find(agent=>agent.id===id));
@@ -91,7 +92,7 @@ function view(state,owner,cfg,{canEdit=false,evidence}={}){
  return {revision:currentRevision(current,cfg),canEdit:canEdit===true,agents,rosterAgents:built,defaultTeam,teams,roster:roster(cfg),
   capabilities:Object.entries(labels).map(([id,label])=>({id,label})),templates:templates(current,cfg),routing:'planning-only'};
 }
-function save(state,owner,input,cfg,{evidence}={}){
+function save(state,owner,input,cfg,{evidence,runtimeEvidence}={}){
  const current=snapshot(state,owner);
  if(!input||input.revision!==currentRevision(current,cfg))throw failure('Agent and team plans changed. Refresh and review again.',409);
  if(input.action==='apply-template'){
@@ -100,7 +101,7 @@ function save(state,owner,input,cfg,{evidence}={}){
   if(!choice)throw failure('Unknown starter team template.',404);
   if(!choice.available)throw failure(choice.reason||'Template unavailable.',409);
   return save(state,owner,{action:'save-team',revision:input.revision,id:null,name:choice.name,mode:'delegating',
-   agents:choice.members.map(a=>a.id),coordinator:choice.coordinator},cfg,{evidence});
+   agents:choice.members.map(a=>a.id),coordinator:choice.coordinator},cfg,{evidence,runtimeEvidence});
  }
  const existingId=input.id!==null;
  if(existingId&&!validId(input.id))throw failure('Choose a valid saved plan.');
@@ -152,7 +153,7 @@ function save(state,owner,input,cfg,{evidence}={}){
  }else throw failure('Unknown planning action.');
  state.dashboardAgentPlans??=Object.create(null);
  state.dashboardAgentPlans[owner]=current;
- return view(state,owner,cfg,{canEdit:true,evidence});
+ return view(state,owner,cfg,{canEdit:true,evidence,runtimeEvidence});
 }
 function select(state,owner,teamId,cfg){
  const current=snapshot(state,owner),matches=current.teams.filter(team=>team.id===teamId);

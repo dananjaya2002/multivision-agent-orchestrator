@@ -224,4 +224,12 @@ test('saved research team is compatible for read-only inspection even without a 
  const config={useModelOverrides:true,agents:[{role:'lead',capability:'delegate',harness:'codex',model:'lead',effort:'low',instructions:'ceo.md'},{role:'investigator',capability:'read',harness:'codex',model:'reader',effort:'low',instructions:'notetaker.md'}]},state={},owner='fixture',lead=plans.rosterId('lead'),reader=plans.rosterId('investigator');
  const saved=plans.save(state,owner,{action:'save-team',revision:plans.view(state,owner,config).revision,id:null,name:'Research group',mode:'delegating',agents:[lead,reader],coordinator:lead},config);
  assert.equal(saved.teams[0].directoryReady,false);assert.equal(saved.teams[0].readOnlyReady,true);assert.equal(saved.teams[0].eligibility,'not-verified');
+});test('fixed runtime diagnostic passes are distinct from exact role profile evidence',()=>{
+ const state={},fixedRuntime=query=>({lastPass:{result:'passed'},latestAttempt:{result:'passed'}});
+ const shown=plans.view(state,'fixture',cfg,{runtimeEvidence:fixedRuntime});
+ const row=shown.rosterAgents.find(x=>x.legacyRole==='notetaker').checks[0];
+ assert.deepEqual(row.runtimeDiagnostics,{direct:{lastPass:true,latest:'passed'},managed:{lastPass:true,latest:'passed'}});
+ assert.deepEqual(row.managed,{lastPass:false,latest:null});
+ assert.equal(row.eligible,false);
+ assert.equal(shown.rosterAgents.find(x=>x.legacyRole==='notetaker').eligible,false);
 });

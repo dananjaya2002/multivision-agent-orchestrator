@@ -425,8 +425,8 @@ test('Your Team is a collapsible tree of reusable agents with readable light and
   await checkLayout('#planned-team-list','team-model-labels');
   const info=web.getByRole('button',{name:'Details for Note-taker'});
   await info.click();
-  assert.deepEqual(await page.locator('#agent-info-fields dt').allTextContents(),['Runtime','Model','Capabilities']);
-  assert.deepEqual(await page.locator('#agent-info-fields dd').allTextContents(),['Codex CLI',longModel,'Read and report']);
+  assert.deepEqual(await page.locator('#agent-info-fields dt').allTextContents(),['Runtime','Model','Capabilities','Read and report — Runtime diagnostic','Read and report — Configured agent verification','Evidence note']);
+  assert.deepEqual(await page.locator('#agent-info-fields dd').allTextContents(),['Codex CLI',longModel,'Read and report','Direct: Not verified · Managed: Not verified','Direct: Not verified · Managed: Not verified · Not eligible','Runtime diagnostics use synthetic tests; they do not verify this configured agent or grant capabilities.']);
   await checkLayout('#agent-info','agent-details');
   await page.locator('#agent-info button').click();
   assert.ok(await info.evaluate(el=>document.activeElement===el));

@@ -55,3 +55,16 @@ test('configuration reader module loads independently of runtime adapters and th
  const result=spawnSync(process.execPath,['-e',script],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',windowsHide:true,timeout:10000});
  assert.ifError(result.error);assert.equal(result.status,0,result.stderr);
 });
+test('configuration rejects every protected enabled MCP and preserves exact false keys in legacy selected mode',t=>{
+ const {file,write}=fixture(t),r=legacy.createOrganizationConfig(file),reserved=require('../src/config/owner-mcp.cjs').PROTECTED_MCP_NAMES;
+ const engineer={role:'engineer',harness:'codex',model:'fixture',effort:'low',mcpSelectionOnly:true};
+ for(const name of reserved){
+  write([ceo,{...engineer,mcpServers:{[name]:true}}]);assert.throws(()=>r.config(),/reserved/);
+ }
+ const mcpServers={...Object.fromEntries(reserved.map(name=>[name,false])),playwright:true};
+ write([ceo,{...engineer,mcpServers}]);assert.deepEqual(r.roleForName('engineer').mcpServers,mcpServers);
+ const capabilities=require('../src/config/capability-policy.cjs');
+ assert.deepEqual(capabilities.capabilitiesFor(r.roleForName('engineer')),['edit']);
+ assert.equal(capabilities.brokerDecision(r.roleForName('engineer'),'delegate'),'block');
+ assert.equal(capabilities.identity(r.roleForName('engineer')),capabilities.identity({...engineer,mcpServers}));
+});

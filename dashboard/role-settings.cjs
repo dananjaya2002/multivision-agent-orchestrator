@@ -3,8 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const {validManagedModel}=require('./connections/connection-models.cjs');
-const {OWNER_MCP_NAMES,isOwnerMcpServer}=require('../src/config/owner-mcp.cjs');
-const protectedNames=new Set([...OWNER_MCP_NAMES,'multivision_ceo']);
+const {isProtectedMcpServer,selectedProtectedMcp}=require('../src/config/owner-mcp.cjs');
+
 const EFFORTS = ['low','medium','high','xhigh'];
 const active = new Set(['queued','starting','running','awaiting_report','awaiting_owner_approval']);
 const version = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -27,7 +27,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
     throw failure(400,'Provide one role, a valid model ID and effort, and the reviewed version.');
   const selected=body.selectedMcpServers;
   if (Object.hasOwn(body,'selectedMcpServers') && (!Array.isArray(selected) || selected.length>256 ||
-      selected.some(name=>typeof name!=='string' || !/^[A-Za-z0-9_-]{1,160}$/.test(name) || protectedNames.has(name)) ||
+      selected.some(name=>typeof name!=='string' || !/^[A-Za-z0-9_-]{1,160}$/.test(name) || isProtectedMcpServer(name)) ||
       new Set(selected).size!==selected.length)) throw failure(400,'Select valid MCP servers from the refreshed list.');
   exactFile(file);
   const before = fs.readFileSync(file);
@@ -35,6 +35,7 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
   const config = JSON.parse(before.toString('utf8'));
   const roles = config.agents.filter(role=>role.role===body.role);
   const role=roles[0],harness=role?.harness||'codex';
+  if(selectedProtectedMcp(role?.mcpServers))throw failure(409,'This role has a protected MultiVision assignment. Use the owner configuration to review it.');
   if(roles.length!==1||config.useModelOverrides!==true)
     throw failure(409,'This role must have model overrides enabled.');
   if(harness==='opencode'){
@@ -81,26 +82,27 @@ function apply(file, body, {models=[], openCodeModels=[], state, inventory}) {
   if(Object.hasOwn(body,'mcpOverrides')){
     const overrides=body.mcpOverrides;
     if(selected||!overrides||typeof overrides!=='object'||Array.isArray(overrides)||Object.keys(overrides).length>256||
-       Object.entries(overrides).some(([name,value])=>!(/^[A-Za-z0-9_-]{1,160}$/.test(name))||protectedNames.has(name)||typeof value!=='boolean'))
+       Object.entries(overrides).some(([name,value])=>!(/^[A-Za-z0-9_-]{1,160}$/.test(name))||isProtectedMcpServer(name)||typeof value!=='boolean'))
       throw failure(400,'Provide a valid set of non-protected MCP overrides.');
     if(role.mcpSelectionOnly===true)throw failure(409,'Legacy MCP selection requires explicit migration in the owner configuration.');
     if(!Array.isArray(inventory))throw failure(503,'Could not verify the Codex MCP inventory. No settings were changed.');
     const names=new Set(inventory.map(server=>server.name));
     if(Object.keys(overrides).some(name=>!names.has(name)))throw failure(409,'An MCP server is no longer registered. Refresh and review the draft.');
     const prior=role.mcpServers||{};
-    const next={...Object.fromEntries(Object.entries(prior).filter(([name])=>protectedNames.has(name)||!names.has(name))),...overrides};
+    const next={...Object.fromEntries(Object.entries(prior).filter(([name])=>isProtectedMcpServer(name)||!names.has(name))),...overrides};
     mcpChanged=Object.keys(next).length!==Object.keys(prior).length||Object.entries(next).some(([name,value])=>!Object.hasOwn(prior,name)||prior[name]!==value);
     if(mcpChanged)role.mcpServers=next;
   }
   if (selected) {
     if (!Array.isArray(inventory)) throw failure(503,'Could not verify the Codex MCP list. No settings were changed.');
-    if (OWNER_MCP_NAMES.some(name=>role.mcpServers?.[name]===true)) throw failure(409,'This role has a protected MultiVision assignment. Use the owner configuration to review it.');
+    if (selectedProtectedMcp(role.mcpServers)) throw failure(409,'This role has a protected MultiVision assignment. Use the owner configuration to review it.');
     const names=new Set(inventory.map(server=>server.name));
     if (selected.some(name=>!names.has(name))) throw failure(409,'The Codex MCP list changed. Refresh it, save the draft, and review again.');
-    mcpChanged=role.mcpSelectionOnly!==true || Object.keys(role.mcpServers||{}).length!==selected.length ||
-      selected.some(name=>!Object.hasOwn(role.mcpServers||{},name) || role.mcpServers[name]!==true);
+    const retained=Object.fromEntries(Object.entries(role.mcpServers||{}).filter(([name,value])=>isProtectedMcpServer(name)&&value===false));
+      const prior=role.mcpServers||{},next={...retained,...Object.fromEntries([...selected].sort().map(name=>[name,true]))};
+    mcpChanged=role.mcpSelectionOnly!==true||Object.keys(prior).length!==Object.keys(next).length||Object.entries(next).some(([name,value])=>prior[name]!==value);
     role.mcpSelectionOnly=true;
-    role.mcpServers=Object.fromEntries([...selected].sort().map(name=>[name,true]));
+    role.mcpServers=next;
   }
   if (!mcpChanged && !profileChanged && role.model===body.model && role.effort===body.effort) return { changed:false, revision:body.revision };
   role.model=body.model;
@@ -251,8 +253,8 @@ function canRestoreCodex(role){
   ['appsEnabled','mcpSelectionOnly','ceoBrokerMcp','ceoBrokerRoutineApprovals'].every(k=>!Object.hasOwn(a,k)||typeof a[k]==='boolean')&&
   (isCap(role,'delegate')||!a.ceoBrokerMcp&&!a.ceoBrokerRoutineApprovals)&&
   (!Object.hasOwn(a,'mcpServers')||!!a.mcpServers&&typeof a.mcpServers==='object'&&!Array.isArray(a.mcpServers)&&
-   Object.entries(a.mcpServers).every(([key,value])=>/^[a-zA-Z0-9_-]+$/.test(key)&&key!=='multivision_ceo'&&typeof value==='boolean'))&&
-  (a.mcpSelectionOnly!==true||a.mcpServers&&Object.entries(a.mcpServers).every(([key,value])=>!isOwnerMcpServer(key)&&value===true));
+   Object.entries(a.mcpServers).every(([key,value])=>/^[a-zA-Z0-9_-]+$/.test(key)&&typeof value==='boolean'&&!(value===true&&isProtectedMcpServer(key))))&&
+  (a.mcpSelectionOnly!==true||a.mcpServers&&Object.entries(a.mcpServers).every(([key,value])=>value===true&&!isProtectedMcpServer(key)||value===false&&isProtectedMcpServer(key)));
 }
 function validGuidance(value){
  return typeof value==='string'&&value.length<=1600&&!/[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]/.test(value)&&!/[\r](?!\n)/.test(value);

@@ -320,6 +320,9 @@ async function ensureAgent(sid,role,cwd,taskMode='read_only') {
     await saveAgent(sid,role,rec);
     options={...options,brokerGrant,task:currentTask};
    }
+   // A Codex receipt-only reporting tool requires the exact approved directory
+   // task even when no coordinator broker exists (e.g. a solo editor).
+   if(rec.reportTool===true&&adapter.id==='codex')options={...options,task:currentTask};
    return rec.resumeSessionId?adapter.resume(rec,startupTimeoutMs,options):adapter.start(rec,startupTimeoutMs,options);
   },
   {maxSamples:Math.ceil(startupTimeoutMs/3000)+1,

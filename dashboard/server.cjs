@@ -11,7 +11,7 @@ const common = require('../src/common.cjs');
 const { config, projectForKey, withState, LOCAL_CONFIG_PATH } = common;
 const { describeRoles } = require('./role-display.cjs');
 const roleSettings = require('./role-settings.cjs');
-const { describeRoleCompatibility, isDirectReader } = require('./connections/role-compatibility.cjs');
+const { describeRoleCompatibility, directRoleCapability } = require('./connections/role-compatibility.cjs');
 const latestCapabilityBindings=new Map();
 const currentCapabilityBinding=(runtime,model)=>latestCapabilityBindings.get(runtime)?.[model]??null;
 function withRoleCompatibility(cfg,provider,checkedAt,canRunDirectRead=false){
@@ -1035,9 +1035,9 @@ const server = http.createServer(async (request, response) => {
       const enrollment=agentAccess(),cfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
       if(!canRunRoleTests(enrollment,cfg))return reply({error:'A connected local owner dashboard is required.'},403);
       const owner=common.localOwnerId(),teams=require('./agent-teams.cjs'),checks=require('./connections/capability-compatibility.cjs');
-      const evidence=state=>input=>{
+      const runtimeEvidence=state=>input=>{
         const target=checks.targetCapability({...input,runtimeFingerprint:currentCapabilityBinding(input.runtime,input.model)});
-        if(!target||input.executionPath!=='direct'&&input.profileIdentity!==target.profileIdentity)return null;
+        if(!target)return null;
         const proof=checks.lookupCapabilityEvidence(state,owner,target);
         return proof?{lastPass:proof.lastPass,latestAttempt:proof.latest}:null;
       };
@@ -1049,7 +1049,7 @@ const server = http.createServer(async (request, response) => {
       try{
         if(request.method==='GET'){
           const state=common.readState();
-          return reply(present(state,cfg,teams.view(state,owner,cfg,{canEdit:true,evidence:evidence(state)})));
+          return reply(present(state,cfg,teams.view(state,owner,cfg,{canEdit:true,runtimeEvidence:runtimeEvidence(state)})));
         }
         const body=await readJson(request);
         const result=await withState(state=>{
@@ -1057,7 +1057,7 @@ const server = http.createServer(async (request, response) => {
           if(!sameAgentAccess(current,enrollment)||!canRunRoleTests(current,cfg))throw Object.assign(new Error('Dashboard access changed.'),{status:403});
           const latestCfg=ownerMode==='unbound'?require('../src/setup/config-readiness.cjs').configOrUninitialized(common):config();
           if(!latestCfg)throw Object.assign(new Error('The roster changed. Reopen Team Management.'),{status:409});
-          return present(state,latestCfg,teams.save(state,owner,body,latestCfg,{evidence:evidence(state)}));
+          return present(state,latestCfg,teams.save(state,owner,body,latestCfg,{runtimeEvidence:runtimeEvidence(state)}));
         });
         return reply(result);
       }catch(error){
@@ -1159,43 +1159,43 @@ const server = http.createServer(async (request, response) => {
       const records=state=>Array.isArray(state.dashboardDirectRoleTests)?state.dashboardDirectRoleTests:[];
       const belongs=record=>record.ownerId===ownerId;
       const running=record=>!record.finishedAt&&record.deadline>Date.now();
-      function target(role,runtime){
-        const rehearsal=require('../src/setup/ceo-rehearsal.cjs');
-        const agent=cfg.agents.find(a=>a.role===role);
-        if(!agent)return null;
+      function target(role,runtime,capability){
+        const matches=cfg.agents.filter(a=>a.role===role),agent=matches.length===1?matches[0]:null;
+        const workflow=directRoleCapability(agent,runtime,capability);
+        if(!workflow)return null;
         if(runtime==='codex'){
-          if(isDirectReader(agent))return {agent,workflow:'read',fixture:'text',version:codexProbe.VERSION,run:codexProbe.runDirectCodexText};
-          const permission=profiles.resolve(agent),work=require('../src/runtimes/codex-direct-work.cjs');
-          if(role==='engineer'&&permission==='engineer')return {agent,workflow:'edit',fixture:'codex-edit',version:work.VERSION,run:work.runDirectCodexEdit};
-          if(role==='qa'&&permission==='qa')return {agent,workflow:'test',fixture:'codex-test',version:work.VERSION,run:work.runDirectCodexQa};
+          if(workflow==='read')return {agent,workflow,fixture:'text',version:codexProbe.VERSION,run:codexProbe.runDirectCodexText};
+          const work=require('../src/runtimes/codex-direct-work.cjs');
+          if(workflow==='edit')return {agent,workflow,fixture:'codex-edit',version:work.VERSION,run:work.runDirectCodexEdit};
+          if(workflow==='test')return {agent,workflow,fixture:'codex-test',version:work.VERSION,run:work.runDirectCodexQa};
           return null;
         }
-        if(isDirectReader(agent))return {agent,workflow:'read',version:pilot.VERSION,run:pilot.runDirectReadProbe};
-        const permission=profiles.resolve(agent);
-        if(role==='ceo'&&permission==='ceo'&&process.platform==='win32'&&typeof rehearsal.runDashboardProbe==='function')
-          return {agent,workflow:'delegate',version:'ceo-rehearsal-v1',model:pilot.MODEL,run:rehearsal.runDashboardProbe};
-        if(role==='engineer'&&permission==='engineer')return {agent,workflow:'edit',version:pilot.VERSION,run:pilot.runDirectEditProbe};
-        if(role==='qa'&&permission==='qa')return {agent,workflow:'test',version:pilot.VERSION,run:pilot.runDirectQaProbe};
+        if(workflow==='read')return {agent,workflow,version:pilot.VERSION,run:pilot.runDirectReadProbe};
+        const rehearsal=require('../src/setup/ceo-rehearsal.cjs');
+        if(workflow==='delegate'&&process.platform==='win32'&&typeof rehearsal.runDashboardProbe==='function')
+          return {agent,workflow,version:'ceo-rehearsal-v1',model:pilot.MODEL,run:rehearsal.runDashboardProbe};
+        if(workflow==='edit')return {agent,workflow,version:pilot.VERSION,run:pilot.runDirectEditProbe};
+        if(workflow==='test')return {agent,workflow,version:pilot.VERSION,run:pilot.runDirectQaProbe};
         return null;
       }
       if(request.method==='GET'){
         return reply({tests:records(common.readState()).filter(belongs).flatMap(record=>{
           const runtime=record.runtime??'opencode';
           if(!['codex','opencode'].includes(runtime))return [];
-          const selected=target(record.role,runtime);
+          const selected=target(record.role,runtime,record.workflow??'read');
           if(!selected||typeof selected.run!=='function'||selected.model&&selected.model!==record.model||profiles.identity(selected.agent)!==record.profileIdentity||record.version!==selected.version||
             selected.workflow!==(record.workflow??'read'))return [];
-          return [{role:record.role,runtime,model:record.model,workflow:selected.workflow,scope:'direct',taskId:record.taskId,
+          return [{role:record.role,runtime,model:record.model,workflow:selected.workflow,capability:selected.workflow,scope:'direct',taskId:record.taskId,
             result:record.result??null,running:running(record),reason:record.reason||
             (!record.finishedAt&&!running(record)?'The diagnostic ended without a verified result.':undefined)}];
         })});
       }
       const body=await readJson(request);
       const keys=body&&typeof body==='object'&&!Array.isArray(body)?Object.keys(body).sort().join(','):'';
-      const runtime=keys==='model,role'?'opencode':keys==='model,role,runtime'?body.runtime:null;
-      if(!['codex','opencode'].includes(runtime)||typeof body.role!=='string'||!(runtime==='codex'?codexProbe.validModel(body.model):valid(body.model)))
+      const runtime=keys==='model,role'?'opencode':['model,role,runtime','capability,model,role,runtime'].includes(keys)?body.runtime:null;
+      if(!['codex','opencode'].includes(runtime)||typeof body.role!=='string'||Object.hasOwn(body,'capability')&&!profiles.CAPABILITIES.includes(body.capability)||!(runtime==='codex'?codexProbe.validModel(body.model):valid(body.model)))
         return reply({error:'Choose a reported model and an eligible role.'},400);
-      const selected=target(body.role,runtime);
+      const selected=target(body.role,runtime,body.capability);
       if(!selected||typeof selected.run!=='function')return reply({error:'This role has no approved isolated diagnostic.'},409);
       const {agent,workflow,run,version,fixture=workflow}=selected;
       if(selected.model&&selected.model!==body.model)return reply({error:'Choose the reviewed local OpenCode model for this rehearsal.'},409);
@@ -1212,7 +1212,7 @@ const server = http.createServer(async (request, response) => {
         const active=records(state);
         if(require('./connections/compatibility-batch.cjs').busy(state)||active.some(row=>belongs(row)&&running(row))||require('./connections/capability-compatibility.cjs').records(state)
           .some(row=>row.ownerId===ownerId&&require('./connections/capability-compatibility.cjs').running(row.latest)))return false;
-        state.dashboardDirectRoleTests=[...active.filter(row=>!(belongs(row)&&row.role===record.role&&row.model===record.model&&(row.runtime??'opencode')===runtime)),record].slice(-256);
+        state.dashboardDirectRoleTests=[...active.filter(row=>!(belongs(row)&&row.role===record.role&&row.model===record.model&&(row.runtime??'opencode')===runtime&&(row.workflow??'read')===workflow)),record].slice(-256);
         return true;
       });
       if(!reserved)return reply({error:'A role diagnostic is already running.'},409);

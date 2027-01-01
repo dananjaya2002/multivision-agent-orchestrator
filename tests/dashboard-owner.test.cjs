@@ -331,6 +331,31 @@ test('owner dashboard starts without prompts, reuses access and protects browser
  assert.ok((await (await getSettings(testPath)).json()).tests.some(row=>row.runtime==='opencode'&&row.taskId===probeId));
  assert.equal(fs.readFileSync(path.join(project,'probe.txt'),'utf8'),'read-only dashboard fixture');
 
+ // A custom multi-capability roster member uses the same isolated probes;
+ // selecting one check must never overwrite its other capability receipt.
+ const originalRoleBytes=fs.readFileSync(config);
+ try{
+  const custom=JSON.parse(originalRoleBytes.toString('utf8'));
+  custom.agents.push({role:'fixture-custom',harness:'codex',model:'gpt-fixture',effort:'low',instructions:'notetaker.md',capability:'read',capabilities:['read','test']});
+  fs.writeFileSync(config,JSON.stringify(custom));
+  const selection={runtime:'opencode',model,role:'fixture-custom'};
+  assert.equal((await setSettings(testPath,selection)).status,409);
+  assert.equal((await setSettings(testPath,{...selection,capability:'delegate'})).status,409);
+  assert.equal((await setSettings(testPath,{...selection,capability:'unknown'})).status,400);
+  for(const [capability,result] of [['read','passed'],['test','failed']]){
+   const accepted=await setSettings(testPath,{...selection,capability});
+   assert.equal(accepted.status,202,await accepted.clone().text());
+   const {taskId}=await accepted.json();let saved;
+   for(let i=0;i<20;i++){
+    saved=(await (await getSettings(testPath)).json()).tests.find(row=>row.taskId===taskId);
+    if(saved?.result)break;
+    await new Promise(resolve=>setTimeout(resolve,50));
+   }
+   assert.deepEqual([saved.workflow,saved.result],[capability,result]);
+  }
+  const records=(await (await getSettings(testPath)).json()).tests.filter(row=>row.role==='fixture-custom');
+  assert.deepEqual(records.map(row=>row.workflow).sort(),['read','test']);
+ }finally{fs.writeFileSync(config,originalRoleBytes);}
  const capabilityPath='/api/capability-tests',checkBody={runtime:'codex',model:'gpt-fixture',capability:'read',executionPath:'direct',runtimeFingerprint:'d'.repeat(64)};
  assert.deepEqual(await (await getSettings(capabilityPath)).json(),{tests:[]});
  assert.equal((await setSettings(capabilityPath,checkBody,false)).status,403);
@@ -422,7 +447,10 @@ test('owner dashboard starts without prompts, reuses access and protects browser
  assert.equal(savedPlans.status,200,await savedPlans.clone().text());
  const plan=(await savedPlans.json()).agents[0];
  assert.equal(plan.name,'Fixture note');
- assert.ok(JSON.stringify(plan).includes('"lastPass":true'));
+ assert.deepEqual(plan.checks[0].runtimeDiagnostics,{direct:{lastPass:true,latest:'passed'},managed:{lastPass:true,latest:'passed'}});
+ assert.deepEqual(plan.checks[0].direct,{lastPass:false,latest:null});
+ assert.deepEqual(plan.checks[0].managed,{lastPass:false,latest:null});
+ assert.equal(plan.eligible,false,'runtime fixture receipts never certify the actual agent profile');
  assert.equal(fs.readFileSync(config,'utf8'),before);
  const pilot=await post({goal,opencode_read:{role:'notetaker',path:'probe.txt'}});
  assert.equal(pilot.status,202,await pilot.clone().text());

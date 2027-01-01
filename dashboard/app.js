@@ -3126,6 +3126,13 @@ function agentIdentity(copy,agent,coordinator){
     field('Runtime',runtimeLabels[agent.runtime]||agent.runtime||'Unavailable');
     field('Model',displayModel(agent.model));
     field('Capabilities',agent.requiredCapabilities.map(projectPlanCapability).join(', ')||'None assigned');
+    const proofStatus=proof=>proof?.latest==='failed'?'Failed':proof?.lastPass===true?'Passed':'Not verified';
+    for(const check of Array.isArray(agent.checks)?agent.checks:[]){
+      const name=projectPlanCapability(check.capability),diagnostic=check.runtimeDiagnostics;
+      field(name+' — Runtime diagnostic','Direct: '+proofStatus(diagnostic?.direct)+' · Managed: '+proofStatus(diagnostic?.managed));
+      field(name+' — Configured agent verification','Direct: '+proofStatus(check.direct)+' · Managed: '+proofStatus(check.managed)+(check.eligible===true?' · Eligible':check.eligible===false?' · Not eligible':' · Eligibility not verified'));
+    }
+    if(Array.isArray(agent.checks)&&agent.checks.length)field('Evidence note','Runtime diagnostics use synthetic tests; they do not verify this configured agent or grant capabilities.');
     if(coordinator)field('Responsibility','Team coordinator');
     if(agent.soloEnabled)field('Solo requests',agent.soloReason||'Enabled');
     if(!agent.builtIn)field('Saved record',agent.legacyRole?'Linked to '+agent.legacyRole:'Unlinked. Unavailable for direct requests.');
@@ -3681,6 +3688,7 @@ function selectedMcpRuntime(role){
   const picked=get('model').value;
   return roleModelGroups(role).find(group=>group.models.some(m=>m.id===picked))?.runtime||role.harness;
 }
+const internalMcpServer=name=>typeof name==='string'&&['multivision','herdr-session','multivision_ceo','multivision_report','mvreport'].includes(name.toLowerCase());
 function showMcpOptions(role) {
   get('mcp-assignments').replaceChildren();
   assignments.clear();
@@ -3697,7 +3705,7 @@ function showMcpOptions(role) {
     else if(supported)get('mcp-unavailable').textContent='Apply the model assignment before editing MCP settings.';
     for(const server of servers||[]){
       const item=document.createElement('p');
-      item.textContent=server.name+' — '+(server.enabled?'enabled in profile':'disabled in profile');
+      item.textContent=server.name+' — '+(internalMcpServer(server.name)?'internal managed':server.enabled?'enabled in profile':'disabled in profile');
       get('mcp-assignments').append(item);
     }
     return;
@@ -3705,10 +3713,15 @@ function showMcpOptions(role) {
   const byName=new Set((servers||[]).map(server=>server.name));
   get('mcp-status').textContent=inventory?.error||(servers?servers.length+' configured in the Codex profile.':
     'Refresh to see the MCP servers configured for Codex.');
-  const savedNames=Object.keys(mcpChoices).filter(name=>!byName.has(name));
+  const savedNames=Object.keys(mcpChoices).filter(name=>!internalMcpServer(name)&&!byName.has(name));
   get('mcp-unavailable').textContent=savedNames.length?(servers?'Saved entries not registered in this profile: ':'Saved entries not checked: ')+savedNames.join(', ')+(servers?'. Unregistered overrides are preserved in inheritance mode.':'.'):'';
   for (const server of servers||[]) {
     const name=server.name, caption=document.createElement('label'), control=document.createElement('select');
+    if(internalMcpServer(name)){
+      caption.textContent=name+' — internal managed';control.id='mcp-'+name;caption.htmlFor=control.id;
+      control.append(new Option('Managed internally',''));control.disabled=true;
+      get('mcp-assignments').append(caption,control);continue;
+    }
     caption.textContent=name+' (profile '+(server.enabled?'enabled':'disabled')+')';
     control.id='mcp-'+name;
     caption.htmlFor=control.id;
@@ -3718,9 +3731,7 @@ function showMcpOptions(role) {
       control.append(new Option('Inherit ('+(server.enabled?'enabled':'disabled')+')',''),new Option('Enable','true'),new Option('Disable','false'));
     }
     control.value=Object.hasOwn(mcpChoices,name)?String(mcpChoices[name]):role.mcpSelectionOnly?'false':'';
-    const protectedServer=['multivision','herdr-session','multivision_ceo'].includes(name);
-    control.disabled=!roleData.canApply||protectedServer;
-    if (protectedServer) caption.textContent+=' - protected';
+    control.disabled=!roleData.canApply;
     assignments.set(name,control);
     get('mcp-assignments').append(caption,control);
   }

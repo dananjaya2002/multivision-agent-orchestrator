@@ -96,21 +96,49 @@ async function launch(record,timeoutMs,{inventory=cli.listMcpServers,brokerGrant
   ticket:process.env.HSO_COMPAT_BATCH_TICKET,secret:process.env.HSO_COMPAT_BATCH_SECRET,configPath:c().CONFIG_PATH,
   data:c().DATA_DIR,endpoint:process.env.HERDR_SOCKET_PATH}):null;
  const teamArgs=[...teamLaunchArgs(task),...(batch?.before||[])];
- const ownerServers=require('../config/owner-mcp.cjs').OWNER_MCP_NAMES;
- const overrides={...role.mcpServers,...Object.fromEntries(ownerServers.map(name=>[name,false])),multivision_ceo:false};
+ const mcpPolicy=require('../config/owner-mcp.cjs');
+ const report=require('../assignments/report-tool.cjs');
+ if(record.reportTool===true&&(record.role==='ceo'||task?.directoryWork!==true||require('../config/capability-policy.cjs').capabilitiesFor(role).includes('delegate')))
+  throw Error('The private reporting MCP requires an exact non-delegating directory assignment.');
+ const injected=[...(record.brokerMcp?[require('../ceo-broker-contract.cjs').NAME]:[]),...(record.reportTool===true?[report.NAME]:[])];
+ const verifyRows=rows=>{
+  if(!Array.isArray(rows)||rows.some(row=>!row||typeof row.name!=='string'||typeof row.enabled!=='boolean')||new Set(rows.map(row=>row.name)).size!==rows.length)
+   throw Error('Could not verify managed MCP inventory. No agent was started.');
+  return rows;
+ };
+ // An inherited server under an injected name may keep unknown transport,
+ // protocol, environment or tool settings after CLI overrides. Never merge it.
+ const preflightInventory=async(cwd,options)=>{
+  const rows=verifyRows(await inventory(cwd,options));
+  if(rows.some(row=>injected.some(name=>row.name.toLowerCase()===name)))
+   throw Error('Inherited reserved MCP name collision. Remove or rename the conflicting registration before starting this task.');
+  return rows;
+ };
+ const overrides={...role.mcpServers,...Object.fromEntries(mcpPolicy.PROTECTED_MCP_NAMES.map(name=>[name,false]))};
  const args=role.mcpSelectionOnly===true ?
-  ['--',...await require('./codex-cli.cjs').verifiedMcpSelection(record.cwd,role.mcpServers,[...baseArgs(record.role),...teamArgs],inventory)] :
+  ['--',...await require('./codex-cli.cjs').verifiedMcpSelection(record.cwd,role.mcpServers,[...baseArgs(record.role),...teamArgs],preflightInventory)] :
   !process.env.HSO_MOCK_HERDR
-   ?['--',...await cli.verifiedMcpOverrides(record.cwd,overrides,baseArgs(record.role),inventory)]
+   ?['--',...await cli.verifiedMcpOverrides(record.cwd,overrides,baseArgs(record.role),preflightInventory)]
    :modelArgs(record.role);
  // Keep interactive updates out of managed pane startup without changing owner settings.
  args.push('-c','check_for_update_on_startup=false');
  if(record.brokerMcp)args.push(...brokerArgs(record,brokerGrant,batch?.brokerEnv,task));
  if(record.reportTool===true&&record.role!=='ceo'){
-  const name=require('../assignments/report-tool.cjs').NAME,base='mcp_servers.'+name;
-  const settings={command:process.execPath,args:[require('node:path').resolve(__dirname,'../assignments/report-tool.cjs'),record.role],cwd:record.cwd,enabled:true,required:true};
+  const name=report.NAME,base='mcp_servers.'+name;
+  const settings={command:process.execPath,args:[require('node:path').resolve(__dirname,'../assignments/report-tool.cjs'),record.role],cwd:record.cwd,enabled:true,required:true,enabled_tools:[report.TOOL]};
   for(const [key,value] of Object.entries(settings))args.push('-c',base+'.'+key+'='+JSON.stringify(value));
   args.push('-c',base+'.tools.record_result.approval_mode="approve"');
+ }
+ if(injected.length&&!batch&&(role.mcpSelectionOnly===true||!process.env.HSO_MOCK_HERDR)){
+  const rows=verifyRows(await inventory(record.cwd,{launchFlags:args.slice(1),timeoutMs:12000}));
+  const enabled=rows.filter(row=>row.enabled).map(row=>row.name);
+  if(injected.some(name=>!enabled.includes(name))||enabled.some(name=>mcpPolicy.isProtectedMcpServer(name)&&!injected.includes(name)))
+   throw Error('Could not verify the exact scoped internal MCP inventory. No agent was started.');
+  if(role.mcpSelectionOnly===true){
+   const selected=Object.entries(role.mcpServers||{}).filter(([,value])=>value===true).map(([name])=>name);
+   if(enabled.length!==selected.length+injected.length||[...selected,...injected].some(name=>!enabled.includes(name)))
+    throw Error('Could not verify the reviewed MCP selection after scoped injection. No agent was started.');
+  }
  }
  if(batch){
   args.push(...batch.after);

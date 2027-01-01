@@ -58,12 +58,12 @@ test('applies only selected registered MCP servers to the reviewed role',t=>{
  const review={...body,revision:revision(file),selectedMcpServers:['microsoft-learn']};
  const context={...options,inventory:[{name:'playwright',enabled:true},{name:'microsoft-learn',enabled:true}]};
  const result=apply(file,review,context);
- assert.deepEqual(JSON.parse(fs.readFileSync(file)).agents,[{...original.agents[0],model:body.model,effort:body.effort,mcpServers:{'microsoft-learn':true},mcpSelectionOnly:true},original.agents[1]]);
+ assert.deepEqual(JSON.parse(fs.readFileSync(file)).agents,[{...original.agents[0],model:body.model,effort:body.effort,mcpServers:{'herdr-session':false,'microsoft-learn':true},mcpSelectionOnly:true},original.agents[1]]);
  const backup=fs.readdirSync(dir).find(x=>x.startsWith('organization.json.backup-'));
  assert.equal(fs.readFileSync(path.join(dir,backup),'utf8'),originalBytes);
  assert.equal(apply(file,{...review,revision:result.revision},context).changed,false);
  assert.equal(apply(file,{...review,revision:result.revision,selectedMcpServers:[]},context).changed,true);
- assert.deepEqual(JSON.parse(fs.readFileSync(file)).agents[0].mcpServers,{});
+ assert.deepEqual(JSON.parse(fs.readFileSync(file)).agents[0].mcpServers,{'herdr-session':false});
 });
 test('rejects absent, unverified, duplicate and protected selections without editing the role file',t=>{
  const {file,before,body,options}=fixture(t);
@@ -306,4 +306,21 @@ test('default team members stay protected even when disabled, custom directory-o
  assert.equal(JSON.parse(fs.readFileSync(file)).agents.at(-1).directoryOnly,true);
  assert.equal(remove('custom-reader').changed,true);
  assert.deepEqual(JSON.parse(fs.readFileSync(file)),original);
+});
+
+test('every protected MCP name is rejected for selection or enabling; legacy false survives unrelated edits',t=>{
+ const {file,original,body,options}=fixture(t);
+ const reserved=require('../src/config/owner-mcp.cjs').PROTECTED_MCP_NAMES;
+ for(const name of reserved){
+  const context={...options,inventory:[{name,enabled:true},{name:'playwright',enabled:true}]};
+  const reviewed={...body,revision:revision(file)};
+  assert.throws(()=>apply(file,{...reviewed,selectedMcpServers:[name]},context),{status:400});
+  assert.throws(()=>apply(file,{...reviewed,mcpOverrides:{[name]:true}},context),{status:400});
+ }
+ original.agents[0].mcpServers=Object.fromEntries(reserved.map(name=>[name,false]));
+ const before=original.agents[0].mcpServers;fs.writeFileSync(file,JSON.stringify(original));
+ const selected={...body,revision:revision(file),selectedMcpServers:['playwright']};
+ const saved=apply(file,selected,{...options,inventory:[{name:'playwright',enabled:true}]});
+ assert.deepEqual(JSON.parse(fs.readFileSync(file)).agents[0].mcpServers,{...before,playwright:true});
+ assert.equal(saved.changed,true);
 });
